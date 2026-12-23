@@ -63,6 +63,13 @@ Put the folder in /opt/vimp-server, then save this as /etc/systemd/system/vimp-s
 and run: useradd -r -s /usr/sbin/nologin vimp; chown -R vimp /opt/vimp-server;
 systemctl enable --now vimp-server. Its console: journalctl -u vimp-server -f.
 
+txAdmin
+-------
+The server can be run from txAdmin's web panel, which is not in this archive: have Node.js 22 or newer, extract
+monitor.zip from https://github.com/citizenfx/txAdmin/releases into a folder called txadmin beside vimp-server,
+and start  ./vimp-server txadmin  in place of start.sh. The console prints the first password. Steps and limits:
+docs/TXADMIN.md in the source.
+
 Update
 ------
 Stop the server and unpack the new release beside this folder. Copy your server folder (server.cfg,

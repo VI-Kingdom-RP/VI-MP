@@ -38,6 +38,40 @@ struct Deferral {
     done: bool,
 }
 
+/// A refusal of the scripts for the screen, which shows plain text: FiveM's also takes HTML, so resources (txAdmin's
+/// ban message) write it. Line breaks and the ends of blocks are line breaks here; the other tags go.
+fn plain(text: &str) -> String {
+    const LINES: [&str; 12] = ["br", "/p", "/div", "/li", "/tr", "/h1", "/h2", "/h3", "/h4", "/h5", "/h6", "hr"];
+    let tag = |s: &str| s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!');
+    if !text.match_indices('<').any(|(i, _)| tag(&text[i + 1..]) && text[i..].contains('>')) {
+        return text.to_string();
+    }
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some(i) = rest.find('<') {
+        out += &rest[..i].replace('\n', " ");
+        let after = &rest[i + 1..];
+        match after.find('>') {
+            Some(end) if tag(after) => {
+                let name = after[..end].split([' ', '\n', '\t']).next().unwrap_or("").trim_end_matches('/').to_ascii_lowercase();
+                if LINES.contains(&name.as_str()) {
+                    out.push('\n');
+                }
+                rest = &after[end + 1..];
+            }
+            _ => {
+                out.push('<');
+                rest = after;
+            }
+        }
+    }
+    out += &rest.replace('\n', " ");
+    for (code, c) in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&nbsp;", " "), ("&amp;", "&")] {
+        out = out.replace(code, c);
+    }
+    let lines = out.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty());
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// One connection's deferrals, one per resource that deferred it.
 #[derive(Debug, Default)]
 pub struct Deferrals {
@@ -66,11 +100,11 @@ impl Deferrals {
 
     pub fn reject(&mut self, resource: &str, reason: &str) {
         self.of(resource).done = true;
-        self.rejected.get_or_insert_with(|| reason.to_string());
+        self.rejected.get_or_insert_with(|| plain(reason));
     }
 
     pub fn set_kick_reason(&mut self, reason: &str) {
-        self.kick_reason = Some(reason.to_string());
+        self.kick_reason = Some(plain(reason));
     }
 
     /// True if `resource` deferred and has not said `done`.
@@ -243,6 +277,15 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn html_is_shown_as_text() {
+        assert_eq!(plain("wait <5 min\n  a > b"), "wait <5 min\n  a > b");
+        assert_eq!(
+            plain("<div style=\"a: 1;\n b: 2\">  <h2>Banned.</h2> <br>\n <p><strong>Reason:</strong> R&amp;D &lt;3 <br/> <img src=\"x\"></p></div>"),
+            "Banned.\nReason: R&D <3"
+        );
+    }
 
     #[test]
     fn every_deferral_must_be_done_and_one_refusal_wins() {

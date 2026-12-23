@@ -93,7 +93,7 @@ FiveM's server JS API, plus Node.
   loop's next pass, within a few milliseconds.
 - **If Node stops** (a crash), the JS of every resource stops until the server restarts. The console says so once.
 - **Scripts** are classic scripts, as in FiveM: no top-level `import`; use `require`.
-- Not yet tried with big real JS resources or txAdmin.
+- Not yet tried with big real JS resources. (txAdmin runs in a Node.js of its own: [TXADMIN.md](TXADMIN.md).)
 
 ## Client JavaScript (V8, in the game)
 

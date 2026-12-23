@@ -478,9 +478,15 @@ end
 function __vimp_command(name, src, raw)
 	local fn = commands[name]
 	if not fn then return end
-	local args = {}
-	for w in raw:gmatch('%S+') do args[#args + 1] = w end
-	table.remove(args, 1)
+	local args
+	if src == 0 and host.command_args and raw:find('"', 1, true) then
+		-- Typed in the console with quotes: they group words, as in FiveM.
+		args = host.command_args(raw)
+	else
+		args = {}
+		for w in raw:gmatch('%S+') do args[#args + 1] = w end
+		table.remove(args, 1)
+	end
 	spawn_for(fn, function() fn(src, args, raw) end, src)
 end
 function ExecuteCommand(line) host.execute(line) end
@@ -512,6 +518,8 @@ if IS_SERVER then
 	function SetConvar(name, v) host.set_convar(name, tostring(v), false) end
 	function SetConvarReplicated(name, v) host.set_convar(name, tostring(v), true) end
 	SetConvarServerInfo = SetConvarReplicated
+	-- A JSON object for the program that runs the server (txAdmin); nothing without one.
+	function PrintStructuredTrace(payload) host.trace(tostring(payload)) end
 end
 
 -- ---- state bags ------------------------------------------------------------------------------------

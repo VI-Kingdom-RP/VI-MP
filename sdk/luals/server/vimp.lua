@@ -233,6 +233,11 @@ function NetworkGetEntityFromNetworkId(netId) end
 ---@return integer #On the server, network IDs equal the entity handle.
 function NetworkGetNetworkIdFromEntity(entity) end
 
+--- Hands a JSON object to txAdmin when it runs the server.
+--- Does nothing without txAdmin (docs/TXADMIN.md).
+---@param payload string #A JSON object.
+function PrintStructuredTrace(payload) end
+
 --- Calls listener with every line the server's console prints, from the next server tick on.
 --- Values of convars whose name says they are secret (password, key, token, secret, connection, webhook, license) are replaced by ***. What the listeners print is not given back to them.
 ---@param listener function #Callback(channel, message): 'script:<resource>' or 'server', and the line ending with a newline.

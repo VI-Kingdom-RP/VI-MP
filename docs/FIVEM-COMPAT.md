@@ -24,7 +24,7 @@ from [FIVEM-NATIVES.md](FIVEM-NATIVES.md), which `tools/compat_report.py` genera
 | Voice | Functions that only keep state | Possible with our own voice. It will not be real Mumble |
 | Entities and OneSync | Players synced by hand | Partial. There is no game netcode: each thing is synced separately |
 | ACE permissions | Done | Complete |
-| txAdmin | None | Not for now. It needs JavaScript, NUI and FXServer's process interface |
+| txAdmin | The web panel ([TXADMIN.md](TXADMIN.md)) | The menu in the game is written with GTA V's natives |
 | Cfx.re services | Do not apply | Not possible: licences, server list, `license:`/`steam:` identifiers, Tebex |
 
 ## 0. What shapes everything
@@ -533,16 +533,12 @@ worth it, to see whether the game's netcode is alive. If it were, the ceiling of
 
 ## 11. txAdmin
 
-**Does not exist. Not for now.**
+**The web panel works; the menu in the game does not.** Setup, limits and how it is done: [TXADMIN.md](TXADMIN.md).
 
 txAdmin is two things: a Node program that launches and watches FXServer (reads its console, sends it commands,
-queries `/info.json` and `/players.json`), and the `monitor` resource, with Lua and JS scripts and an in-game NUI
-menu. To run it unchanged, VI:MP would have to imitate FXServer's command line, console and HTTP ports, and have
-JavaScript, NUI, ACE and `playerConnecting`. It is the sum of nearly this whole document.
-
-**Proposed path.** First, a small administration of our own on what already exists: console commands (`status`,
-`clientkick`, `say`), RCON, and `/info.json`, `/players.json` and `/dynamic.json` in FiveM's format, which also
-serve server lists and bots. Real txAdmin is evaluated once JavaScript and NUI exist.
+queries `/dynamic.json` and `/perf/`), and the `monitor` resource, with server scripts and an in-game NUI menu.
+`vimp-server txadmin` runs the first unchanged, with `vimp-server` where it expects FXServer, and the server scripts
+of the second. The menu calls GTA V natives, so it is not sent to the players: its messages go to the chat.
 
 ## 12. What does not apply: Cfx.re services
 
@@ -584,7 +580,8 @@ Tested with `cargo test`, the pma-voice server with a bot joining radio 5, and t
 7. Emulated natives in batches: entity creation, blips, text and markers, controls.
 8. JavaScript: done behind switches ([JAVASCRIPT.md](JAVASCRIPT.md)), server in Node (`vimp_js`) and client in V8
    (`VIMP_JS`). C#: done behind switches ([CSHARP.md](CSHARP.md)), server (`vimp_csharp`) and client (`VIMP_CSHARP`,
-   `cs`), in .NET 10. Then txAdmin.
+   `cs`), in .NET 10.
+9. txAdmin's web panel: done ([TXADMIN.md](TXADMIN.md)).
 
 ## Decisions taken
 

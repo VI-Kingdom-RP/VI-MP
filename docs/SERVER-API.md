@@ -266,6 +266,7 @@ end)
 | `GetConvar(name, def)` / `GetConvarInt` / `GetConvarFloat` / `GetConvarBool` | Shared | `name: string`, `def` | typed value | `GetConvarBool` is true only for `'true'` or `'1'`. |
 | `SetConvar(name, value)` | Server | `name: string`, `value: any` | — | Live server convar (`vimp_autoreload`, `vimp_time`, `vimp_weather`, `rateLimiter_*`, etc.). |
 | `SetConvarReplicated(name, value)` / `SetConvarServerInfo` | Server | `name: string`, `value: any` | — | Updates and replicates convar to every client. |
+| `PrintStructuredTrace(json)` | Server | `json: string` | — | A JSON object for [txAdmin](TXADMIN.md) when it runs the server. Does nothing otherwise. |
 | `AddConvarChangeListener(filter, fn)` | Shared | `filter: string \| nil` (`*` wildcards), `fn(name)` | `cookie: integer` | Fires when matching convar changes. |
 | `RemoveConvarChangeListener(cookie)` | Shared | `cookie: integer` | — | Removes convar listener. |
 | `RegisterConsoleListener(fn)` | Server | `fn(channel, message)` | — | Every line the server's console prints, from the next server tick on. `channel`: `script:<resource>` for what a resource printed, `server` for the rest; `message` ends with `\n`. Values of convars whose name says they are secret (`password`, `key`, `token`, `secret`, `connection`, `webhook`, `license`...) are `***`. What the listeners themselves print is not given back to them. |
@@ -353,7 +354,7 @@ the next refresh. Client-side resource discovery is unchanged.
 |---|---|---|---|---|
 | `playerConnecting` | temp ID | Yes | `(name, setKickReason, deferrals)` | Connection gate before join. `deferrals`: `.defer()`, `.update(msg)`, `.presentCard(card)` *(plain `fallbackText` or TextBlocks, no actions)*, `.done(rejectReason?)`, `.handover()`. |
 | `playerJoining` | player ID | No | `(oldTempId: string)` | Player entered the session. |
-| `playerDropped` | player ID | No | `(reason: string)` | Player disconnected; state bag still readable during handler. |
+| `playerDropped` | player ID | No | `(reason: string, resource: string, category: integer)` | Player disconnected; state bag still readable during handler. `resource`: whose `DropPlayer` it was, or `""`. `category`, FiveM's numbers: 1 a resource, 2 the player left, 3 the server (a kick, a ban), 5 timed out, 7 the server is stopping. |
 | `chatMessage` | player ID | Yes | `(playerId, playerName, message)` | Non-command chat line. `CancelEvent()` suppresses global broadcast. |
 | `weaponDamageEvent` | attacker ID | Yes | `(senderId, data)` | Validated player-on-player hit. `data = { hitGlobalId, hitGlobalIds, weaponType, weaponDamage, willKill }`. `CancelEvent()` blocks hit delivery. |
 | `explosionEvent` | player ID | Yes | `(senderId, data)` | An explosion in a player's game, before the others are told of it. `data = { posX, posY, posZ, explosionType, vehicle, damageScale, cameraShake, isAudible, isInvisible }` (**meters**; `explosionType` as in FiveM, `-1` not known; `vehicle`: one of the sender's vehicles was there). See [Judging what players do](#judging-what-players-do). |
@@ -436,6 +437,7 @@ Commands typed in the `vimp-server` window run with `source = 0` and full permis
 | `refresh` | — | Re-scans `resources/` for newly added folders. |
 | `profiler` | `record <frames>` \| `record start` \| `record stop` \| `view` \| `save <name>` | Records what each resource's scripts run, tick by tick ([profiler](CONSOLE.md#profiler)). |
 | `resmon` | — | Prints CPU time (**ms/s**, peak **ms**) and Lua memory (**KB/MB**) per resource. |
+| `set`, `setr`, `sets <name> <value>` | convar | As in `server.cfg`, while the server runs: `setr` also sends it to the players, `sets` also shows it in `/info.json`. ACE `command.set`... |
 | `say <text>` | chat message | Broadcasts a `(server)` chat line to all players. |
 | `quit [reason]` | text shown to players | Stops the server as FXServer's `quit`: every player is put out with the reason on their screen (`The server is shutting down.` without one) and `playerDropped` runs for each, then, a second later, the resources stop (`onResourceStop`, last started first) and the process exits with code 0. Ctrl+C in the window and a service manager's stop (SIGTERM, such as `systemctl stop`) do the same; a second one ends the process at once. From the chat or `ExecuteCommand` it needs ACE `command.quit`. |
 | `kick <id> [reason]` | player ID or `uid:<n>` | Disconnects player. Also usable from chat with ACE `command.kick`. |

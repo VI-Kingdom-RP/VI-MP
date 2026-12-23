@@ -517,15 +517,33 @@ impl ServerCfg {
 
 /// Splits a cfg line into words; quotes group words.
 pub fn words(line: &str) -> Vec<String> {
+    split(line, &['"', '\''], false)
+}
+
+/// The words of a line typed in the console. As `words`, and `\"` inside double quotes is a quote: that is how a
+/// program that types commands puts JSON in one word (txAdmin's `txaEvent "name" "{\"json\":1}"`). Every other
+/// backslash stays, so JSON's own escapes and Windows paths come through whole.
+pub fn console_words(line: &str) -> Vec<String> {
+    split(line, &['"', '\''], true)
+}
+
+/// What a RegisterCommand handler gets as `args` for a console line: only double quotes group (an apostrophe is text).
+pub fn command_args(line: &str) -> Vec<String> {
+    split(line, &['"'], true).into_iter().skip(1).collect()
+}
+
+fn split(line: &str, quotes: &[char], escapes: bool) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut quote: Option<char> = None;
     let mut had = false;
-    for c in line.chars() {
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
         match quote {
+            Some('"') if escapes && c == '\\' && chars.peek() == Some(&'"') => cur.extend(chars.next()),
             Some(q) if c == q => quote = None,
             Some(_) => cur.push(c),
-            None if c == '"' || c == '\'' => {
+            None if quotes.contains(&c) => {
                 quote = Some(c);
                 had = true;
             }
@@ -546,7 +564,15 @@ pub fn words(line: &str) -> Vec<String> {
 
 impl ServerCfg {
     pub fn load(path: &Path) -> Result<ServerCfg, String> {
+        Self::load_with(path, &[])
+    }
+
+    /// `first`: commands from the command line, run before the file (a line of the file wins over them).
+    pub fn load_with(path: &Path, first: &[Vec<String>]) -> Result<ServerCfg, String> {
         let mut c = ServerCfg::default();
+        for w in first {
+            c.line(&w.join(" "), w.clone(), Path::new("."), 0)?;
+        }
         c.exec(path, 0)?;
         Ok(c)
     }
@@ -559,38 +585,43 @@ impl ServerCfg {
             if line.is_empty() || line.starts_with('#') || line.starts_with("//") {
                 continue;
             }
-            let w = words(line);
-            match (w[0].to_ascii_lowercase().as_str(), w.len()) {
-                ("ensure" | "start" | "restart", n) if n >= 2 => {
-                    if !self.start.contains(&w[1]) {
-                        self.start.push(w[1].clone());
-                    }
+            self.line(line, words(line), base, depth)?;
+        }
+        Ok(())
+    }
+
+    /// One command, as server.cfg has it or as FXServer's command line does (`+set name value`). `line`: as written.
+    pub fn line(&mut self, line: &str, w: Vec<String>, base: &Path, depth: u32) -> Result<(), String> {
+        match (w[0].to_ascii_lowercase().as_str(), w.len()) {
+            ("ensure" | "start" | "restart", n) if n >= 2 => {
+                if !self.start.contains(&w[1]) {
+                    self.start.push(w[1].clone());
                 }
-                ("stop", n) if n >= 2 => self.start.retain(|r| r != &w[1]),
-                (k @ ("set" | "sets"), n) if n >= 3 => {
-                    self.convars.insert(w[1].clone(), (w[2..].join(" "), false));
-                    self.info.retain(|x| x != &w[1]);
-                    if k == "sets" {
-                        self.info.push(w[1].clone());
-                    }
-                }
-                ("setr", n) if n >= 3 => {
-                    self.convars.insert(w[1].clone(), (w[2..].join(" "), true));
-                }
-                ("exec", n) if n >= 2 && depth < 8 => self.exec(&base.join(&w[1]), depth + 1)?,
-                ("load_server_icon", n) if n >= 2 => self.icon = Some(base.join(&w[1])),
-                ("load_server_banner", n) if n >= 2 => self.banner = Some(base.join(&w[1])),
-                ("endpoint_add_udp" | "endpoint_add_tcp", n) if n >= 2 => {
-                    if !self.endpoints.contains(&w[1]) {
-                        self.endpoints.push(w[1].clone());
-                    }
-                }
-                // `sv_hostname "Name"`, `sv_maxclients 32`: FXServer's own convars, set without `set`.
-                (k, n) if n >= 2 && k.starts_with("sv_") => {
-                    self.convars.insert(w[0].clone(), (w[1..].join(" "), false));
-                }
-                _ => self.ignored.push(line.to_string()),
             }
+            ("stop", n) if n >= 2 => self.start.retain(|r| r != &w[1]),
+            (k @ ("set" | "sets"), n) if n >= 3 => {
+                self.convars.insert(w[1].clone(), (w[2..].join(" "), false));
+                self.info.retain(|x| x != &w[1]);
+                if k == "sets" {
+                    self.info.push(w[1].clone());
+                }
+            }
+            ("setr", n) if n >= 3 => {
+                self.convars.insert(w[1].clone(), (w[2..].join(" "), true));
+            }
+            ("exec", n) if n >= 2 && depth < 8 => self.exec(&base.join(&w[1]), depth + 1)?,
+            ("load_server_icon", n) if n >= 2 => self.icon = Some(base.join(&w[1])),
+            ("load_server_banner", n) if n >= 2 => self.banner = Some(base.join(&w[1])),
+            ("endpoint_add_udp" | "endpoint_add_tcp", n) if n >= 2 => {
+                if !self.endpoints.contains(&w[1]) {
+                    self.endpoints.push(w[1].clone());
+                }
+            }
+            // `sv_hostname "Name"`, `sv_maxclients 32`: FXServer's own convars, set without `set`.
+            (k, n) if n >= 2 && k.starts_with("sv_") => {
+                self.convars.insert(w[0].clone(), (w[1..].join(" "), false));
+            }
+            _ => self.ignored.push(line.to_string()),
         }
         Ok(())
     }
@@ -942,6 +973,9 @@ while true do end"), "fxmanifest.lua:2: the manifest runs for too long");
     #[test]
     fn cfg_words_and_commands() {
         assert_eq!(words(r#"set sv_hostname "My VIMP server""#), vec!["set", "sv_hostname", "My VIMP server"]);
+        assert_eq!(console_words(r#"txaEvent "announcement" "{\"message\":\"it's \\"on\\"\n\"}""#), vec!["txaEvent", "announcement", r#"{"message":"it's \"on\"\n"}"#]);
+        assert_eq!(command_args("say it's \"a b\" \"\""), vec!["it's", "a b", ""]);
+        assert_eq!(console_words(r#"set dir "C:\srv\x" 'a\"b'"#), vec!["set", "dir", r"C:\srv\x", r#"a\"b"#]);
         assert_eq!(words("setr voice_useNativeAudio false"), vec!["setr", "voice_useNativeAudio", "false"]);
     }
 

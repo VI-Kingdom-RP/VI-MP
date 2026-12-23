@@ -293,6 +293,10 @@ struct Host {
     convars: HashMap<String, (String, bool)>,
     /// Public overrides set explicitly by SetGameType and SetMapName, not by private SetConvar.
     browser_labels: [Option<String>; BROWSER_LABELS.len()],
+    /// What the console's `sets` made public since the start (info.json), by name.
+    public_convars: BTreeMap<String, String>,
+    /// The resource whose DropPlayer a player is leaving by.
+    dropped_by: HashMap<u16, String>,
     players: BTreeMap<u16, PlayerInfo>,
     /// Discovered resource folders, including those without a running VM.
     resource_catalog: BTreeMap<String, PathBuf>,
@@ -649,6 +653,11 @@ fn bundled(dir: &Path, shipped: &[&[&str]]) -> Option<PathBuf> {
     shipped.iter().map(|parts| parts.iter().fold(dir.to_path_buf(), |p, part| p.join(part))).find(|p| p.is_file())
 }
 
+/// The Node.js for a program of the server's own: the shipped one, or the system's.
+pub(crate) fn default_node() -> String {
+    bundled(&exe_dir(), SHIPPED_NODE).map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| "node".to_string())
+}
+
 impl Runtime {
     pub fn new(convars: HashMap<String, (String, bool)>) -> Runtime {
         let host = Host { convars, ..Default::default() };
@@ -759,6 +768,44 @@ impl Runtime {
         });
     }
 
+    /// SetConvar and its replicated kind, from a script or from the console.
+    fn set_convar(host: &Arc<Mutex<Host>>, vms: &Arc<Mutex<Vec<Vm>>>, name: &str, value: String, rep: bool) {
+        {
+            let sync_var = crate::resources::is_client_sync_convar(name);
+            let rep = rep || sync_var;
+            let key = if sync_var { name.to_ascii_lowercase() } else { name.to_string() };
+            let mut h = host.lock().unwrap();
+            h.convars.insert(key.clone(), (value.clone(), rep));
+            if name.starts_with("rateLimiter_") {
+                h.out.push(Out::RateLimit { name: name.to_string(), value: value.clone() });
+            }
+            if crate::world::CONVARS.contains(&name) {
+                h.out.push(Out::World { name: name.to_string(), value: value.clone() });
+            }
+            if rep {
+                h.out.push(Out::Convar { name: key, value });
+            }
+        }
+        Self::convar_changed(host, vms, name);
+    }
+
+    /// The console's `set`, `setr` and `sets <name> <value>`, as in server.cfg.
+    fn convar_command(host: &Arc<Mutex<Host>>, vms: &Arc<Mutex<Vec<Vm>>>, verb: &str, args: &[String]) {
+        let [name, value @ ..] = args else {
+            host.lock().unwrap().out.push(Out::Print(format!("usage: {verb} <name> <value>")));
+            return;
+        };
+        if value.is_empty() {
+            host.lock().unwrap().out.push(Out::Print(format!("usage: {verb} {name} <value>")));
+            return;
+        }
+        let value = value.join(" ");
+        if verb == "sets" {
+            host.lock().unwrap().public_convars.insert(name.clone(), value.clone());
+        }
+        Self::set_convar(host, vms, name, value, verb == "setr");
+    }
+
     /// The host functions one resource's prelude builds on.
     fn host_table(&self, lua: &Lua, res: &str) -> mlua::Result<mlua::Table> {
         let t = lua.create_table()?;
@@ -775,6 +822,9 @@ impl Runtime {
         self.http_server_functions(lua, &t, &res)?;
         t.set("now", lua.create_function(move |_, ()| Ok(start.elapsed().as_millis() as i64))?)?;
         t.set("server_time", lua.create_function(move |_, ()| Ok(clock.elapsed().as_millis() as i64))?)?;
+        let r = res.clone();
+        t.set("trace", lua.create_function(move |_, s: String| Ok(crate::txadmin::trace(&r, &s)))?)?;
+        t.set("command_args", lua.create_function(|_, line: String| Ok(crate::resources::command_args(&line)))?)?;
         let (h, r) = (host.clone(), res.clone());
         t.set(
             "print",
@@ -1050,23 +1100,7 @@ impl Runtime {
         t.set(
             "set_convar",
             lua.create_function(move |_, (name, value, rep): (String, String, bool)| {
-                {
-                    let sync_var = crate::resources::is_client_sync_convar(&name);
-                    let rep = rep || sync_var;
-                    let key = if sync_var { name.to_ascii_lowercase() } else { name.clone() };
-                    let mut h = h.lock().unwrap();
-                    h.convars.insert(key.clone(), (value.clone(), rep));
-                    if name.starts_with("rateLimiter_") {
-                        h.out.push(Out::RateLimit { name: name.clone(), value: value.clone() });
-                    }
-                    if crate::world::CONVARS.contains(&name.as_str()) {
-                        h.out.push(Out::World { name: name.clone(), value: value.clone() });
-                    }
-                    if rep {
-                        h.out.push(Out::Convar { name: key, value });
-                    }
-                }
-                Self::convar_changed(&h, &vc, &name);
+                Self::set_convar(&h, &vc, &name, value, rep);
                 Ok(())
             })?,
         )?;
@@ -1190,11 +1224,13 @@ impl Runtime {
             "player_discord",
             lua.create_function(move |_, id: u16| Ok(h.lock().unwrap().who(id).and_then(|p| p.discord.clone())))?,
         )?;
-        let h = host.clone();
+        let (h, r) = (host.clone(), res.clone());
         t.set(
             "drop_player",
             lua.create_function(move |_, (id, reason): (u16, String)| {
-                h.lock().unwrap().out.push(Out::Drop { id, reason });
+                let mut h = h.lock().unwrap();
+                h.dropped_by.insert(id, r.clone());
+                h.out.push(Out::Drop { id, reason });
                 Ok(())
             })?,
         )?;
@@ -2064,6 +2100,12 @@ impl Runtime {
     pub fn browser_vars(&self, configured: &[(String, String)]) -> Vec<(String, String)> {
         let mut vars = configured.to_vec();
         let h = self.host.lock().unwrap();
+        for (name, value) in &h.public_convars {
+            match vars.iter_mut().find(|(k, _)| k == name) {
+                Some((_, v)) => v.clone_from(value),
+                None => vars.push((name.clone(), value.clone())),
+            }
+        }
         for ((_, name), label) in BROWSER_LABELS.into_iter().zip(&h.browser_labels) {
             let Some(label) = label else { continue };
             if let Some((_, value)) = vars.iter_mut().find(|(k, _)| k == name) {
@@ -2115,7 +2157,7 @@ impl Runtime {
 
     fn run_command(host: &Arc<Mutex<Host>>, vms: &Arc<Mutex<Vec<Vm>>>, line: &str, src: u16, as_principal: Option<&str>) -> bool {
         let line = line.trim().trim_start_matches('/');
-        let words = crate::resources::words(line);
+        let words = crate::resources::console_words(line);
         let Some(cmd) = words.first().map(|w| w.to_ascii_lowercase()) else { return false };
         if RESOURCE_COMMANDS.contains(&cmd.as_str()) {
             let mut h = host.lock().unwrap();
@@ -2129,7 +2171,8 @@ impl Runtime {
             }
             return true;
         }
-        let builtin = Acl::is_command(&cmd);
+        let convar = matches!(cmd.as_str(), "set" | "sets" | "setr");
+        let builtin = Acl::is_command(&cmd) || convar;
         let owner = host.lock().unwrap().commands.get(&cmd).cloned();
         // The server's own kick and ban, unless a resource has a command of that name.
         let admin = owner.is_none() && admin::COMMANDS.contains(&cmd.as_str());
@@ -2159,6 +2202,11 @@ impl Runtime {
                     h.out.push(Out::Chat { target: src.into(), line: denied.clone() });
                 }
                 h.out.push(Out::Print(denied));
+                return true;
+            }
+            if convar {
+                drop(h);
+                Self::convar_command(host, vms, &cmd, &words[1..]);
                 return true;
             }
             if builtin {
@@ -2308,12 +2356,15 @@ impl Runtime {
             };
             h.players.insert(id, info);
         }
+        self.host.lock().unwrap().dropped_by.remove(&id);
         // FiveM: playerJoining, source the new id, argument the old (temporary) one.
         Self::dispatch(&self.host, &self.vms, "playerJoining", &luaval_args(&old.unwrap_or(id).to_string()), Some(id), false, None);
     }
 
     pub fn player_dropped(&mut self, id: u16, reason: &str) {
-        Self::dispatch(&self.host, &self.vms, "playerDropped", &luaval_args(reason), Some(id), false, None);
+        let by = self.host.lock().unwrap().dropped_by.remove(&id).filter(|_| reason.starts_with("dropped: "));
+        let args = dropped_args(reason, by.as_deref());
+        Self::dispatch(&self.host, &self.vms, "playerDropped", &args, Some(id), false, None);
         {
             let mut h = self.host.lock().unwrap();
             h.players.remove(&id);
@@ -2468,7 +2519,7 @@ impl Runtime {
     /// A console line no command took: FiveM's rconCommand, with the command's name and its other words. True: a
     /// handler called CancelEvent, so it was one of theirs.
     pub fn rcon_command(&mut self, line: &str) -> bool {
-        let words = crate::resources::words(line);
+        let words = crate::resources::console_words(line);
         let Some((name, rest)) = words.split_first() else { return false };
         let mut args = vec![0x92];
         pack_text(name, &mut args);
@@ -3065,8 +3116,30 @@ fn pack_text(s: &str, v: &mut Vec<u8>) {
     v.extend_from_slice(b);
 }
 
+/// playerDropped's arguments, as in FiveM: the reason, the resource whose DropPlayer it was ("" for none) and FiveM's
+/// number for the kind of reason (1 a resource, 2 the player, 3 the server, 5 timed out, 7 the server is stopping).
+fn dropped_args(reason: &str, by: Option<&str>) -> Vec<u8> {
+    let kind = match reason {
+        _ if by.is_some() => 1,
+        "left" | crate::RECONNECTED => 2,
+        "timed out" => 5,
+        r if r.starts_with("server stopping") => 7,
+        _ => 3,
+    };
+    let mut v = vec![0x93];
+    push_str(&mut v, reason);
+    push_str(&mut v, by.unwrap_or(""));
+    v.push(kind);
+    v
+}
+
 fn luaval_args(s: &str) -> Vec<u8> {
     let mut v = vec![0x91];
+    push_str(&mut v, s);
+    v
+}
+
+fn push_str(v: &mut Vec<u8>, s: &str) {
     let b = s.as_bytes();
     if b.len() < 32 {
         v.push(0xa0 | b.len() as u8);
@@ -3075,7 +3148,6 @@ fn luaval_args(s: &str) -> Vec<u8> {
         v.extend_from_slice(&(b.len() as u16).to_be_bytes());
     }
     v.extend_from_slice(b);
-    v
 }
 
 /// msgpack [from, name, line]: the arguments of chatMessage.
@@ -3844,6 +3916,53 @@ mod tests {
         assert_eq!(db.kvp_get("bank", "jackpot").as_deref(), Some("777"));
         assert!(matches!(db.query("SELECT money FROM users WHERE id = 1", &Default::default()).unwrap(),
             db::Outcome::Rows(r) if r[0][0].1 == db::Cell::Int(150)));
+    }
+
+    #[test]
+    fn player_dropped_says_who_and_what_kind() {
+        let root = tmp("droppedargs");
+        let r = res(
+            &root,
+            "bouncer",
+            &[
+                ("fxmanifest.lua", "fx_version 'cerulean'\nserver_script 's.lua'\n"),
+                (
+                    "s.lua",
+                    "RegisterCommand('out', function() DropPlayer(7, 'bye') end, true)\n\
+                     AddEventHandler('playerDropped', function(why, by, kind) print(('%s|%s|%s'):format(why, by, kind)) end)\n",
+                ),
+            ],
+        );
+        let mut rt = Runtime::new(HashMap::new());
+        rt.start(&r).unwrap();
+        let mut leave = |command: Option<&str>, reason: &str| {
+            rt.player_joined(7, "Ana", "127.0.0.1:1", None);
+            if let Some(c) = command {
+                assert!(rt.command(c, 0));
+            }
+            rt.player_dropped(7, reason);
+            rt.tick();
+            rt.take_out().into_iter().find_map(|o| if let Out::Print(l) = o { Some(l) } else { None }).unwrap()
+        };
+        assert_eq!(leave(Some("out"), "dropped: bye"), "[bouncer] dropped: bye|bouncer|1");
+        assert_eq!(leave(None, "left"), "[bouncer] left||2");
+        assert_eq!(leave(None, "timed out"), "[bouncer] timed out||5");
+        assert_eq!(leave(None, "server stopping: x"), "[bouncer] server stopping: x||7");
+        assert_eq!(leave(None, "kicked by an admin"), "[bouncer] kicked by an admin||3");
+    }
+
+    #[test]
+    fn the_console_sets_convars() {
+        let mut rt = Runtime::new(HashMap::new());
+        rt.command(r#"set secret "a \"b\" c""#, 0);
+        rt.command("setr shared 5", 0);
+        rt.command(r#"sets tags "race, roleplay""#, 0);
+        assert_eq!(rt.convar("secret").as_deref(), Some("a \"b\" c"));
+        assert_eq!(rt.convar("tags").as_deref(), Some("race, roleplay"));
+        assert_eq!(rt.browser_vars(&[]).iter().filter(|(k, _)| k == "tags").count(), 1);
+        assert!(!rt.browser_vars(&[]).iter().any(|(k, _)| k == "secret" || k == "shared"));
+        let sent: Vec<String> = rt.take_out().into_iter().filter_map(|o| if let Out::Convar { name, .. } = o { Some(name) } else { None }).collect();
+        assert!(sent.contains(&"shared".to_string()) && !sent.contains(&"secret".to_string()), "{sent:?}");
     }
 
     #[test]

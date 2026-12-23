@@ -18,7 +18,7 @@ use vimp_proto::blob;
 use vimp_server::manager::Manager;
 use vimp_server::script::{Out, Runtime};
 use vimp_server::bans::Bans;
-use vimp_server::{admin, entities, features, Config, Core, ScriptIn};
+use vimp_server::{admin, entities, features, txadmin, Config, Core, ScriptIn};
 
 /// The resources' server side: the Lua runtime, and what starts and stops resources in it.
 struct Scripts {
@@ -33,6 +33,7 @@ const TEMP_BAN_MINUTES: u64 = 10;
 fn usage() -> ! {
     eprintln!(
         "vimp-server check [--json] [--resource-doctor] [same server flags]: check local configuration, resources and UDP/TCP, then exit.
+         vimp-server txadmin [--txadmin dir] [--cfg server.cfg] [--data dir] [--port 40120] [--node program]: run it from txAdmin's web panel (docs/TXADMIN.md).
          vimp-server [--bind 127.0.0.1:{DEFAULT_PORT}] [--max 32] [--range 300] [--hz 20] [--name VI:MP] [--spawn x,y,z[,heading]]
                      [--password P] [--cfg server.cfg] [--resources dir] [--health-port PORT]
          --range: metres within which players see each other ({MIN_RANGE} to {MAX_RANGE}; cfg: vimp_range).
@@ -83,14 +84,35 @@ fn movement_config(c: &mut Config, max_speed: Option<&str>, log: &dyn Fn(&str)) 
     }
 }
 
-fn config(mut a: impl Iterator<Item = String>, check: bool, log: &dyn Fn(&str)) -> (String, Config, Opts) {
+/// Whether a word of the command line begins something (`+set`, `--cfg`), rather than being a value of the one before:
+/// a server's name can be "+18" or "-- My server --".
+fn is_option(w: &str) -> bool {
+    let name = w.strip_prefix("--").or_else(|| w.strip_prefix('+')).unwrap_or("");
+    name.starts_with(|c: char| c.is_ascii_alphabetic()) && !w.contains(char::is_whitespace)
+}
+
+fn config(a: impl Iterator<Item = String>, check: bool, log: &dyn Fn(&str)) -> (String, Config, Opts) {
     let mut o = Opts { json: false, resource_doctor: false, cfg_path: None, cfg: None, resources: None, health_port: None, master: None };
     let mut bind: Option<String> = None;
     let mut c = Config::default();
     c.min_client = Some(env!("CARGO_PKG_VERSION").to_string());  // vimp_min_client_version server (see below)
     let (mut name, mut max, mut spawn, mut password) = (None, None, None, None);
     let (mut range, mut hz): (Option<f32>, Option<u16>) = (None, None);
+    // FXServer's command line (`+set name value +exec server.cfg`), as txAdmin starts a server: one command per `+`.
+    let mut a = a.peekable();
+    let mut plus: Vec<Vec<String>> = Vec::new();
     while let Some(k) = a.next() {
+        if let Some(cmd) = k.strip_prefix('+').filter(|_| is_option(&k)) {
+            let mut words = vec![cmd.to_string()];
+            while let Some(w) = a.next_if(|w| !is_option(w)) {
+                words.push(w);
+            }
+            match words.as_slice() {
+                [exec, file] if exec == "exec" && o.cfg_path.is_none() => o.cfg_path = Some(file.clone()),
+                _ => plus.push(words),
+            }
+            continue;
+        }
         let mut v = || a.next().unwrap_or_else(|| usage());
         match k.as_str() {
             "--json" if check => o.json = true,
@@ -119,7 +141,7 @@ fn config(mut a: impl Iterator<Item = String>, check: bool, log: &dyn Fn(&str)) 
     }
     // server.cfg first, then the flags over it.
     if let Some(p) = &o.cfg_path {
-        match ServerCfg::load(std::path::Path::new(p)) {
+        match ServerCfg::load_with(std::path::Path::new(p), &plus) {
             Ok(cfg) => {
                 if let Some(n) = cfg.var("sv_hostname").filter(|n| !n.trim().is_empty()) {
                     c.name = n.to_string();
@@ -485,6 +507,13 @@ fn load_resources(o: &Opts, core: &mut Core, public: &mut Vec<(String, String)>,
         s.rt.command(l, 0);
     }
     handle_out(&mut s, core);
+    if let Some(dir) = txadmin::monitor_dir() {
+        match s.mgr.start_monitor(&mut s.rt, &dir) {
+            Ok(()) => log("txAdmin: this server is run by txAdmin (its monitor resource started)"),
+            Err(e) => log(&format!("txAdmin: its monitor resource cannot start: {e}")),
+        }
+        handle_out(&mut s, core);
+    }
     for r in loaded.resources {
         let name = r.name.clone();
         match s.mgr.start_configured(&mut s.rt, r) {
@@ -1102,6 +1131,9 @@ fn resource_key_line(path: &std::path::Path, r: &Result<([u8; 32], bool), String
 
 fn main() {
     let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|a| txadmin::COMMANDS.contains(&a.as_str())) {
+        std::process::exit(txadmin::run(args));
+    }
     if args.peek().is_some_and(|a| a == "check") {
         args.next();
         // Normal diagnostics can quote arbitrary cfg values. Never mix them with a check report.
@@ -1110,7 +1142,14 @@ fn main() {
         std::process::exit(preflight::run(&bind, &cfg, &opts, notices.get()));
     }
     let (bind, cfg, opts) = config(args, false, &log);
-    let sock = UdpSocket::bind(&bind).unwrap_or_else(|e| {
+    let mut sock = UdpSocket::bind(&bind);
+    // txAdmin starts the next server as soon as it has told the last one to stop, which takes a moment (QUIT_DRAIN).
+    let give_up = Instant::now() + QUIT_DRAIN * 5;
+    while txadmin::on() && sock.is_err() && Instant::now() < give_up {
+        std::thread::sleep(Duration::from_millis(50));
+        sock = UdpSocket::bind(&bind);
+    }
+    let sock = sock.unwrap_or_else(|e| {
         eprintln!("cannot bind {bind}: {e}");
         std::process::exit(1)
     });
@@ -1308,6 +1347,10 @@ fn main() {
         while std::io::stdin().read_line(&mut line).map(|n| n > 0).unwrap_or(false) {
             let _ = con_tx.send(std::mem::take(&mut line));
         }
+        // txAdmin is gone without having stopped its server: nobody is left to, and the next txAdmin needs the port.
+        if txadmin::on() {
+            let _ = con_tx.send("quit \"txAdmin closed\"".to_string());
+        }
     });
     let period = Duration::from_micros(1_000_000 / tick_hz.max(1) as u64);
     let mut next_tick = Instant::now() + period;
@@ -1332,7 +1375,9 @@ fn main() {
         } else {
             Duration::from_millis(5)
         };
-        match receiver.recv(&sock, &mut buf, wait) {
+        let first = receiver.recv(&sock, &mut buf, wait);
+        let arrived = Instant::now();
+        match first {
             Ok((n, from)) => {
                 pkts_in += 1;
                 core.on_datagram(from, &buf[..n], ms());
@@ -1354,6 +1399,7 @@ fn main() {
             // (WSAECONNRESET): the peer is gone, the timeout drops it.
             Err(_) => {}
         }
+        txadmin::took(txadmin::Work::Network, arrived.elapsed());
         let pass_start = Instant::now();
         handle_in(rt.as_mut(), &mut core);
         if let Some(s) = rt.as_mut() {
@@ -1475,7 +1521,7 @@ fn main() {
             if now >= at {
                 if let Some(s) = rt.as_mut() {
                     // Last started first, as their dependencies need them; a dependent may already have gone with one.
-                    for name in s.rt.resource_names().into_iter().rev() {
+                    for name in s.rt.resource_names().into_iter().rev().filter(|n| n != txadmin::RESOURCE || !txadmin::on()) {
                         if s.rt.resource_names().contains(&name) {
                             for l in s.mgr.run(&mut s.rt, &mut core, "stop", Some(&name)) {
                                 log(&l);
@@ -1521,6 +1567,7 @@ fn main() {
                 sync_features(s, &mut core, false);
             }
         }
+        let next_tick_was = next_tick;
         if now >= next_tick {
             let lateness = now - next_tick;
             tick_late_max = tick_late_max.max(lateness);
@@ -1550,6 +1597,10 @@ fn main() {
                 next_tick = now + period;
             }
         }
+        if now >= next_tick_was {
+            txadmin::took(txadmin::Work::Main, pass_start.elapsed());
+        }
+        let sending = Instant::now();
         core.poll(ms());
         for (to, b) in core.take_out() {
             if sock.send_to(&b, to).is_ok() {
@@ -1557,6 +1608,7 @@ fn main() {
                 bytes_out += b.len() as u64;
             }
         }
+        txadmin::took(txadmin::Work::Sync, sending.elapsed());
         for (version, official) in lookups.poll(core.take_integrity_wants()) {
             core.set_official(&version, official);
         }
@@ -1605,6 +1657,22 @@ mod resource_lifecycle_tests {
         fs::write(dir.join("fxmanifest.lua"), format!("fx_version 'cerulean'\nserver_script 's.lua'\nclient_script 'c.lua'\n{extra}")).unwrap();
         fs::write(dir.join("s.lua"), script).unwrap();
         fs::write(dir.join("c.lua"), "-- client file").unwrap();
+    }
+
+    #[test]
+    fn fxserver_command_line() {
+        for (word, option) in [
+            ("+set", true), ("--bind", true), ("+18", false), ("-- Mi server --", false), ("+Fun server", false), ("-1.5", false), ("+", false),
+        ] {
+            assert_eq!(is_option(word), option, "{word}");
+        }
+        let cfg = std::env::temp_dir().join(format!("vimp-plus-{}.cfg", std::process::id()));
+        fs::write(&cfg, "set mine cfg\n").unwrap();
+        let args = ["+set", "sv_hostname", "+18 fun", "+setr", "seen", "-- x --", "+exec", cfg.to_str().unwrap()];
+        let (_, c, o) = config(args.iter().map(|a| a.to_string()), false, &|_| {});
+        assert_eq!(c.name, "+18 fun");
+        assert_eq!(o.cfg_path.as_deref(), cfg.to_str());
+        let _ = fs::remove_file(cfg);
     }
 
     fn last_msg_probe(root: &Path, script: &str) -> Scripts {

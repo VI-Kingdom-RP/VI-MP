@@ -378,7 +378,7 @@ impl Pending {
 
 fn route(path: &str) -> Option<(String, String)> {
     let bare = path.split('?').next().unwrap_or("");
-    if matches!(bare, "/info.json" | "/players.json" | "/dynamic.json" | "/icon.png" | "/banner.png") {
+    if matches!(bare, "/info.json" | "/players.json" | "/dynamic.json" | "/icon.png" | "/banner.png" | "/perf/") {
         return None;
     }
     let rest = path.strip_prefix('/')?;
@@ -800,6 +800,10 @@ fn answer(p: Pending, info_now: &mut Option<Info>, info: &impl Fn() -> Info) {
         }
     }
     if method == "GET" {
+        // FXServer's loop times, for the txAdmin on this machine only (txadmin.rs).
+        if bare == "/perf/" && s.peer_addr().is_ok_and(|a| a.ip().is_loopback()) {
+            return send_file(s, crate::txadmin::perf().map(|p| Arc::new(p.into_bytes())), "text/plain; version=0.0.4");
+        }
         if let Some(hex) = bare.strip_prefix("/vimp/file/") {
             let i = info_now.get_or_insert_with(info);
             if wants_keep_alive(&String::from_utf8_lossy(&buf)) {

@@ -847,6 +847,19 @@
       "example": "SetConvarReplicated('vimp_builtin_ui', 'off')"
     },
     {
+      "name": "PrintStructuredTrace",
+      "category": "Console",
+      "side": "server",
+      "origin": "fivem",
+      "params": [
+        {"name": "payload", "type": "string", "desc": "A JSON object."}
+      ],
+      "returns": [],
+      "summary": "Hands a JSON object to txAdmin when it runs the server.",
+      "notes": "Does nothing without txAdmin (docs/TXADMIN.md).",
+      "example": "PrintStructuredTrace(json.encode({ type = 'hello' }))"
+    },
+    {
       "name": "AddConvarChangeListener",
       "category": "Convars",
       "side": "shared",
@@ -3766,7 +3779,9 @@
       "source": "player ID (integer)",
       "cancelable": false,
       "params": [
-        {"name": "reason", "type": "string", "desc": "Disconnect reason (quit, timeout, kicked, banned)."}
+        {"name": "reason", "type": "string", "desc": "Disconnect reason (quit, timeout, kicked, banned)."},
+        {"name": "resource", "type": "string", "desc": "The resource whose DropPlayer it was, or \"\"."},
+        {"name": "category", "type": "integer", "desc": "FiveM's numbers: 1 a resource, 2 the player left, 3 the server (a kick, a ban), 5 timed out, 7 the server is stopping."}
       ],
       "summary": "Fired right before a disconnecting player and their player:<id> state bag are removed.",
       "notes": "Player identifiers, name, and state bag are still readable inside the handler.",

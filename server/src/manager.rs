@@ -304,6 +304,16 @@ impl Manager {
         Ok(())
     }
 
+    /// txAdmin's `monitor` resource, before the ones of server.cfg (txadmin.rs).
+    pub fn start_monitor(&mut self, rt: &mut Runtime, dir: &Path) -> Result<(), String> {
+        let (r, scripts) = crate::txadmin::monitor(dir)?;
+        self.known.insert(r.name.clone(), r.dir.clone());
+        self.publish_catalog(rt);
+        rt.start_staged(&r, &scripts)?;
+        self.started.push(r);
+        Ok(())
+    }
+
     pub fn client_resources(&self, problems: &mut Vec<String>) -> Vec<ClientResource> {
         self.started.iter().map(|r| client_resource(r, problems)).collect()
     }
@@ -319,6 +329,9 @@ impl Manager {
     pub fn run(&mut self, rt: &mut Runtime, core: &mut Core, verb: &str, name: Option<&str>) -> Vec<String> {
         let mut log = Vec::new();
         match (verb, name) {
+            (_, Some(crate::txadmin::RESOURCE)) if self.is_started(crate::txadmin::RESOURCE) => {
+                log.push("monitor is txAdmin's part of this server: it runs for as long as the server does".to_string());
+            }
             ("refresh", _) => self.refresh(rt, &mut log),
             ("start", Some(n)) if self.is_started(n) => log.push(format!("{n} is already started")),
             ("start", Some(n)) => {
@@ -505,7 +518,11 @@ impl Manager {
     }
 
     fn refresh(&mut self, rt: &mut Runtime, log: &mut Vec<String>) {
-        let found = scan(&self.root);
+        let mut found = scan(&self.root);
+        // txAdmin's resource is not in the resources folder.
+        if let Some(r) = self.started.iter().find(|r| r.name == crate::txadmin::RESOURCE) {
+            found.insert(r.name.clone(), r.dir.clone());
+        }
         let new: Vec<&String> = found.keys().filter(|k| !self.known.contains_key(*k)).collect();
         log.push(format!(
             "refresh: {} resource(s) in {}{}",

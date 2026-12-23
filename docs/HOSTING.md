@@ -427,6 +427,11 @@ The server gives this version in `/info.json` (`minClient`, left out with `off`)
 before it opens the game. A player with an older game is refused with a message to update. The launcher's "Play vX.Y.Z" in a server's
 details lets them switch to the server's version.
 
+## txAdmin
+
+`vimp-server txadmin` runs the server from txAdmin's web panel, which you download yourself: console, players, bans,
+allowlist, scheduled restarts and a restart when the server falls. [TXADMIN.md](TXADMIN.md) has the steps.
+
 ## Pterodactyl and Linux
 
 [examples/pterodactyl/](../examples/pterodactyl/) has an egg that builds `vimp-server` from source on the node and

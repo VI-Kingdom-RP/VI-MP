@@ -43,6 +43,7 @@ pub mod sync;
 pub mod traffic;
 mod tuning;
 pub mod uids;
+pub mod txadmin;
 pub mod udprecv;
 pub mod upnp;
 mod vehicle_snapshot;
