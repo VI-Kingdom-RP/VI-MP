@@ -637,6 +637,22 @@ void phase0AndPolishChecks() {
               std::fabs(p7.pos[0] - 13.845f) < 0.003f && std::fabs(p8.pos[0] - 2.0f) < 0.003f,
           "N4: multi-chunk same-tick SNAPSHOT_QUANT preserves both chunks in history");
 
+    // D2: a door counts as open from a third of the way, and as shut again only when nearly closed.
+    check(!vehstate::doorOpen(0.29f, false) && vehstate::doorOpen(0.3f, false) && vehstate::doorOpen(0.11f, true) &&
+              !vehstate::doorOpen(0.1f, true),
+          "D2: a door's two thresholds");
+    {
+        const uint8_t trunk = 1 << 5;
+        vehstate::DoorWatch d;
+        check(!d.look(0, 0, 0) && !d.look(trunk, 0, 0) && d.look(trunk, 0, 0) == trunk && !d.look(trunk, 0, 0),
+              "D2: a trunk we open on a copy is told on the second look, once");
+        check(!d.look(trunk, trunk, 0) && !d.look(0, trunk, 0) && d.look(0, trunk, 0) == trunk, "D2: and shut again");
+        vehstate::DoorWatch late;
+        check(!late.look(0, trunk, 0) && !late.look(0, trunk, 0) && !late.look(0, trunk, 0),
+              "D2: a door its owner opened that did not move here yet is not ours");
+        vehstate::DoorWatch off;
+        check(!off.look(0, 0, 0) && !off.look(1, 0, 1) && !off.look(1, 0, 1), "D2: a door broken off is not told");
+    }
     // S6/S7/S8: vehstate flags2 + radioStation round-trip and backwards compatibility.
     vehstate::State vs, vsBack;
     vs.flags2 = vehstate::kHorn | vehstate::kEngineOn | vehstate::kDoorsLocked | vehstate::kRadioKnown;
@@ -1087,6 +1103,8 @@ int main(int argc, char** argv) {
                 me.phase = phase;
                 me.target = static_cast<uint16_t>(b.id);
                 me.weapon = 0xA2719263ull;
+                me.action = phase ? 0x25DB9DECu : 0;  // the blow, and the animations its game plays it from
+                me.clips = phase ? 0x74B3B3EFu : 0;
                 Item ev;
                 ev.kind = ITEM_EVENT;
                 ev.net = static_cast<uint16_t>(a.id);
@@ -1211,6 +1229,9 @@ int main(int argc, char** argv) {
         check(r.melee.size() == 2 && r.melee[0].phase == 1 && r.melee[1].phase == 0 && r.melee[0].target == b.id &&
                   r.melee[0].weapon == 0xA2719263ull,
               "B got A's punch, start and end (EVENT_MELEE)");
+        check(r.melee.size() == 2 && r.melee[0].action == 0x25DB9DECu && r.melee[0].clips == 0x74B3B3EFu && !r.melee[1].action &&
+                  !r.melee[1].clips,
+              "with the move and its animations as they were sent");
         int32_t worst = 0;
         for (size_t i = 0; i < r.events.size() && i < jumpTimes.size(); ++i)
             worst = std::max(worst, std::abs(tdiff(r.events[i].first, jumpTimes[i])));

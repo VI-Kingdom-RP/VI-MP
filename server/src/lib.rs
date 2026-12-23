@@ -154,6 +154,10 @@ pub const PUSH_HOLD_MS: u64 = 3_000;
 /// most VEH_HITS_PER_S of them a second from one player (a car has at most 8 windows and 8 tyres).
 pub const VEH_HIT_REACH: f32 = 150.0;
 pub const VEH_HITS_PER_S: u32 = 8;
+/// A door a player opens or shuts on their copy of a vehicle (blob::KIND_VEH_DOORS) counts when the player is within
+/// VEH_DOORS_REACH metres of its last pose (a client tells it from 10 m), at most VEH_DOORS_PER_S a second.
+pub const VEH_DOORS_REACH: f32 = 15.0;
+pub const VEH_DOORS_PER_S: u32 = 8;
 /// What a client may write to its own state bag (KIND_STATE): the key, the packed value, and how often (a token
 /// bucket: STATE_RATE a second, STATE_BURST at once). Each write is rebroadcast to every client.
 pub const STATE_MAX_KEY: usize = 128;
@@ -494,6 +498,10 @@ struct Player {
     veh_hits: bool,
     /// Its KIND_VEH_HIT in the current second: (when the second began, how many).
     veh_hit_window: (u64, u32),
+    /// It said HELLO_VEH_DOORS (after HELLO_VEHICLES): it tells which doors it moves on a copy, and moves its own when told.
+    veh_doors: bool,
+    /// Its KIND_VEH_DOORS in the current second, as `veh_hit_window`.
+    veh_doors_window: (u64, u32),
     plates: PlateSync,
     /// Announced `KIND_HELLO_BLANK_PLATES`: may send and be sent a plate without text.
     blank_plates: bool,
@@ -2796,6 +2804,8 @@ impl Core {
                 vehicles: false,
                 veh_hits: false,
                 veh_hit_window: (0, 0),
+                veh_doors: false,
+                veh_doors_window: (0, 0),
                 plates: PlateSync::Legacy,
                 blank_plates: false,
                 tuning: None,
@@ -3234,6 +3244,15 @@ impl Core {
                     blob::KIND_HELLO_VEH_HITS if p.vehicles && !p.veh_hits && body.is_empty() => {
                         p.veh_hits = true;
                         self.blob_to(id, blob::KIND_HELLO_VEH_HITS, &[]);
+                    }
+                    blob::KIND_HELLO_VEH_DOORS if p.vehicles && !p.veh_doors && body.is_empty() => {
+                        p.veh_doors = true;
+                        self.blob_to(id, blob::KIND_HELLO_VEH_DOORS, &[]);
+                    }
+                    blob::KIND_VEH_DOORS if p.veh_doors => {
+                        if let Some((net, moved, open)) = blob::read_veh_doors(&body) {
+                            self.on_veh_doors(id, net, moved, open);
+                        }
                     }
                     blob::KIND_VEH_HIT if p.veh_hits => {
                         if let Some((net, windows, tyres)) = blob::read_veh_hit(&body) {
@@ -3740,47 +3759,44 @@ impl Core {
         self.log.extend(lines);
     }
 
-    /// A player's own SHOOT: within the caps of `combat` (rate, a finite target near the shooter).
+    /// Whether the SHOOT `data` of player `id` goes on to the others (`combat::judge_shot`).
     fn shot_passes(&mut self, id: u16, data: &[u8]) -> bool {
-        let from = self.player_pos(id);
-        let now = self.now;
-        let ok = read_shot(data).is_some_and(|t| combat::shot_ok(t, from))
-            && self.players.get_mut(&id).is_some_and(|p| p.shots.take(now, combat::SHOT_RATE, combat::SHOT_BURST));
-        if ok {
-            self.combat.shots_relayed += 1;
-        } else {
-            self.combat.shots_dropped += 1;
-        }
-        ok
+        let (at, now) = (self.player_pos(id), self.now);
+        let passes = match self.players.get_mut(&id) {
+            Some(shooter) => combat::judge_shot(read_shot(data), at, &mut shooter.shots, now),
+            None => false,
+        };
+        let counter = if passes { &mut self.combat.shots_relayed } else { &mut self.combat.shots_dropped };
+        *counter += 1;
+        passes
     }
 
-    /// A HIT from player `id`: the caps of `combat`, then the PvP rule; then to the scripts' weaponDamageEvent
-    /// (when scripts run) or straight to its victim.
+    /// Player `id` says it hit player `target`. What is left of the damage goes to the scripts' weaponDamageEvent, or
+    /// to the target at once when no script listens.
     fn on_hit(&mut self, id: u16, target: u16, damage: u16, weapon: u64) {
-        let now = self.now;
-        let ok = target != id
-            && damage > 0
-            && self.players.get(&target).is_some_and(|p| p.combat)
-            && combat::hit_in_range(self.player_pos(id), self.player_pos(target))
-            && self.players.get_mut(&id).is_some_and(|p| p.hits.take(now, combat::HIT_RATE, combat::HIT_BURST));
-        if !ok {
+        let Some(damage) = self.judge_player_hit(id, target, damage) else {
             self.combat.hits_dropped += 1;
             return;
-        }
-        let (a, b) = (self.pvp_key(id), self.pvp_key(target));
-        if self.pvp.may_damage(&a, &b, now).is_err() {
-            self.combat.hits_dropped += 1;
-            return;
-        }
-        if damage > combat::DAMAGE_CAP {
-            self.combat.damage_capped += 1;
-        }
-        let damage = damage.min(combat::DAMAGE_CAP);
+        };
         if self.script_damage {
             self.script_in.push(ScriptIn::WeaponDamage { from: id, target, damage, weapon });
         } else {
             self.deliver_hurt(id, target, damage, weapon);
         }
+    }
+
+    /// The damage a hit between two players may do; None: refused, by the limits of `combat` or by the PvP rule.
+    fn judge_player_hit(&mut self, id: u16, target: u16, damage: u16) -> Option<u16> {
+        let takes_hits = self.players.get(&target).is_some_and(|p| p.combat);
+        if id == target || !takes_hits {
+            return None;
+        }
+        let claim = combat::HitClaim { damage, from: self.player_pos(id), to: self.player_pos(target) };
+        let verdict = combat::judge_hit(&claim, &mut self.players.get_mut(&id)?.hits, self.now)?;
+        let (shooter, victim) = (self.pvp_key(id), self.pvp_key(target));
+        self.pvp.may_damage(&shooter, &victim, self.now).ok()?;
+        self.combat.damage_capped += u64::from(verdict.capped);
+        Some(verdict.damage)
     }
 
     /// A hit on the copy of a shared person (KIND_NPC_HIT): to the person's owner as KIND_NPC_HURT, if the hitter sees
@@ -3789,36 +3805,35 @@ impl Core {
         let now = self.now;
         let target = self.entities.get(&npc).filter(|e| e.kind == ENTITY_PED).map(|e| (e.owner, e.pose.map(|(_, p)| p.pos)));
         let ok = self.cfg.npc_damage
-            && damage > 0
             && target.is_some_and(|(owner, _)| owner != id && self.players.get(&owner).is_some_and(|p| p.npcs))
-            && self.players.get(&id).is_some_and(|p| p.sees.contains(&npc))
-            && combat::hit_in_range(self.player_pos(id), target.and_then(|t| t.1))
-            && self.players.get_mut(&id).is_some_and(|p| p.hits.take(now, combat::HIT_RATE, combat::HIT_BURST));
-        let Some((owner, _)) = target.filter(|_| ok) else {
+            && self.players.get(&id).is_some_and(|p| p.sees.contains(&npc));
+        let claim = combat::HitClaim { damage, from: self.player_pos(id), to: target.and_then(|t| t.1) };
+        let verdict = match self.players.get_mut(&id) {
+            Some(p) if ok => combat::judge_hit(&claim, &mut p.hits, now),
+            _ => None,
+        };
+        let (Some((owner, _)), Some(verdict)) = (target, verdict) else {
             self.combat.npc_hits_dropped += 1;
             return;
         };
-        if damage > combat::DAMAGE_CAP {
-            self.combat.damage_capped += 1;
-        }
+        self.combat.damage_capped += u64::from(verdict.capped);
         self.combat.npc_hits_delivered += 1;
-        self.blob_to(owner, blob::KIND_NPC_HURT, &blob::npc_hurt(npc, id, damage.min(combat::DAMAGE_CAP), weapon));
+        self.blob_to(owner, blob::KIND_NPC_HURT, &blob::npc_hurt(npc, id, verdict.damage, weapon));
     }
 
-    /// A hit the scripts let through (or any, with no scripts): to its victim, as KIND_HURT. The shooter may not
-    /// go passive for a while (`pvp`).
+    /// Tells `target` that `from` hurt them (KIND_HURT), unless one of them is gone or the target takes no hits. A
+    /// script may have changed the damage since it was judged, so the cap is applied again.
     pub fn deliver_hurt(&mut self, from: u16, target: u16, damage: u16, weapon: u64) {
-        if !self.players.contains_key(&from) || !self.players.get(&target).is_some_and(|p| p.combat) {
+        let shooter_on = self.players.contains_key(&from);
+        let now = self.now;
+        let Some(victim) = self.players.get_mut(&target).filter(|p| shooter_on && p.combat) else {
             self.combat.hits_dropped += 1;
             return;
-        }
-        let key = self.pvp_key(from);
-        self.pvp.hurt_someone(&key, self.now);
+        };
+        victim.last_hurt = Some((from, now, weapon));
         self.combat.hits_delivered += 1;
-        let now = self.now;
-        if let Some(p) = self.players.get_mut(&target) {
-            p.last_hurt = Some((from, now, weapon));
-        }
+        let shooter = self.pvp_key(from);
+        self.pvp.hurt_someone(&shooter, now);
         self.blob_to(target, blob::KIND_HURT, &blob::hurt(from, damage.min(combat::DAMAGE_CAP), weapon));
     }
 
@@ -4741,6 +4756,36 @@ impl Core {
         } else {
             self.deliver_veh_hit(id, net, generation, windows, tyres);
         }
+    }
+
+    /// `id` opened or shut the doors `moved` on its copy of vehicle `net` (KIND_VEH_DOORS): passed to the vehicle's owner,
+    /// whose game moves them and tells everyone in its next VEHSTATE. A vehicle no one owns needs no more: whoever comes
+    /// near one owns it within a second (hand_over). Only from the vehicle's routing bucket within VEH_DOORS_REACH of it, and fewer than VEH_DOORS_PER_S this second.
+    fn on_veh_doors(&mut self, id: u16, net: u16, moved: u8, open: u8) {
+        let now = self.now;
+        let Some(e) = self.entities.get(&net) else { return };
+        if e.kind != ENTITY_VEHICLE || e.owner == id {
+            return;
+        }
+        let (owner, bucket) = (e.owner, e.bucket);
+        let Some((_, pose)) = e.pose else { return };
+        if !self.players.get(&owner).is_some_and(|o| o.veh_doors) {
+            return;
+        }
+        let Some(at) = self.player_pos(id) else { return };
+        let d2 = (at[0] - pose.pos[0]).powi(2) + (at[1] - pose.pos[1]).powi(2) + (at[2] - pose.pos[2]).powi(2);
+        let Some(p) = self.players.get_mut(&id) else { return };
+        if p.bucket != bucket || d2 > VEH_DOORS_REACH * VEH_DOORS_REACH {
+            return;
+        }
+        if now.saturating_sub(p.veh_doors_window.0) >= 1000 {
+            p.veh_doors_window = (now, 0);
+        }
+        if p.veh_doors_window.1 >= VEH_DOORS_PER_S {
+            return;
+        }
+        p.veh_doors_window.1 += 1;
+        self.blob_to(owner, blob::KIND_VEH_DOORS, &blob::veh_doors(net, moved, open));
     }
 
     /// Windows and tyres the scripts let `id` break on someone else's vehicle (or any, with no scripts): to its owner.
