@@ -62,7 +62,7 @@ not accepted is said again the next time the player joins.
 - **Logging in with a Cfx.re account**, and matching an admin to their player with it. Use a password.
 - **Recipes** (the setup's "popular templates"): they install FiveM servers.
 - **Game deaths and explosions in the server log**: the game menu's scripts report those.
-- **Memory** in the dashboard's statistics.
+- **Node.js memory** in the dashboard's statistics. The performance chart appears after a while of running, as with FXServer.
 - The panel says FXServer where it means `vimp-server`, and warns at the start that it is a custom build.
 
 `ban` typed in VI:MP's own console and txAdmin's bans are two lists. Both are checked; lift a ban where it was made.

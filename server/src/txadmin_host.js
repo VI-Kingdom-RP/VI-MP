@@ -11,6 +11,7 @@ const SERVER = process.env.VIMP_TXADMIN_SERVER;
 const MONITOR = process.env.VIMP_TXADMIN_MONITOR;
 const CFG = process.env.VIMP_TXADMIN_CFG;
 const DATA = process.env.TXHOST_DATA_PATH;
+const KILL_AFTER_MS = 3000;
 const NODE = parseInt(process.versions.node);
 if (NODE < 22) {
     console.error(`txAdmin needs Node.js 22 or newer, and this is ${process.versions.node}. The release's VI-MP-runtimes zip has one.`);
@@ -98,6 +99,15 @@ childProcess.spawn = function (bin, args, options) {
         env: { ...process.env, VIMP_TXADMIN_MONITOR: MONITOR, VIMP_TRACE_TOKEN: token },
     });
     if (child.stdout) splitTraces(child, token);
+    // vimp-server takes about a second to stop when it is told to. One that hangs never does: txAdmin has let go of it
+    // by then and its port has to be free for the next one, which waits for it a few seconds.
+    const kill = child.kill;
+    child.kill = (signal) => {
+        setTimeout(() => {
+            if (child.exitCode === null && child.signalCode === null) kill.call(child, 'SIGKILL');
+        }, KILL_AFTER_MS).unref();
+        return kill.call(child, signal);
+    };
     return child;
 };
 
