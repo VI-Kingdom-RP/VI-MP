@@ -1,0 +1,54 @@
+# Temporary: updates.vimp.app as published, and a real launcher updating through it.
+name: Live check
+on:
+  push:
+    branches: [claude/project-thread-sa9xv0]
+permissions:
+  contents: read
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - shell: bash
+        run: |
+          set +e
+          say() { echo "::notice::$*"; }
+          U=https://updates.vimp.app
+          say "health $(curl -s $U/health)"
+          for p in / /v1/releases /v1/latest/stable /v1/latest/beta /release.json /download /download/beta /source/v0.3.9-beta.1 /source/v9.9.9 /admin /qa/v2/index/beta; do
+            say "$p $(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' $U$p | cut -c1-140)"; done
+          say "site $(curl -s https://vimp.app/release.json)"
+          say "site page has source link: $(curl -s https://vimp.app/ | grep -c 'dl.source')"
+          for ch in download download/beta; do
+            say "vimp.app/$ch $(curl -sL -o f -w '%{http_code} %{size_download} %{url_effective}' https://vimp.app/$ch | cut -c1-90) $(sha256sum f | cut -c1-64)"; done
+          curl -sL $U/download/v0.3.9-beta.1/SHA256SUMS.txt -o s; curl -sL $U/download/v0.3.9-beta.1/SHA256SUMS.txt.sig -o g
+          say "beta installer in sums: $(grep -c "$(sha256sum f | cut -c1-64)" s), sig bytes $(wc -c < g)"
+  launcher:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - shell: pwsh
+        run: |
+          $env:APPDATA = "$env:RUNNER_TEMP\appdata"; New-Item -ItemType Directory $env:APPDATA | Out-Null
+          Invoke-WebRequest https://github.com/VI-MP/VI-MP/releases/download/v0.3.9-beta.1/VI-MP-v0.3.9-beta.1-windows-x64.zip -OutFile a.zip
+          function Fresh($n) { Expand-Archive a.zip $n; (Get-ChildItem $n -Recurse -Filter vimp.exe | Select-Object -First 1).FullName }
+          function Say($n, $o) { Write-Host "::notice::$n [$LASTEXITCODE] $((($o | Out-String) -replace '\s+', ' ').Trim())" }
+          $x = Fresh one
+          # GitHub's API is out of reach, so the answer can only be updates.vimp.app's.
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 api.github.com"; ipconfig /flushdns | Out-Null
+          Say 'GitHub API blocked' (curl.exe -sS --max-time 5 https://api.github.com/ 2>&1)
+          $env:VIMP_FAKE_VERSION = '0.3.8'
+          Say 'check stable' (& $x update --check --stable 2>&1)
+          Say 'check beta' (& $x update --check --beta 2>&1)
+          $before = (Get-Item $x).LastWriteTimeUtc
+          Remove-Item (Join-Path (Split-Path $x) 'vimp.ini.example') -ErrorAction SilentlyContinue
+          Say 'update beta' (& $x update --beta 2>&1)
+          Say 'files after update' (Get-ChildItem (Split-Path $x) | Select-Object -First 30 -ExpandProperty Name)
+          Remove-Item Env:VIMP_FAKE_VERSION
+          Say 'version after' (& $x --version 2>&1)
+          # The other way round: updates.vimp.app out of reach, GitHub answers.
+          (Get-Content "$env:SystemRoot\System32\drivers\etc\hosts") -replace 'api.github.com', 'updates.vimp.app' | Set-Content "$env:SystemRoot\System32\drivers\etc\hosts"; ipconfig /flushdns | Out-Null
+          $env:VIMP_FAKE_VERSION = '0.3.8'
+          Say 'site blocked, check beta' (& $x update --check --beta 2>&1)
+          exit 0
