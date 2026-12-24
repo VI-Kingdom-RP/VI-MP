@@ -79,7 +79,7 @@ pub const KIND_LOG: u8 = 26;
 /// The most a KIND_LOG carries: small, so that a lost piece holds back little of the reliable channel behind it.
 pub const LOG_CHUNK: usize = 1024;
 /// Both ways. Client to server (empty): we share the game's own people near us as ENTITY_PED entities (CLAIM, MOVE,
-/// APPEARANCE, HEALTH) and show the others'. Server to client, the answer of a server with vimp_npc_sync on: u8 the
+/// APPEARANCE, HEALTH) and show the others'. Server to client, the answer of a server with vimp_worldsync on: u8 the
 /// most people one player may share at once. Without it the client keeps its people to itself, as before.
 pub const KIND_HELLO_NPCS: u8 = 27;
 /// HELLO_NPCS answer flag (its second byte):
@@ -477,6 +477,12 @@ pub const KIND_HELLO_VEH_DOORS: u8 = 79;
 /// server passes it, as it came, to the vehicle's owner when the sender is in its routing bucket within VEH_DOORS_REACH
 /// of it, at most VEH_DOORS_PER_S a second from one sender. Server to client: move them on your vehicle (its next VEHSTATE takes them to everyone).
 pub const KIND_VEH_DOORS: u8 = 80;
+/// Empty both ways. Client, once a script of its listens to `gameEventTriggered`: "tell me of the damage around me".
+/// Server, in answer: "I send KIND_DAMAGE". Only a client that said it is sent any.
+pub const KIND_HELLO_DAMAGE: u8 = 84;
+/// Server to client (see `damage`): a player or a shared person you see, or that you hit, was hurt or died. Never to
+/// the victim, nor to the player whose game runs the person: they see it themselves.
+pub const KIND_DAMAGE: u8 = 85;
 /// Empty both ways after HELLO_VEHICLES. The session can exchange full vehicle equipment.
 pub const KIND_HELLO_TUNING: u8 = 70;
 /// Both ways, reliable. Owner's proposal or server's accepted revision (see `tuning`).
@@ -1328,7 +1334,7 @@ pub fn read_seat(b: &[u8]) -> Option<(u16, i8, u16, u8)> {
 }
 
 /// KIND_HIT: u16 the player hit, u16 damage (the game's health points), u64 the weapon in hand (its item hash as
-/// NODE_WEAPON sends it; 0 none).
+/// NODE_WEAPON sends it; 0 none). Then, if that player's HEALTH says it (`read_life`), u8 the life it was thrown at.
 pub fn hit(target: u16, damage: u16, weapon: u64) -> Vec<u8> {
     let mut v = target.to_le_bytes().to_vec();
     v.extend_from_slice(&damage.to_le_bytes());
@@ -1344,13 +1350,39 @@ pub fn read_hit(b: &[u8]) -> Option<(u16, u16, u64)> {
     ))
 }
 
-/// KIND_HURT: u16 the player who did it, u16 damage, u64 the weapon (as in KIND_HIT).
+/// The life of the player hit that a HIT or a HURT was thrown at; None: it does not say.
+pub fn hit_life(b: &[u8]) -> Option<u8> {
+    b.get(12).copied()
+}
+
+/// KIND_HURT: u16 the player who did it, u16 damage, u64 the weapon (as in KIND_HIT). Then the u8 of the HIT, if it had one:
+/// a game that counts its lives takes no hurt of another.
 pub fn hurt(attacker: u16, damage: u16, weapon: u64) -> Vec<u8> {
     hit(attacker, damage, weapon)
 }
 
 pub fn read_hurt(b: &[u8]) -> Option<(u16, u16, u64)> {
     read_hit(b)
+}
+
+/// KIND_DAMAGE's flags: it died.
+pub const DAMAGE_FATAL: u8 = 1 << 0;
+
+/// KIND_DAMAGE: u16 the player or person hurt, u16 the player who did it (0: nobody known), u16 damage (0 for a death:
+/// the hit that did it was told before), u8 flags, u64 the weapon (as in KIND_HIT).
+pub fn damage(victim: u16, attacker: u16, damage: u16, fatal: bool, weapon: u64) -> Vec<u8> {
+    let mut v = Vec::with_capacity(15);
+    for n in [victim, attacker, damage] {
+        v.extend_from_slice(&n.to_le_bytes());
+    }
+    v.push(if fatal { DAMAGE_FATAL } else { 0 });
+    v.extend_from_slice(&weapon.to_le_bytes());
+    v
+}
+
+pub fn read_damage(b: &[u8]) -> Option<(u16, u16, u16, bool, u64)> {
+    let n = |i: usize| Some(u16::from_le_bytes(b.get(i..i + 2)?.try_into().ok()?));
+    Some((n(0)?, n(2)?, n(4)?, b.get(6)? & DAMAGE_FATAL != 0, u64::from_le_bytes(b.get(7..15)?.try_into().ok()?)))
 }
 
 /// KIND_DROP: u64 the weapon (its item hash, as NODE_WEAPON has it), u16 rounds (0: the game's usual), f32 x, y, z.
@@ -1651,6 +1683,10 @@ mod tests {
         assert_eq!(read_hit(&b), Some((7, 34, 0x1B06_D571_0000_0001)));
         assert_eq!(read_hurt(&hurt(3, 250, 0)), Some((3, 250, 0)));
         assert_eq!(read_hit(&b[..11]), None);
+        // The life it was thrown at, after what an older game or server reads.
+        assert_eq!(hit_life(&b), None);
+        let told = [b, vec![200]].concat();
+        assert_eq!((read_hit(&told), hit_life(&told)), (Some((7, 34, 0x1B06_D571_0000_0001)), Some(200)));
     }
 
     fn feed(a: &mut Asm, items: Vec<Item>) -> Vec<(u8, Vec<u8>)> {
@@ -1795,6 +1831,14 @@ mod tests {
         long.push(0);
         assert_eq!(read_resmon(&long), None, "bytes left over");
         assert_eq!(read_resmon(&[0]), None);
+    }
+
+    #[test]
+    fn damage_round_trip_and_layout() {
+        let b = damage(5, 7, 34, true, 0x1B06_D571);
+        assert_eq!(b, [5, 0, 7, 0, 34, 0, 1, 0x71, 0xD5, 0x06, 0x1B, 0, 0, 0, 0]);
+        assert_eq!(read_damage(&b), Some((5, 7, 34, true, 0x1B06_D571)));
+        assert_eq!(read_damage(&b[..14]), None, "cut short");
     }
 
     #[test]
