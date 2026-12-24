@@ -1,0 +1,22 @@
+# Temporary: is the secret RELEASE_SIGNING_KEY the private half of RELEASE_KEYS? Prints only yes or no.
+name: Key check
+on:
+  push:
+    branches: [claude/project-thread-sa9xv0]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          [ -n "$RELEASE_SIGNING_KEY" ] || { echo '::error::the secret is missing'; exit 1; }
+          pub=$(openssl pkey -in <(printf '%s\n' "$RELEASE_SIGNING_KEY") -pubout -outform DER 2>/dev/null | tail -c 32 | od -An -v -tx1 | tr -d ' \n')
+          [ ${#pub} = 64 ] || { echo '::error::the secret is not a private key'; exit 1; }
+          grep -q "^const RELEASE_KEYS.*\"$pub\"" cli/src/update.rs || { echo '::error::the secret is another key'; exit 1; }
+          echo '::notice::the secret matches RELEASE_KEYS'
