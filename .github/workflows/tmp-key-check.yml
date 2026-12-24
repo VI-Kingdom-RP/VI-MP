@@ -23,3 +23,4 @@ jobs:
           [ ${#pub} = 64 ] || { echo '::error::the secret is not a private key'; exit 1; }
           grep -q "^const RELEASE_KEYS.*\"$pub\"" cli/src/update.rs || { echo '::error::the secret is another key'; exit 1; }
           echo '::notice::the secret matches RELEASE_KEYS'
+# checked again
