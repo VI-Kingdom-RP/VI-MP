@@ -659,6 +659,10 @@ blobs: shots stay shown, nothing is hurt. Health and damage are in the game's ow
 - SHOOT events of a player's own ped are relayed only within 20 a second (burst 30), with a finite target no
   farther than 1500 m from the shooter.
 
+A shared person's SHOOT (ENTITY_PED, from the game that shares it) is relayed within the same limits, counted for each
+person, and not once its HEALTH says it died. The point is whom the person fights, or 40 m the way they face. A SHOOT of
+any other entity is dropped.
+
 The rule is the convar `vimp_pvp` in server.cfg: `on` (the default: everyone can hurt everyone), `opt-in` (players
 start passive), `teams` (as on, and `/team N`, 1 to 8, 0 for none, protects teammates) or `off`. Chat commands
 (answered by the server, not relayed): `/passive` (refused for 2 minutes after hurting a player), `/pvp` (back to

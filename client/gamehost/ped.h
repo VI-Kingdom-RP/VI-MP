@@ -14,6 +14,8 @@ enum class State {
 };
 std::int32_t read(EntityRef ped, State state);
 std::int32_t in_vehicle(EntityRef ped, EntityRef vehicle);
+// Whom it fights, as the game has it; {0, 0}: nobody.
+EntityRef current_target(EntityRef ped);
 EntityRef local_ped();
 std::int32_t local_player_index();
 

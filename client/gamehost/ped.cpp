@@ -27,6 +27,10 @@ std::int32_t read(EntityRef ref, State state) {
 std::int32_t in_vehicle(EntityRef ped, EntityRef vehicle) {
     return PED::IS_PED_IN_VEHICLE({ped.first, ped.second}, {vehicle.first, vehicle.second}, FALSE, FALSE, FALSE);
 }
+EntityRef current_target(EntityRef ped) {
+    const auto t = PED::GET_CURRENT_TARGET_FOR_PED({ped.first, ped.second});
+    return {t.a, t.b};
+}
 EntityRef local_ped() {
     const auto p = PLAYER::PLAYER_PED_ID();
     return {p.a, p.b};

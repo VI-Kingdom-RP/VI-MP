@@ -971,7 +971,9 @@ bool bulletWeapon(Hash w) {
 }
 
 void shotPlay(uint16_t id, Remote& rm, const float at[3], uint64_t now) {
-    if (id == kMirrorId || rm.kind != ENTITY_PLAYER) return;
+    // A shared person's too (npcsync.h): their game told them and the server passed them on, and none was ever shown.
+    const bool person = rm.kind == ENTITY_PED;
+    if (id == kMirrorId || (rm.kind != ENTITY_PLAYER && !person)) return;
     if (!g_cfg.shotSync) return shotSkipped(id, rm, SKIP_OFF);
     if (!rm.spawned) return shotSkipped(id, rm, SKIP_NO_COPY);
     static bool said = false;
@@ -1019,7 +1021,12 @@ void shotPlay(uint16_t id, Remote& rm, const float at[3], uint64_t now) {
     // In cover (stance 9) the copy comes up to fire its own weapon too, and goes back into cover after (aimsync.h
     // coverFrame). If it cannot, it is not turned: that would take it out of its cover task.
     bool covered = rm.stance == 9;
-    if (aimsync::shot(id, rm, at, now)) {
+    if (person) {
+        // It raises its weapon at the shot (aimsync::frame), and the bullet is ours. The weapon task's would be the
+        // game's own, and what keeps our ped from it is for the players' copies (the group they are in).
+        for (int i = 0; i < 3; ++i) rm.shotAt[i] = at[i];
+        rm.shotAtWhen = now;
+    } else if (aimsync::shot(id, rm, at, now)) {
         if (often(++g_shots.played))
             logf("shot: player %u (%s) fires at %.1f %.1f %.1f with its own weapon (%u shown so far)", id, rm.name.c_str(), at[0], at[1], at[2], g_shots.played);
         return;

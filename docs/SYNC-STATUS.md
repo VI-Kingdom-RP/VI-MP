@@ -163,7 +163,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | N6 | A player shoots or hits an NPC | Done | | 100 |
 | N7 | An NPC's body | Done | | 100 |
 | N8 | An NPC in a vehicle (driver, passenger) | Off | | 75 |
-| N9 | Armed NPCs, gang fights, NPCs shooting | Off | | 75 |
+| N9 | Armed NPCs, gang fights, NPCs shooting | Off | With `vimp_worldsync` on. Up to 0.3.9 a person's shots were sent and passed on, but no other game showed them. Now the copy raises its weapon and fires at whom its owner's game says it fights. What such a shot takes from another player is not told to that player yet. Tested on the server and with unit tests, not seen in the game | 75 |
 | N10 | Police on foot chasing or arresting | Off | | 75 |
 | N11 | NPCs talking (ambient lines) | Missing | | 0 |
 | N12 | Animals (dogs, birds, alligators...) | Partial | Only when they come as people | 30 |
