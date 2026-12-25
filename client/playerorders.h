@@ -9,6 +9,7 @@ struct State {
     std::vector<playerorder::CarHold> cars;
     playerorder::Hold hold;
     playerorder::Stars stars;
+    playerorder::Weapons weapons;
     float at[3] = {0, 0, 0};  // where the ground is asked for
     std::map<uint16_t, Vehicle> held;  // the vehicles of `cars`
     Ped ped{};
@@ -83,9 +84,40 @@ inline void stepCars(Ped me, uint64_t now, bool all = false) {
     g.cars.erase(std::remove_if(g.cars.begin(), g.cars.end(), over), g.cars.end());
 }
 
+inline void onWeapon(const playerorder::Order& o, Ped me) {
+    const uint64_t inv = wsync::inventoryOf(pedId(me));
+    if (o.what == playerorder::kTake) {
+        const int n = wsync::removeWeaponItems(me, inv, o.item);
+        logf("order: the server takes %s 0x%08X from us: %s", o.item ? "the weapon" : "every weapon", o.item, n > 0 ? "asked" : n == 0 ? "not carried" : "refused");
+        return;
+    }
+    if (!wsync::weaponExists(o.item)) {
+        logf("order: the server gives us 0x%08X, which is no weapon here", o.item);
+        return;
+    }
+    const int took = wsync::giveOwn(inv, o.item, static_cast<uint32_t>(o.n));
+    logf("order: the server gives us the weapon 0x%08X with %d rounds: %s", o.item, o.n, took >= 0 ? "asked" : "refused");
+}
+
+// The game keeps armour on the pieces worn: each one gets `amount`, and a player who wears none has none.
+inline void onArmour(int amount, Ped me) {
+    float parts[combat::kArmourParts], was[combat::kArmourParts];
+    if (!csync::readArmour(me, parts)) return;
+    std::memcpy(was, parts, sizeof was);
+    int worn = 0;
+    for (float& p : parts)
+        if (p >= 0.0f) p = static_cast<float>(amount), ++worn;
+    const bool ok = !worn || csync::writeArmour(me, parts, was);
+    logf("order: the server sets our armour to %d: %s (%d pieces worn)", amount, !worn ? "none worn" : ok ? "set" : "the game's function failed", worn);
+}
+
 inline void onEvent(const std::string& args) {
     const auto o = playerorder::decode(args);
     const Ped me = pedread::local_ped();
+    if (o && (o->what == playerorder::kGive || o->what == playerorder::kTake)) {
+        if (!g.weapons.ask(*o, GetTickCount64())) logf("order: too many weapon orders wait: one is dropped");
+        return;
+    }
     if (!o || g.broken || !me.valid()) return;
     const uint64_t now = GetTickCount64();
     namespace gh = vimp::gamehost::ped;
@@ -107,6 +139,9 @@ inline void onEvent(const std::string& args) {
         g.hold.asked = o->n != 0;
         logf("order: the server %s", o->n ? "holds us still" : "lets us move");
         break;
+    case playerorder::kArmour:
+        onArmour(o->n, me);
+        break;
     case playerorder::kStars:
         g.stars.ask(o->n, now);
         logf("order: the server gives us %d stars", o->n);
@@ -115,6 +150,8 @@ inline void onEvent(const std::string& args) {
 }
 
 inline void step(Ped me, uint64_t now) {
+    const auto armed = [&] { return me.valid() && wsync::on() && wsync::inventoryOf(pedId(me)) != 0; };
+    for (const auto& o : g.weapons.step(armed, now)) onWeapon(o, me);
     if (g.broken || !me.valid()) return;
     if (!g.cars.empty()) stepCars(me, now);
     namespace gh = vimp::gamehost::ped;
@@ -141,7 +178,7 @@ inline void step(Ped me, uint64_t now) {
 inline void reset(Ped me) {
     if (!g.cars.empty()) stepCars(me, 0, true);
     const bool held = g.hold.held;
-    g.hold = {}, g.stars = {};
+    g.hold = {}, g.stars = {}, g.weapons = {};
     if (held && me.valid()) run([](vimp::gamehost::EntityRef e, const float*) { vimp::gamehost::ped::hold(e, false); }, me);
 }
 

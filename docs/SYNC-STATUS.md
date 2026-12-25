@@ -215,7 +215,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | ID | Situation | State | Notes | % |
 |---|---|---|---|---|
 | I1 | Greeting, high five, handshake (paired animations) | Missing | | 0 |
-| I2 | Giving an item or money | Missing | Scripts can | 0 |
+| I2 | Giving an item or money | Partial | Scripts do it: a server script gives a player a weapon and takes it back (`GiveWeaponToPed`, `RemoveWeaponFromPed`), and keeps the money or the items itself. Checked with tests, not yet in the game. There is no gesture of handing something over | 30 |
 | I3 | Getting into the same car | Done | | 100 |
 | I4 | Carrying or dragging another player | Partial | Carrying works for bodies | 40 |
 | I5 | Spectating a player | Partial | A server script says who watches whom (`VimpSpectate`, #573): the server sends the watcher what is around that player, however far, at full rate. Measured on a simulated network; not yet checked in the game. The camera is left to scripts, and there is no resource for it yet | 50 |

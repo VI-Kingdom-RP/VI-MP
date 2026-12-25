@@ -276,6 +276,11 @@ With a resource whose commands call these on the server, for the player who type
 5. `SetEntityCoords(GetVehiclePedIsIn(ped), x, y, z)` at the wheel with a passenger, 20 m and 3 km away: both go with
    the car, it does not fall through the ground, and it drives on after 1.5 s. With no one in it, 1 km away: it is there,
    on its wheels, when you arrive. `SetEntityHeading` turns it.
+6. `GiveWeaponToPed(ped, weapon, 60)` with a `WEAPONSPEC_...` name: it is in the weapon wheel with 60 rounds, and the
+   others see it once it is in your hand. The same from a `playerJoining` handler: you have it once you are in the
+   game. `RemoveWeaponFromPed(ped, weapon)` takes it from the wheel and the hand, in the others' games too.
+7. With body armour on and damaged, `SetPedArmour(ped, 100)`: the bar is full, and `0` empties it. With none on, nothing
+   changes. `vimp.log` says how many pieces are worn.
 
 ### Vehicle deformation (D11)
 

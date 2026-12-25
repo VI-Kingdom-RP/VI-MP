@@ -3645,9 +3645,16 @@ mod tests {
                     FreezeEntityPosition(7, false)
                     SetPlayerWantedLevel(7, 3, false)
                     ClearPlayerWantedLevel(7)
+                    GiveWeaponToPed(GetPlayerPed('7'), 'WEAPONSPEC_TEST', 300, false, true)
+                    GiveWeaponToPed(7, 0x12345678)
+                    RemoveWeaponFromPed(7, -1)
+                    RemoveAllPedWeapons(7, true)
+                    SetPedArmour(7, 250)
+                    SetPedArmour(7, 49.9)
                     SetConvar('test_bad', table.concat({
                         say(SetEntityCoords(9, 1.0, 2.0, 3.0)), say(SetEntityCoords(7, 1.0, 2.0)), say(SetEntityCoords(7, 0/0, 2.0, 3.0)),
                         say(SetEntityCoords(7, 99999.0, 2.0, 3.0)), say(SetPlayerWantedLevel(7, 6)), say(SetPlayerWantedLevel(7)),
+                        say(GiveWeaponToPed(9, 5, 1)), say(GiveWeaponToPed(7)), say(RemoveWeaponFromPed(7)), say(SetPedArmour(7)),
                     }, '|'))
                 end, false)
             "#),
@@ -3671,12 +3678,15 @@ mod tests {
             .collect();
         let place = |v: [f32; 3]| [&[1u8][..], &v[0].to_le_bytes(), &v[1].to_le_bytes(), &v[2].to_le_bytes()].concat();
         let turn = [&[2u8][..], &2f32.to_le_bytes()].concat();
-        let want = vec![place([1.5, -2.0, 30.0]), place([4.0, 5.0, 6.0]), turn, vec![3, 1], vec![3, 0], vec![4, 3], vec![4, 0]];
+        let want = vec![place([1.5, -2.0, 30.0]), place([4.0, 5.0, 6.0]), turn, vec![3, 1], vec![3, 0], vec![4, 3], vec![4, 0],
+            [&[7u8][..], &joaat("WEAPONSPEC_TEST").to_le_bytes(), &300u16.to_le_bytes()].concat(),
+            vec![7, 0x78, 0x56, 0x34, 0x12, 120, 0], vec![8, 255, 255, 255, 255], vec![8, 0, 0, 0, 0], vec![9, 100], vec![9, 49],
+        ];
         assert_eq!(told, want);
         assert_eq!(out.iter().filter(|o| matches!(o, Out::AllowTeleport { id: 7, ms: 5000 })).count(), 2, "only for the two moves");
         assert_eq!(
             rt.convar("test_bad").as_deref(),
-            Some("false:not a connected player|false:not a place|false:not a place|false:off the map|false:level must be from 0 to 5|false:level must be from 0 to 5")
+            Some("false:not a connected player|false:not a place|false:not a place|false:off the map|false:level must be from 0 to 5|false:level must be from 0 to 5|false:not a connected player|false:unknown weapon|false:unknown weapon|false:not a number")
         );
         let _ = std::fs::remove_dir_all(root);
     }

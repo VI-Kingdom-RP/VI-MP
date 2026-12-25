@@ -137,6 +137,10 @@ namespace CitizenFX.Core.Native
         FREEZE_ENTITY_POSITION = 133,
         SET_PLAYER_WANTED_LEVEL = 134,
         CLEAR_PLAYER_WANTED_LEVEL = 135,
+        GIVE_WEAPON_TO_PED = 136,
+        REMOVE_WEAPON_FROM_PED = 137,
+        REMOVE_ALL_PED_WEAPONS = 138,
+        SET_PED_ARMOUR = 139,
     }
 
     internal static class HashNames
@@ -279,6 +283,10 @@ namespace CitizenFX.Core.Native
             "FreezeEntityPosition",
             "SetPlayerWantedLevel",
             "ClearPlayerWantedLevel",
+            "GiveWeaponToPed",
+            "RemoveWeaponFromPed",
+            "RemoveAllPedWeapons",
+            "SetPedArmour",
         };
     }
 }

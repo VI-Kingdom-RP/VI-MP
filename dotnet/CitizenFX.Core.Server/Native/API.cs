@@ -50,6 +50,10 @@ namespace CitizenFX.Core.Native
         public static void FreezeEntityPosition(int entity, bool toggle) => Run("FreezeEntityPosition", entity, toggle);
         public static void SetPlayerWantedLevel(string playerSrc, int wantedLevel, bool delayedResponse) => Run("SetPlayerWantedLevel", P(playerSrc), wantedLevel);
         public static void ClearPlayerWantedLevel(string playerSrc) => Run("ClearPlayerWantedLevel", P(playerSrc));
+        public static void GiveWeaponToPed(int ped, uint weaponHash, int ammoCount, bool isHidden, bool bForceInHand) => Run("GiveWeaponToPed", ped, weaponHash, ammoCount);
+        public static void RemoveWeaponFromPed(int ped, uint weaponHash) => Run("RemoveWeaponFromPed", ped, weaponHash);
+        public static void RemoveAllPedWeapons(int ped, bool p1) => Run("RemoveAllPedWeapons", ped);
+        public static void SetPedArmour(int ped, int amount) => Run("SetPedArmour", ped, amount);
         // Hashes are an int here, as in FiveM's API: a resource built against it looks for that signature.
         public static int GetEntityModel(int entity) => Get<int>("GetEntityModel", entity);
         public static ulong GetEntityModelKey(int entity) => Get<ulong>("GetEntityModel", entity);

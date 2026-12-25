@@ -944,6 +944,30 @@ if IS_SERVER then
 		return order(player, '<BB', 4, level)
 	end
 	function ClearPlayerWantedLevel(player) return order(player, '<BB', 4, 0) end
+	-- `weapon` as in a client script: a WEAPONSPEC_* name or its hash. Given or taken as soon as the player has an
+	-- inventory, so it can be asked as they join. FiveM's last two arguments (isHidden, forceInHand) are not used.
+	local function weapon_hash(weapon)
+		if type(weapon) == 'string' and not tonumber(weapon) then return host.joaat(weapon) & 0xffffffff end
+		local n = math.tointeger(finite(weapon))
+		return n and n & 0xffffffff or 0
+	end
+	function GiveWeaponToPed(ped, weapon, ammo)
+		weapon = weapon_hash(weapon)
+		if weapon == 0 then return false, 'unknown weapon' end
+		return order(ped, '<BI4I2', 7, weapon, math.floor(math.max(0, math.min(9999, finite(ammo) or 120))))
+	end
+	function RemoveWeaponFromPed(ped, weapon)
+		weapon = weapon_hash(weapon)
+		if weapon == 0 then return false, 'unknown weapon' end
+		return order(ped, '<BI4', 8, weapon)
+	end
+	function RemoveAllPedWeapons(ped) return order(ped, '<BI4', 8, 0) end
+	-- 0 to 100, on each piece of armour the player wears. The game has no armour without one.
+	function SetPedArmour(ped, amount)
+		amount = finite(amount)
+		if not amount then return false, 'not a number' end
+		return order(ped, '<BB', 9, math.floor(math.max(0, math.min(100, amount))))
+	end
 end
 
 -- ---- players, voice, keys, NUI (client) ----------------------------------------------------------

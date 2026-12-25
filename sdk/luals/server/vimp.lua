@@ -199,6 +199,15 @@ function GetStateBagKeys(bagName) end
 ---@return table|nil #Hash of every item fitted, or nil while its owner has not reported any.
 function GetVehicleTuningParts(vehicle) end
 
+--- Gives a player a weapon.
+--- It waits up to a minute for a player who is still joining. An older client does nothing.
+---@param ped integer #The player's ped on the server: GetPlayerPed(id).
+---@param weapon string|integer #A WEAPONSPEC_* name or its hash.
+---@param ammo? integer #Rounds, 0 to 9999 (default 120).
+---@return boolean #True once the player's game was told.
+---@return string #Why not.
+function GiveWeaponToPed(ped, weapon, ammo) end
+
 --- Checks ACE permission for the current execution context (active player source or current resource).
 --- Server-only.
 ---@param object string #ACE object string.
@@ -258,6 +267,21 @@ function RegisterConsoleListener(listener) end
 ---@param name string #Callback name in this resource, 1 to 128 bytes.
 ---@param fn function #Handler receiving (playerId, ...). May yield and return multiple values.
 function RegisterServerCallback(name, fn) end
+
+--- Takes every weapon from a player.
+--- The game keeps the ones that came with the save. An older client does nothing.
+---@param ped integer #The player's ped on the server: GetPlayerPed(id).
+---@return boolean #True once the player's game was told.
+---@return string #Why not.
+function RemoveAllPedWeapons(ped) end
+
+--- Takes a weapon from a player.
+--- The game keeps the ones that came with the save. An older client does nothing.
+---@param ped integer #The player's ped on the server: GetPlayerPed(id).
+---@param weapon string|integer #A WEAPONSPEC_* name or its hash.
+---@return boolean #True once the player's game was told.
+---@return string #Why not.
+function RemoveWeaponFromPed(ped, weapon) end
 
 --- Writes a file inside a started server resource directory.
 --- Server-only. Creates parent subdirectories automatically. With vimp_autoreload 1, writing inside a resource's own folder triggers a hot restart — use KVP/SQLite or a separate data resource instead.
@@ -319,6 +343,14 @@ function SetEntityRoutingBucket(entity, bucket) end
 --- req: address, method, path (what follows the resource's name, with the query), headers, setDataHandler(function(body) end), setCancelHandler(function() end). res: writeHead(status, headers), write(data), send(data). sv_password does not cover these pages and behind a proxy req.address is the proxy's: check a secret header or a signature. Limits are in docs/SERVER-API.md.
 ---@param handler function #Callback(req, res) for each web request, or nil to stop answering. It runs in a thread, so it may Wait before it answers.
 function SetHttpHandler(handler) end
+
+--- Sets the armour on each piece of body armour a player wears.
+--- A player who wears none gets none. An older client does nothing.
+---@param ped integer #The player's ped on the server: GetPlayerPed(id).
+---@param amount integer #0 to 100.
+---@return boolean #True once the player's game was told.
+---@return string #Why not.
+function SetPedArmour(ped, amount) end
 
 --- Sets how far this player sees synced players, vehicles and NPCs in the same routing bucket.
 --- An entity's own radius takes precedence. Entities leave scope 50 m beyond the entry radius.

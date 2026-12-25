@@ -1,5 +1,6 @@
 // What a server script tells a player's own game to do with its player, or with a vehicle it runs: SetEntityCoords, SetEntityHeading,
-// FreezeEntityPosition, SetPlayerWantedLevel and ClearPlayerWantedLevel, called on the server. Only the player's game
+// FreezeEntityPosition, SetPlayerWantedLevel, ClearPlayerWantedLevel, GiveWeaponToPed, RemoveWeaponFromPed,
+// RemoveAllPedWeapons and SetPedArmour, called on the server. Only the player's game
 // can do them, so the server sends them there. The decisions only, with no game (playerorder_test.exe); the game side is
 // playerorders.h.
 //
@@ -7,11 +8,15 @@
 // msgpack array of one string, `u8 what` and its data, little endian. A client that does not know it has no handler of
 // that name, and does nothing.
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace playerorder {
 
@@ -24,6 +29,9 @@ enum What : uint8_t {
     kStars = 4,    // u8, 0 to 5: 0 clears them
     kCarCoords = 5,   // u16 the vehicle's net id, f32 x, y, z
     kCarHeading = 6,  // u16 the vehicle's net id, f32
+    kGive = 7,        // u32 the weapon item's hash, u16 rounds
+    kTake = 8,        // u32 the weapon item's hash, 0: every weapon
+    kArmour = 9,      // u8, 0 to 100
 };
 
 constexpr float kMapEdge = 20000.0f;  // m: nothing is farther from the middle of the map
@@ -31,12 +39,17 @@ constexpr int kMaxStars = 5;
 constexpr float kFar = 150.0f;          // m: a move longer than this waits for the ground there
 constexpr uint64_t kGroundMs = 1500;    // that wait: the player is held still, and the ground asked for
 constexpr uint64_t kStarsEveryMs = 500; // between two tries at the stars
+constexpr uint64_t kWeaponsEveryMs = 500;   // between two tries while our player has no inventory yet
+constexpr uint64_t kWeaponsForMs = 60000;   // then the order is given up
+constexpr size_t kMaxWeapons = 64;          // orders kept waiting
+constexpr int kMaxRounds = 9999, kMaxArmour = 100;
 constexpr uint64_t kStarsForMs = 5000;  // then it is given up
 
 struct Order {
     uint8_t what = 0;
     float v[3] = {0, 0, 0};  // kCoords, or kHeading in the first
-    int n = 0;               // kFreeze, kStars
+    int n = 0;               // kFreeze, kStars, kArmour; the rounds of kGive
+    uint32_t item = 0;       // kGive, kTake
     uint16_t net = 0;        // kCarCoords, kCarHeading
 };
 
@@ -84,9 +97,49 @@ inline std::optional<Order> decode(const std::string& args) {
         if (o.what == kFreeze) o.n = o.n != 0;
         else if (o.n > kMaxStars) o.n = kMaxStars;
         return o;
+    case kArmour:
+        if (p->size() < 2) return {};
+        o.n = std::min<int>(static_cast<uint8_t>((*p)[1]), kMaxArmour);
+        return o;
+    case kGive:
+    case kTake:
+        if (p->size() < (o.what == kGive ? 7u : 5u)) return {};
+        std::memcpy(&o.item, p->data() + 1, 4);
+        if (o.what == kTake) return o;
+        if (!o.item) return {};
+        o.n = static_cast<uint8_t>((*p)[5]) | static_cast<uint8_t>((*p)[6]) << 8;
+        o.n = std::min(o.n, kMaxRounds);
+        return o;
     default: return {};
     }
 }
+
+// The weapons a script gave or took, done in the order they came. A script may ask as soon as the player joins, before
+// there is a player with an inventory: they wait for it.
+struct Weapons {
+    std::deque<std::pair<Order, uint64_t>> waiting;  // with when it is given up
+    uint64_t next = 0;
+
+    // false: too many wait already.
+    bool ask(const Order& o, uint64_t now) {
+        if (waiting.size() >= kMaxWeapons) return false;
+        waiting.push_back({o, now + kWeaponsForMs});
+        return true;
+    }
+    // The orders to do now. `ready`: our player has an inventory; asked only when an order waits.
+    template <class Ready> std::vector<Order> step(Ready ready, uint64_t now) {
+        std::vector<Order> out;
+        if (waiting.empty() || now < next) return out;
+        if (ready()) {
+            for (auto& w : waiting) out.push_back(w.first);
+            waiting.clear();
+            return out;
+        }
+        next = now + kWeaponsEveryMs;
+        while (!waiting.empty() && now >= waiting.front().second) waiting.pop_front();
+        return out;
+    }
+};
 
 // The stars asked for. The game raises them to a level at once, and has no way down but to clear them, which it does a
 // moment later: so down is a clear, and then a raise once they are gone.

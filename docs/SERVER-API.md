@@ -283,8 +283,11 @@ Resolve again after yielding; do not cache handles across a stream-out or a reus
 | `SetEntityHeading(ent, heading)` | `ent: integer`, `heading: number` | `boolean, error?` | Turns a player or a vehicle; `heading` as in a client script. |
 | `FreezeEntityPosition(ped, on)` | `ped: integer`, `on: boolean` | `boolean, error?` | Holds a player still until told otherwise, or until they leave the server. Also over a change of body. Players only. |
 | `SetPlayerWantedLevel(id, level)` / `ClearPlayerWantedLevel(id)` | `id: integer`, `level: 0`-`5` | `boolean, error?` | Gives a player that many wanted stars, or takes them away. Going down to a lower level than now clears them first. The game may change them again: it is not a limit. |
+| `GiveWeaponToPed(ped, weapon [, ammo])` | `ped: integer`, `weapon`: a `WEAPONSPEC_...` name or its hash, `ammo: 0`-`9999` (default 120) | `boolean, error?` | Puts a weapon in a player's inventory. It waits up to a minute for a player who is still joining. The others see it once it is in the hand. FiveM's last two arguments are not used. |
+| `RemoveWeaponFromPed(ped, weapon)` / `RemoveAllPedWeapons(ped)` | `ped: integer`, `weapon` as above | `boolean, error?` | Takes a weapon, or every one, from a player. As in a client script, the game keeps the ones that came with the save. |
+| `SetPedArmour(ped, amount)` | `ped: integer`, `amount: 0`-`100` | `boolean, error?` | Sets the armour on each piece of body armour the player wears. In this game armour is a piece of clothing: a player who wears none gets none. |
 
-The four above answer `true` once the player's game has been told, or `false` and why (`not a connected player`,
+These functions answer `true` once the player's game has been told, or `false` and why (`not a connected player`,
 `not a place`...). A client older than these functions does nothing.
 
 When a removal reaches the script runtime, the entity and its current and historical seat references

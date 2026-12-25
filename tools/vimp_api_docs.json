@@ -1518,6 +1518,74 @@
       "example": "ClearPlayerWantedLevel(source)"
     },
     {
+      "name": "GiveWeaponToPed",
+      "category": "Routing",
+      "side": "server",
+      "origin": "fivem",
+      "params": [
+        {"name": "ped", "type": "integer", "desc": "The player's ped on the server: GetPlayerPed(id)."},
+        {"name": "weapon", "type": "string|integer", "desc": "A WEAPONSPEC_* name or its hash."},
+        {"name": "ammo", "type": "integer", "desc": "Rounds, 0 to 9999 (default 120).", "optional": true}
+      ],
+      "returns": [
+        {"name": "ok", "type": "boolean", "desc": "True once the player's game was told."},
+        {"name": "error", "type": "string", "desc": "Why not."}
+      ],
+      "summary": "Gives a player a weapon.",
+      "notes": "It waits up to a minute for a player who is still joining. An older client does nothing.",
+      "example": "GiveWeaponToPed(GetPlayerPed(source), weapon, 60)"
+    },
+    {
+      "name": "RemoveWeaponFromPed",
+      "category": "Routing",
+      "side": "server",
+      "origin": "fivem",
+      "params": [
+        {"name": "ped", "type": "integer", "desc": "The player's ped on the server: GetPlayerPed(id)."},
+        {"name": "weapon", "type": "string|integer", "desc": "A WEAPONSPEC_* name or its hash."}
+      ],
+      "returns": [
+        {"name": "ok", "type": "boolean", "desc": "True once the player's game was told."},
+        {"name": "error", "type": "string", "desc": "Why not."}
+      ],
+      "summary": "Takes a weapon from a player.",
+      "notes": "The game keeps the ones that came with the save. An older client does nothing.",
+      "example": "RemoveWeaponFromPed(GetPlayerPed(source), weapon)"
+    },
+    {
+      "name": "RemoveAllPedWeapons",
+      "category": "Routing",
+      "side": "server",
+      "origin": "fivem",
+      "params": [
+        {"name": "ped", "type": "integer", "desc": "The player's ped on the server: GetPlayerPed(id)."}
+      ],
+      "returns": [
+        {"name": "ok", "type": "boolean", "desc": "True once the player's game was told."},
+        {"name": "error", "type": "string", "desc": "Why not."}
+      ],
+      "summary": "Takes every weapon from a player.",
+      "notes": "The game keeps the ones that came with the save. An older client does nothing.",
+      "example": "RemoveAllPedWeapons(GetPlayerPed(source))"
+    },
+    {
+      "name": "SetPedArmour",
+      "category": "Routing",
+      "side": "server",
+      "origin": "fivem",
+      "params": [
+        {"name": "ped", "type": "integer", "desc": "The player's ped on the server: GetPlayerPed(id)."},
+        {"name": "amount", "type": "integer", "desc": "0 to 100."}
+      ],
+      "returns": [
+        {"name": "ok", "type": "boolean", "desc": "True once the player's game was told."},
+        {"name": "error", "type": "string", "desc": "Why not."}
+      ],
+      "summary": "Sets the armour on each piece of body armour a player wears.",
+      "notes": "A player who wears none gets none. An older client does nothing.",
+      "example": "SetPedArmour(GetPlayerPed(source), 100)"
+    },
+    {
       "name": "SetPlayerRoutingBucket",
       "category": "Routing",
       "side": "server",
