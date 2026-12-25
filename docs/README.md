@@ -68,7 +68,7 @@ Rules first: [../CONTRIBUTING.md](../CONTRIBUTING.md) for people, [../AGENTS.md]
 | [ENGINE-ADDRESSES.md](ENGINE-ADDRESSES.md) | Every fixed game address the client depends on, and how each is checked |
 | [NATIVE-HUNT.md](NATIVE-HUNT.md) | Finding what an unnamed native does: the native tracer and `tools/native_hunt.py` |
 | [TRACE.md](TRACE.md) | The client's trace channel (logs and sync snapshots as JSONL) |
-| [NETBENCH.md](NETBENCH.md), [NETBENCH-PHASE0.md](NETBENCH-PHASE0.md) | The network benchmark and its first report |
+| [NETBENCH.md](NETBENCH.md), [NETBENCH-PHASE0.md](NETBENCH-PHASE0.md) | The network benchmark (also with players on different pings) and its first report |
 | [UI.md](UI.md), [IDENTITY.md](IDENTITY.md) | The in-game interface and the visual identity (logo, palette, typefaces) |
 | [TRANSLATING.md](TRANSLATING.md) | Adding or fixing a launcher language |
 | [UPDATES.md](UPDATES.md) | The updater, the Stable and Beta channels, how a release is made |
