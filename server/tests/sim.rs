@@ -32,6 +32,8 @@ mod tow;
 mod trains;
 #[path = "scenarios/moved.rs"]
 mod moved;
+#[path = "scenarios/doors.rs"]
+mod doors;
 #[path = "scenarios/snapshot_budget.rs"]
 mod snapshot_budget;
 #[path = "scenarios/fight.rs"]

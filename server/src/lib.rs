@@ -21,6 +21,7 @@ pub mod features;
 pub mod fetch;
 pub mod drops;
 pub mod moved;
+pub mod doors;
 pub mod props;
 pub mod http;
 pub mod ident;
@@ -565,6 +566,8 @@ struct Player {
     objects_true: bool,
     /// ... and `OBJECTS_MOVES`: it is sent KIND_OBJ_MOVED.
     objects_moves: bool,
+    /// ... and `OBJECTS_DOORS`: it is sent KIND_DOOR.
+    objects_doors: bool,
     /// S13-S16: announced `KIND_HELLO_TRAFFIC`.
     traffic: bool,
     trains: trains::TrainSync,
@@ -1132,6 +1135,8 @@ pub struct Core {
     pub world_objects: world_objects::WorldObjects,
     /// W6, X7: loose objects of the map that players moved.
     pub moved: moved::Moved,
+    /// W7: doors of the map that players opened.
+    pub doors: doors::Doors,
     /// `record`: the players being recorded (recorder.rs), and the folder the files go in.
     recorders: BTreeMap<u16, recorder::Recorder>,
     record_dir: std::path::PathBuf,
@@ -1257,6 +1262,7 @@ impl Core {
             token_rng: 0xA076_1D64_78BD_642F,
             world_objects: world_objects::WorldObjects::default(),
             moved: Default::default(),
+            doors: Default::default(),
             recorders: BTreeMap::new(),
             record_dir: std::path::PathBuf::from("recordings"),
             objects_logged: (0, 0, 0),
@@ -1999,9 +2005,14 @@ impl Core {
             e.bucket = bucket;
         }
         p.replay_plates(id, &self.entities);
+        let doors = p.objects_doors;
         if p.objects_moves {
             self.blob_to(id, blob::KIND_OBJ_MOVED, &[]);
             self.show_moved(id);
+        }
+        if doors {
+            self.blob_to(id, blob::KIND_DOOR, &[]);
+            self.show_doors(id);
         }
         true
     }
@@ -2035,6 +2046,38 @@ impl Core {
             .collect();
         for i in to {
             self.blob_to(i, blob::KIND_OBJ_MOVED, &blob::obj_moved(&m));
+        }
+    }
+
+    /// The doors that stand open in player `id`'s routing bucket.
+    fn show_doors(&mut self, id: u16) {
+        let Some(p) = self.players.get(&id).filter(|p| p.objects_doors) else { return };
+        for d in self.doors.of(p.bucket) {
+            self.blob_to(id, blob::KIND_DOOR, &blob::door(&d));
+        }
+    }
+
+    /// `id` says how a door of the map it moves stands (`doors`).
+    fn on_door(&mut self, id: u16, d: blob::Door) {
+        let Some(bucket) = self.player_bucket(id) else { return };
+        match self.doors.report(id, self.player_pos(id), bucket, d, self.now) {
+            doors::Verdict::Tell(d) => self.tell_door(id, bucket, d),
+            doors::Verdict::Theirs(d) => self.blob_to(id, blob::KIND_DOOR, &blob::door(&d)),
+            doors::Verdict::Refused => {}
+        }
+    }
+
+    /// To the others of the bucket: those within range while it moves, all once it stands.
+    fn tell_door(&mut self, by: u16, bucket: i32, d: blob::Door) {
+        let near = |i: u16| self.player_pos(i).is_some_and(|p| combat::dist(p, d.pos) <= self.cfg.range_in);
+        let to: Vec<u16> = self
+            .players
+            .iter()
+            .filter(|(&i, p)| i != by && p.objects_doors && p.bucket == bucket && (d.rest || near(i)))
+            .map(|(&i, _)| i)
+            .collect();
+        for i in to {
+            self.blob_to(i, blob::KIND_DOOR, &blob::door(&d));
         }
     }
 
@@ -2880,6 +2923,7 @@ impl Core {
                 objects: false,
                 objects_true: false,
                 objects_moves: false,
+                objects_doors: false,
                 watches: None,
                 traffic: false,
                 crime: false,
@@ -3348,12 +3392,14 @@ impl Core {
                         p.objects = true;
                         p.objects_true = body.first().is_some_and(|f| f & blob::OBJECTS_TRUE_BROKEN != 0);
                         p.objects_moves = body.first().is_some_and(|f| f & blob::OBJECTS_MOVES != 0);
+                        p.objects_doors = body.first().is_some_and(|f| f & blob::OBJECTS_DOORS != 0);
                         if !p.objects_true {
                             let who = format!("{} (id {id})", p.name);
                             self.log.push(format!("objects: {who} runs an older game, which reports objects that are not broken: it is shown broken objects, its own reports are ignored"));
                         }
-                        self.blob_to(id, blob::KIND_HELLO_OBJECTS, &[blob::OBJECTS_MOVES]);
+                        self.blob_to(id, blob::KIND_HELLO_OBJECTS, &[blob::OBJECTS_MOVES | blob::OBJECTS_DOORS]);
                         self.show_moved(id);
+                        self.show_doors(id);
                         let all: Vec<_> = self.world_objects.all().copied().collect();
                         for rec in all {
                             self.blob_to(id, blob::KIND_OBJ_STATE, &blob::obj_state(rec.model, rec.pos, rec.state, rec.frag_idx, rec.flags));
@@ -3377,6 +3423,11 @@ impl Core {
                     blob::KIND_OBJ_MOVED if p.objects_moves => {
                         if let Some(m) = blob::read_obj_moved(&body) {
                             self.on_obj_moved(id, m);
+                        }
+                    }
+                    blob::KIND_DOOR if p.objects_doors => {
+                        if let Some(d) = blob::read_door(&body) {
+                            self.on_door(id, d);
                         }
                     }
                     blob::KIND_SEAT_REQUEST if p.vehicles => {
@@ -4357,6 +4408,9 @@ impl Core {
         self.world_objects.forget(id);
         for (bucket, m) in self.moved.forget(id) {
             self.tell_moved(id, bucket, m);
+        }
+        for (bucket, d) in self.doors.forget(id) {
+            self.tell_door(id, bucket, d);
         }
         let watchers: Vec<u16> = self.players.iter().filter(|(_, p)| p.watches == Some(id)).map(|(&i, _)| i).collect();
         for w in watchers {

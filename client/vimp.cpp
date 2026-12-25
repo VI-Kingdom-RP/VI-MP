@@ -44,6 +44,7 @@
 #include "gamehost/runtime.h"
 #include "gamehost/spawn.h"
 #include "gamehost/vehicle.h"
+#include "gamehost/doors.h"
 #include "gamehost/entities.h"
 #include "gamehost/host.h"
 #include "gamehost/renderer.h"
@@ -528,6 +529,10 @@ namespace movedsync {  // movedsync.h, after trafficsync.h
 bool onBlob(uint8_t kind, const std::vector<uint8_t>& b, uint64_t now);
 void reset();
 }  // namespace movedsync
+namespace doorsync {  // doorsync.h, after movedsync.h
+bool onBlob(uint8_t kind, const std::vector<uint8_t>& b, uint64_t now);
+void reset();
+}  // namespace doorsync
 namespace grimesync {  // grimesync.h, after lookat.h
 bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
 void hello();
@@ -3300,6 +3305,8 @@ void onItem(const Item& it, uint64_t now) {
             }
             else if (movedsync::onBlob(it.blobKind, body, now)) {
             }
+            else if (doorsync::onBlob(it.blobKind, body, now)) {
+            }
             else if (propsync::onBlob(it.blobKind, body, now)) {
             }
             else if (trafficsync::onBlob(it.blobKind, body)) {
@@ -3760,6 +3767,7 @@ void onDatagram(const uint8_t* b, size_t n, uint64_t now) {
             wsync::hello();                      // KIND_HELLO_WORLD: the server's clock and weather
             objsync::hello();                    // KIND_HELLO_OBJECTS (S4)
             movedsync::reset();                  // ... which says OBJ_MOVED too (W6)
+            doorsync::reset();                   // ... and DOOR (W7)
             propsync::hello();                   // KIND_HELLO_PROPS: props of scripts, for everyone (W13)
             pedactivity::reset();                // S5
             trafficsync::hello();                // KIND_HELLO_TRAFFIC (S13-S16)
@@ -10333,11 +10341,13 @@ void gameHudRestore() {
 uint16_t sharedVehicleNet(Vehicle v, bool& shared);
 #include "npcsync.h"
 #include "moved.h"
+#include "doors.h"
 #include "objsync.h"
 #include "pedactivity.h"
 #include "speechlog.h"
 #include "trafficsync.h"
 #include "movedsync.h"
+#include "doorsync.h"
 uint16_t sharedVehicleNet(Vehicle v, bool& shared) {
     shared = false;
     if (!v.valid()) return 0;
@@ -10527,6 +10537,7 @@ void netDisconnect(uint64_t now) {
     signtext::reset();
     objsync::reset();
     movedsync::reset();
+    doorsync::reset();
     pedactivity::reset();
     trafficsync::reset();
     crimesync::reset();
@@ -11064,6 +11075,7 @@ void tickBody() {
         signtext::reset();
         objsync::reset();
         movedsync::reset();
+        doorsync::reset();
         propsync::reset();
         pedactivity::reset();
         trafficsync::reset();
@@ -11386,6 +11398,8 @@ void tickBody() {
     objsync::step(me, now);
     g_step = "moved";
     movedsync::step(me, now);
+    g_step = "doors";
+    doorsync::step(me, now);
     g_step = "props";
     propsync::step(me, now);
     g_step = "pedactivity";
