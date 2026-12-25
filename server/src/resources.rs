@@ -34,6 +34,8 @@ impl Val {
 pub struct Manifest {
     pub directives: Vec<(String, Val)>,
     pub extras: Vec<Extra>,
+    /// FiveM `data_file '<TYPE>' '<PATH>'` pairs, in manifest order.
+    pub data_files: Vec<(String, String)>,
     pub problem: Option<String>,
 }
 
@@ -72,6 +74,10 @@ impl Manifest {
     }
     pub fn dependencies(&self) -> Vec<String> {
         self.all(&["dependency", "dependencies"])
+    }
+    /// `data_file '<TYPE>' '<PATH>'` pairs declared in the manifest.
+    pub fn data_files(&self) -> &[(String, String)] {
+        &self.data_files
     }
 }
 
@@ -218,6 +224,15 @@ pub fn parse_manifest(src: &str) -> Manifest {
                         let (v, next) = table(&t, j + 2);
                         m.directives.push((k.clone(), Val::List(vec![Val::Str(s.clone()), v])));
                         i = next;
+                    } else if k == "data_file" {
+                        if let Some(Tok::Str(path)) = t.get(j + 1) {
+                            m.data_files.push((s.clone(), path.clone()));
+                            m.directives.push((k.clone(), Val::Str(s.clone())));
+                            i = j + 2;
+                        } else {
+                            m.directives.push((k.clone(), Val::Str(s.clone())));
+                            i = j + 1;
+                        }
                     } else {
                         m.directives.push((k.clone(), Val::Str(s.clone())));
                         i = j + 1;
@@ -305,8 +320,28 @@ fn eval_manifest(file: &str, src: &[u8], quiet: bool) -> Result<Manifest, String
             let v = manifest_value(lua, &more, 0)
                 .and_then(|v| crate::luaval::json_encode(lua, &more, &mut json, 0).map(|_| v).map_err(|e| reason(&e)));
             let one = if value.is_table() { key.strip_suffix('s').unwrap_or(&key) } else { &key };
-            let entry = v.map(|val| Extra { key: format!("{one}_extra"), val, json });
-            Ok(entry.map(|e| to.lock().unwrap().extras.push(e)).err().map(|e| format!("{key}: {e}")))
+            let first_str = if key == "data_file" {
+                lua.coerce_string(value.clone()).ok().flatten().map(|s| s.to_string_lossy())
+            } else {
+                None
+            };
+            let entry = v.map(|val| {
+                let pair = match (first_str, &val) {
+                    (Some(kind), Val::Str(path)) => Some((kind, path.clone())),
+                    _ => None,
+                };
+                (Extra { key: format!("{one}_extra"), val, json }, pair)
+            });
+            Ok(entry
+                .map(|(e, pair)| {
+                    let mut m = to.lock().unwrap();
+                    if let Some(p) = pair {
+                        m.data_files.push(p);
+                    }
+                    m.extras.push(e);
+                })
+                .err()
+                .map(|e| format!("{key}: {e}")))
         })?;
         lua.load(MANIFEST_GLOBALS).call::<()>((add, extra))?;
         let name = file.to_string();
@@ -1171,5 +1206,18 @@ while true do end"), "fxmanifest.lua:2: the manifest runs for too long");
         assert_eq!(l.convars.get("vimp_map_reveal"), Some(&("1".to_string(), true)));
         assert_eq!(l.convars.get("sv_hostname"), Some(&("Private".to_string(), false)));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn manifest_data_files_parsed_lua_and_fallback() {
+        let src = "fx_version 'cerulean'\ndata_file 'VEHICLE_METADATA_FILE' 'data/vehicles.meta'\ndata_file 'HANDLING_FILE' 'data/handling.meta'\n";
+        let want = vec![
+            ("VEHICLE_METADATA_FILE".to_string(), "data/vehicles.meta".to_string()),
+            ("HANDLING_FILE".to_string(), "data/handling.meta".to_string()),
+        ];
+        let m_lua = run_manifest("fxmanifest.lua", src.as_bytes()).unwrap();
+        assert_eq!(m_lua.data_files(), want.as_slice());
+        let m_txt = parse_manifest(src);
+        assert_eq!(m_txt.data_files(), want.as_slice());
     }
 }

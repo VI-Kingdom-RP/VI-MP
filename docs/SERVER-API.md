@@ -767,3 +767,12 @@ The example server ships optional resources in `resources/`. None of them are bu
 | `sessionmanager` | Example session state (`exports.sessionmanager:getSession()`, `GlobalState.sessionPlayers`). |
 | `spawnmanager` | FiveM-compatible `addSpawnPoint` / `spawnPlayer` / `setAutoSpawn` exports. |
 | `vimp-speedometer` | Example NUI speedometer resource for drivers. |
+
+## Streamed assets and `data_file` inspection (Lua)
+
+- `GetStreamRevision()` → 64-char hex SHA-256 revision of the active streamed file list, or `""`.
+- `GetStreamedFiles([resource])` → list of `{ resource, path, name, size, sha256, addon, merged }`.
+- `GetStreamedVehicles()` → `{ resource, merged, files = { ... }, vehicles = { ... } }` decoded from the active
+  (or merged) `vehiclecontent.zmt`, or `nil` if absent/invalid.
+- `GetResourceDataFiles(resource, [fileType])` → list of `{ type, file }` pairs parsed from `data_file` manifest
+  directives (`fxmanifest.lua`).

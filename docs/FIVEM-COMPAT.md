@@ -399,7 +399,10 @@ the console commands `restart`, `ensure`, `start`, `stop` and `refresh` (also th
 **Needs research.**
 
 - `data_file` and the `stream/` folder: in FiveM they load models, maps, `handling.meta` and `vehicles.meta`. In
-  GTA VI the formats are different and there are no tools. Added cars and maps stay out until that base exists.
+  GTA VI the formats are different. A car converted to the game's own formats can be added
+  ([MAPS.md](MAPS.md#vehicles-with-a-model-of-their-own)), and `vehiclecontent.zmt` files from multiple resources
+  are merged automatically; `data_file` entries are exposed to server scripts via `GetResourceDataFiles()` but do not
+  hot-load GTA V `.meta` files directly.
 - `loadscreen`: depends on NUI.
 - FiveM's system resources (`sessionmanager`, `spawnmanager`, `mapmanager`, `chat`, `hardcap`, `baseevents`) come
   from `cfx-server-data`. Their licence has to be checked. Several resources require them as a dependency

@@ -1170,3 +1170,13 @@ and a unit local delta quaternion x/y/z/w, post-multiplied. Root and invalid slo
 The return is the number of pose passes processed so far for this scan, or no value on failure.
 Renew within 3.5 seconds to hold a preview. An idle scan expires after 60 seconds. Resource stop,
 ClearPlayerBonePreview(), or losing the local rig invalidates the token. The game supplies the next pose.
+
+## Streamed asset introspection (Lua)
+
+Safe wrappers around `vimp_stream.dll` (return zero/empty/`found = false` when the DLL is absent):
+
+- `GetStreamState()` → `state` (`0` idle, `1` waiting, `2` hooked, `-1` failed), `lastLogLine`
+- `GetStreamRevision()` → active `VIMP_STREAM_REV` hex string (or `""`)
+- `GetStreamFileStatus(filename)` → `{ found, state, rawIdx, typeId, strIdx, isResource, earlyAddon, size }`
+  (or `{ found = false, state = "missing" }`)
+- `GetStreamSummary()` → `{ hookState, total, pending, bound, intercepted, added, replacedLate, skipped, failed }`

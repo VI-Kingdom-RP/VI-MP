@@ -151,6 +151,21 @@ reads: tried in game with the archetype added to a copy of one of the game's own
 `addon`), the model is made; with the archetype in a `ztyp` of a new name in `addon`, the game did not know it. A file named as extraction tools name it for no platform
 (`bench.#dr`, `props.#typ`) goes out under the game's name (`bench.zdr`, `props.ztyp`).
 
+### Vehicles with a model of their own
+
+A vehicle that replaces none of the game's needs its fragments (`stream/addon/<model>.zft`), its metadata
+(`stream/addon/<model>_vehicleinfo.zmt` and referenced files), and its entries in `stream/vehiclecontent.zmt`.
+When multiple started resources ship `vehiclecontent.zmt`, the server merges them in start order
+(`server/src/vehicle_list.rs`), serving one combined file and logging
+`stream: vehiclecontent.zmt: one list from ...`.
+
+### Streaming and data-file Lua API
+
+- **Server:** `GetStreamRevision()`, `GetStreamedFiles([resource])`, `GetStreamedVehicles()`,
+  `GetResourceDataFiles(resource, [fileType])`.
+- **Client:** `GetStreamState()`, `GetStreamRevision()`, `GetStreamFileStatus(filename)`, `GetStreamSummary()`.
+  All client helpers return safe empty/missing results when `vimp_stream.dll` is not loaded.
+
 What is taken is every file type GTA VI has a store for, by the extension its own tables give (`proto/src/streamfile.rs`):
 
 | | Extensions |

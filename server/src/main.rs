@@ -547,6 +547,7 @@ fn load_resources(o: &Opts, core: &mut Core, public: &mut Vec<(String, String)>,
 /// The optional parts (chat, player list, name tags, player blips) follow the started resources: the core is
 /// told, and the players in the replicated convar vimp_features (features.rs). `first`: also when nothing changed.
 fn sync_features(s: &mut Scripts, core: &mut Core, first: bool) {
+    s.rt.set_stream_index(core.stream_index());
     let f = s.mgr.features();
     if !core.set_features(f) && !first {
         return;

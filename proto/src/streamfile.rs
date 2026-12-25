@@ -63,6 +63,12 @@ pub fn asset_name(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase()
 }
 
+/// Whether `path`'s immediate parent folder is named `addon` (ASCII case-insensitive), matching
+/// `vise-vfs` `is_early_addon_path`: files placed there are registered before the game reads archetypes.
+pub fn is_early_addon(path: &str) -> bool {
+    path.rsplit('/').nth(1).is_some_and(|p| p.eq_ignore_ascii_case("addon"))
+}
+
 /// A file as extraction tools name it for no platform (`bench.#dr`) under the name this game reads (`bench.zdr`);
 /// any other path as it is.
 pub fn platform_path(path: &str) -> String {
@@ -95,6 +101,11 @@ mod tests {
     #[test]
     fn names() {
         assert_eq!(asset_name("Props/Bench.ZDR"), "bench.zdr");
+        assert!(is_early_addon("addon/car.zft"));
+        assert!(is_early_addon("cars/addon/car.zft"));
+        assert!(is_early_addon("cars/Addon/car.zft"));
+        assert!(!is_early_addon("car.zft"));
+        assert!(!is_early_addon("addon/sub/car.zft"));
         assert_eq!(platform_path("props/bench.#dr"), "props/bench.zdr");
         assert_eq!(platform_path("am_electronics.#typ"), "am_electronics.ztyp");
         assert_eq!(platform_path("bench.zdr"), "bench.zdr");
