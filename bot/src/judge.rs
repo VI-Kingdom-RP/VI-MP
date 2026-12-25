@@ -679,7 +679,8 @@ impl Check {
 
     fn gets_in_and_out(&mut self, me: &Seen) {
         let (inn, out) = (me.count(EVENT_ENTER_VEHICLE), me.count(EVENT_LEAVE_VEHICLE));
-        self.want(inn >= 2 && out >= 1 && inn.abs_diff(out) <= 1, || format!("gets in {inn} times and out {out}"));
+        // The watch begins anywhere in its round, so it may see one more getting out than in as well as one less.
+        self.want(inn >= 1 && out >= 1 && inn + out >= 3 && inn.abs_diff(out) <= 1, || format!("gets in {inn} times and out {out}"));
         self.want(me.bits() & MB_LEAVING != 0, || "never says it is getting out".into());
         self.want(me.values(NODE_VEHICLE, read_vehicle).iter().any(|v| v.1 .0 == 0), || "never on foot again".into());
     }
