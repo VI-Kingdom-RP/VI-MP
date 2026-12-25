@@ -126,8 +126,14 @@ class App final : public CefApp, public CefRenderProcessHandler {
 public:
     CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return this; }
     void OnBeforeCommandLineProcessing(const CefString& type, CefRefPtr<CefCommandLine> line) override {
+        if (!type.empty()) return;
+        // A page's sound starts without a click (nobody can click a page before it asks for the focus), and a page
+        // drawn while the game is in front is not slowed down as a hidden one would be (WebView2 gets the same).
+        line->AppendSwitchWithValue("autoplay-policy", "no-user-gesture-required");
+        line->AppendSwitch("disable-renderer-backgrounding");
+        line->AppendSwitch("disable-background-timer-throttling");
         // Chromium's fake microphone and webcam for cli/tests/nui_media.rs (`vimp nui ... --fake-media`).
-        if (type.empty() && std::wstring(GetCommandLineW()).find(L" --fake-media") != std::wstring::npos)
+        if (std::wstring(GetCommandLineW()).find(L" --fake-media") != std::wstring::npos)
             line->AppendSwitch("use-fake-device-for-media-stream");
     }
     void OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame,

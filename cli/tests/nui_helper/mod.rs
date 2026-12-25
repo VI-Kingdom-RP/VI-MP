@@ -28,7 +28,7 @@ impl Helper {
         let data = std::env::temp_dir().join(format!("vimp-nui-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&data).unwrap();
         // VIMP_TEST_NUI_EXE: another helper with the same arguments, such as the CEF one (nui-cef\\vimp_nui_game.exe).
-        let exe = std::env::var_os("VIMP_TEST_NUI_EXE").unwrap_or_else(|| env!("CARGO_BIN_EXE_vimp").into());
+        let exe = std::env::var_os("VIMP_TEST_NUI_EXE").filter(|v| !v.is_empty()).unwrap_or_else(|| env!("CARGO_BIN_EXE_vimp").into());
         let mut child = Command::new(exe)
             .args(["nui", "--port", &listener.local_addr().unwrap().port().to_string()])
             .args(["--pid", &std::process::id().to_string(), "--surface"])
