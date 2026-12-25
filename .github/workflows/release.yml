@@ -571,7 +571,7 @@ jobs:
           if ! grep -q '^\*\*Experimental macOS launcher' notes.md; then
             {
               echo
-              echo '**Experimental macOS launcher:** Play on Apple Silicon requires a compatible external VODKA installation and the official Windows client downloaded separately. Intel supports server browsing only. The ZIP includes the VI:MP NUI helpers, not VODKA, the game or Windows client. Ad-hoc signed, not Apple-notarized; in-game NUI rendering has not been visually certified.'
+              echo '**Experimental macOS launcher:** Play on Apple Silicon requires a compatible external VODKA or WinMac installation and the official Windows client downloaded separately. Intel supports server browsing only. The ZIP includes the VI:MP NUI helpers, not VODKA, the game or Windows client. Ad-hoc signed, not Apple-notarized; in-game NUI rendering has not been visually certified.'
               echo
               echo "SHA-256: \`$(shasum -a 256 "$zip" | cut -d ' ' -f 1)\`"
             } >> notes.md

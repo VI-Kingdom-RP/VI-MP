@@ -87,7 +87,9 @@
   // docs/TRANSLATING.md.
   const I18N = { en: {}, cur: {}, code: 'en', pref: null, list: [], plural: null };
   const fill = (s, v) => (v ? s.replace(/\{(\w+)\}/g, (m, k) => (v[k] != null ? v[k] : m)) : s);
-  const t = (k, v) => fill(I18N.cur[k] ?? I18N.en[k] ?? k, v);
+  // On a Mac every text can name the game layer in use ({runtime}: VODKA, WinMac).
+  let macRuntime = 'VODKA / WinMac';
+  const t = (k, v) => fill(I18N.cur[k] ?? I18N.en[k] ?? k, mac ? { runtime: macRuntime, ...v } : v);
   // The same, with every {value} made safe for innerHTML (names, addresses and errors come from servers).
   const th = (k, v) => t(k, v && Object.fromEntries(Object.entries(v).map(([a, b]) => [a, esc(b)])));
   const tn = (k, n, v) => {
@@ -721,6 +723,10 @@
       $('#settings').innerHTML = `<h1>${esc(t('nav.settings'))}</h1>
         <h2>${esc(t('set.h.language'))}</h2>${pick('language', ...lh('language'))}
         ${st.info.macSupported ? `<div class="row">
+          <label>${esc(t('mac.runtime'))}</label><span class="note">${esc(macRuntime)}</span>
+          <button type="button" class="btn2 mac-action" data-mac-runtime ${st.session ? 'disabled' : ''}>${esc(t('mac.runtime_change'))}</button>
+          <div class="hint">${esc(t('mac.runtime_hint'))}</div></div>` : ''}
+        ${st.info.macSupported && st.info.macRuntimeGraphics !== false ? `<div class="row">
           <label for="s-mac-display">${esc(t('mac.display'))}</label>
           <select id="s-mac-display">${['windowed', 'borderless'].map(mode =>
             `<option value="${mode}" ${st.info.macDisplay === mode ? 'selected' : ''}>${esc(t(`mac.display.${mode}`))}</option>`).join('')}</select>
@@ -735,8 +741,8 @@
           <select id="s-mac-upscale">
             <option value="off" ${!st.info.macMetalFX ? 'selected' : ''}>${esc(t('mac.native_render'))}</option>
             <option value="metalfx" ${st.info.macMetalFX ? 'selected' : ''}>MetalFX</option>
-          </select><span></span><div class="hint">${esc(t('mac.upscale_hint'))}</div></div>
-        <div class="row">
+          </select><span></span><div class="hint">${esc(t('mac.upscale_hint'))}</div></div>` : ''}
+        ${st.info.macSupported ? `<div class="row">
           <label>${esc(t('mac.client'))}</label><span class="note">${esc(st.info.macClientVersion || t('mac.update_none'))}</span>
           <button type="button" class="btn2 mac-action" data-mac-update ${st.info.macClientUpdating || st.session ? 'disabled' : ''}>
             ${esc(t(st.info.macClientUpdating ? 'mac.update_wait' : 'mac.update_check'))}</button>
@@ -1925,6 +1931,7 @@
     $('#profiles').hidden = true;
     const macCandidate = mac && tg.closest('[data-mac-server-update]');
     if (macCandidate) return send({ cmd: 'mac_server_update', id: macCandidate.dataset.macServerUpdate });
+    if (mac && tg.closest('[data-mac-runtime]')) return send({ cmd: 'mac_runtime' });
     if (mac && tg.closest('[data-mac-update]')) return send({ cmd: 'mac_client_update' });
     if (tg.closest('#connect')) return connect();
     if (tg.closest('#copy')) { const s = st.servers.find((x) => x.id === st.sel); if (s) send({ cmd: 'copy', text: s.addr }); return; }
@@ -2022,7 +2029,7 @@
   window.vimp = {
     state(e) {
       st.info = e; st.servers = hide(e.servers || []);
-      if (mac) st.session = e.session || null;
+      if (mac) { st.session = e.session || null; macRuntime = e.macRuntime || macRuntime; }
       // Another language picked (Settings, or config.ini by hand): everything is drawn again in it.
       const lang = (e.settings || {}).language || '';
       if (lang !== I18N.pref) {

@@ -12,7 +12,7 @@ list from the real masterlist and marks the advertised counts separately from a 
 | Add and remove addresses, favorites, copy address, language | Native bridge; saved locally |
 | Server banners, icons, descriptions, region, mode and resources | Real public server metadata and PNGs from the same endpoints as Windows |
 | Direct UDP status/ping, player names and LAN discovery | Not ported |
-| Play with VODKA | Optional Apple Silicon preview for unlocked public servers |
+| Play with VODKA or WinMac | Optional Apple Silicon preview for unlocked public servers |
 | Hosting, resource installs, news and self-updates | Not available in this build |
 
 ## Play with VODKA (preview)
@@ -31,6 +31,34 @@ conservative HDR/shadow profile. MetalFX is optional in Settings; the default us
 session, does not save over the original, and marks the session in-game only after
 the client logs a server welcome. A compatible server must advertise a valid spawn for
 freeroam to start at the intended location.
+
+### Play with WinMac
+
+[WinMac](https://github.com/sahib453/WinMac) runs the same Windows program of the game under CrossOver Wine, with
+its own Metal renderer. Install it and start the game once with WinMac.app first: that first start translates the
+game's shaders, which takes minutes. Then press Play in VI:MP. The launcher finds a `WinMac` folder in Downloads,
+Applications or your home folder (also inside an unpacked `WinMac-v...` folder); otherwise pick the folder that
+holds `WinMac.app`. With both layers on the Mac the first one found is used, VODKA first: **Settings > Game layer >
+Change** picks the other. WinMac ships no game files and neither does VI:MP: you need your own GTA VI 1.0.2.1.
+
+What VI:MP gives WinMac's `tools/macos/repro-native.sh` (`launcher/macos/Play.swift`):
+
+| Given | Why |
+| --- | --- |
+| `WINMAC_MODS_DIR` | The session's own `mods` folder: WinMac loads `vimp.asi` from it. Nothing is put in WinMac's folder. |
+| `WINMAC_DATA_DIR`, `WINMAC_CONTROLS_FILE` | A copy of WinMac's saves folder (without its `Backups`), F10 settings and keys included. What is changed during a session stays in the session. A `data_dir` in `winmac.toml` is not read. |
+| `WINMAC_CROWD_DENSITY`, `WINMAC_TRAFFIC_DENSITY` empty | WinMac halves both by default; on a server the server decides. |
+| `WINMAC_KEYS=menu:Enter` | Passes the start screens and stops at the world. WinMac's default presses Enter at fixed times, and Enter opens the chat. |
+| `WINMAC_WINE_ARM64=1` | Only when its native ARM64 Wine is the only one installed. |
+| `-- -skipToIIS` | Skips the intro movies, as with every layer. |
+
+Graphics are WinMac's: its script's defaults and what F10 saved. The launcher's display, frame rate and MetalFX
+settings are for VODKA and are hidden with WinMac; what is chosen in WinMac.app's own Settings page is not read.
+Its shader cache is shared, not copied.
+
+**Not tried in the game yet.** The launch, the folders and the file report were written from WinMac's source
+(`1e07684`, 2026-12-26) and checked with offline tests. Expect at least the open points of
+[the list below](#seen-in-play-and-what-is-still-open) about VI:MP's own chat and status bar under Wine.
 
 For an offline beta.8 compatibility package, supply the official beta.8 Windows ZIP:
 
@@ -117,7 +145,7 @@ The separate preview workflow does not publish or notarize builds. The release w
 clearly labelled, ad-hoc-signed universal launcher ZIP on exact `-beta.N` versions; Stable
 and other prereleases are unchanged. It includes VI:MP's source-built native NUI helpers, but no Windows
 client, VODKA, game or save. Experimental Play on Apple silicon requires a compatible external VODKA
-installation and the official Windows client downloaded separately; Intel is browse-only.
+or WinMac installation and the official Windows client downloaded separately; Intel is browse-only.
 The Mac ZIP gets a separate row in the release's existing SHA256SUMS.txt and a build provenance attestation.
 This is an experimental, non-notarized Mac distribution, not certification of in-game compatibility. For a signed production
 package, a release maintainer can explicitly provide a Developer ID Application identity
