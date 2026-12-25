@@ -486,9 +486,13 @@ inline void step(Ped me, uint64_t now) {
         Writer w(MOVE);
         w.put<uint16_t>(sv.net);
         w.put<uint32_t>(++g_seq);
-        w.put<uint32_t>(sharedNow(now));
+        const uint32_t sentT = sharedNow(now);
+        w.put<uint32_t>(sentT);
         w.pose(p);
         sendMsg(w);
+        standin::Kept k{p, sentT, now};
+        k.fresh = standin::kCrowdFreshMs;
+        g_standIn.sent(sv.net, k);
     }
 }
 

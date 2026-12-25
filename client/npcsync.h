@@ -400,9 +400,13 @@ void sendPose(const Mine& m, const Pose& p, uint64_t at) {
     Writer w(MOVE);
     w.put<uint16_t>(m.net);
     w.put<uint32_t>(++g_seq);
-    w.put<uint32_t>(sharedNow(at));
+    const uint32_t sentT = sharedNow(at);
+    w.put<uint32_t>(sentT);
     w.pose(p);
     sendMsg(w);
+    standin::Kept k{p, sentT, at};
+    k.fresh = standin::kCrowdFreshMs;
+    g_standIn.sent(m.net, k);  // said again while our game stands, or everyone here goes from the others' streets
 }
 
 // A person standing or sitting still is said once a second, not npc_rate times: much of a street does. When it moves
