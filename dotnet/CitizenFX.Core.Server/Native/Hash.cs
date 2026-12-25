@@ -132,6 +132,11 @@ namespace CitizenFX.Core.Native
         GET_GAME_POOL = 128,
         SET_GAME_TYPE = 129,
         SET_MAP_NAME = 130,
+        SET_ENTITY_COORDS = 131,
+        SET_ENTITY_HEADING = 132,
+        FREEZE_ENTITY_POSITION = 133,
+        SET_PLAYER_WANTED_LEVEL = 134,
+        CLEAR_PLAYER_WANTED_LEVEL = 135,
     }
 
     internal static class HashNames
@@ -143,7 +148,6 @@ namespace CitizenFX.Core.Native
             "AddStateBagChangeHandler",
             "CanPlayerStartCommerceSession",
             "CancelEvent",
-            "ClearPlayerWantedLevel",
             "DeleteResourceKvp",
             "DeleteResourceKvpNoSync",
             "DoesEntityExist",
@@ -159,7 +163,6 @@ namespace CitizenFX.Core.Native
             "FindKvp",
             "FlagServerAsPrivate",
             "FlushResourceKvp",
-            "FreezeEntityPosition",
             "GetAllPeds",
             "GetAllVehicles",
             "GetConvar",
@@ -229,11 +232,8 @@ namespace CitizenFX.Core.Native
             "SetConvar",
             "SetConvarReplicated",
             "SetConvarServerInfo",
-            "SetEntityCoords",
-            "SetEntityHeading",
             "SetEntityRoutingBucket",
             "SetPlayerRoutingBucket",
-            "SetPlayerWantedLevel",
             "SetResourceKvp",
             "SetResourceKvpFloat",
             "SetResourceKvpFloatNoSync",
@@ -274,6 +274,11 @@ namespace CitizenFX.Core.Native
             "GetGamePool",
             "SetGameType",
             "SetMapName",
+            "SetEntityCoords",
+            "SetEntityHeading",
+            "FreezeEntityPosition",
+            "SetPlayerWantedLevel",
+            "ClearPlayerWantedLevel",
         };
     }
 }
