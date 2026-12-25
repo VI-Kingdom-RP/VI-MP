@@ -82,7 +82,7 @@
 
 use vimp_proto::client::Client;
 use vimp_proto::{
-    emote, emote_how, explosion, projectile, EmoteHow, EVENT_EXPLOSION, EVENT_PROJECTILE, MOTION_DEAD, NODE_EMOTE,
+    activity, emote, emote_how, explosion, projectile, EmoteHow, EVENT_EXPLOSION, EVENT_PROJECTILE, MOTION_DEAD, NODE_ACTIVITY, NODE_EMOTE,
     appearance, controls, health, melee, motion, shot, shot_group, vehicle, weapon, Pose, ENTITY_PED, ENTITY_VEHICLE, EVENT_ENTER_VEHICLE,
     EVENT_JUMP, EVENT_LEAVE_VEHICLE, EVENT_MELEE, EVENT_RELOAD, EVENT_SHOOT, EVENT_TELEPORT, F_DUCK, F_JUMP, F_VEHICLE,
     MB_DUCK, MB_ENTERING, MB_INJURED, MB_LEAVING, MOTION_IDLE, MOTION_JUMP, MOTION_RUN, MOTION_SPRINT, MOTION_VEHICLE, MOTION_WALK,
@@ -147,6 +147,7 @@ pub enum Kind {
     Emote,
     Wave,
     Pose,
+    Hands,
 }
 
 /// Left to right, as the player sees them.
@@ -174,10 +175,10 @@ const OPTIONAL_LANES: [Kind; 15] = [
 ];
 
 /// The lanes that follow a script (stunts.rs), optional too. Pairs stand side by side.
-pub const STUNTS: [Kind; 23] = [
+pub const STUNTS: [Kind; 24] = [
     Kind::CrouchShoot, Kind::StrafeShoot, Kind::Swap, Kind::Duel, Kind::Victim, Kind::Brawl, Kind::Rival, Kind::Grab,
     Kind::Held, Kind::Throw, Kind::Fall, Kind::Ragdoll, Kind::Climb, Kind::Cover, Kind::Swim, Kind::Chute, Kind::Gunner,
-    Kind::Drift, Kind::DriveBy, Kind::JumpOut, Kind::Emote, Kind::Pose, Kind::Wave,
+    Kind::Drift, Kind::DriveBy, Kind::JumpOut, Kind::Emote, Kind::Pose, Kind::Wave, Kind::Hands,
 ];
 
 /// Canonical left-to-right order; optional foot lanes go before all vehicle lanes.
@@ -268,6 +269,7 @@ impl Kind {
             Kind::Emote => "emote",
             Kind::Pose => "pose",
             Kind::Wave => "wave",
+            Kind::Hands => "hands",
         }
     }
     pub fn has_car(self) -> bool {
@@ -1426,6 +1428,9 @@ impl Lane {
         if !stunts::emotes(self.kind).is_empty() {
             cl.set_node(id, NODE_EMOTE, emote(None));
         }
+        if self.kind == Kind::Hands {
+            cl.set_node(id, NODE_ACTIVITY, activity(0, 0, 0, 0));
+        }
     }
 
     fn lane_x(&self, f: Field) -> f32 {
@@ -2210,6 +2215,7 @@ impl Lane {
                 return;
             }
             Cue::EmoteEnd => cl.set_node(id, NODE_EMOTE, emote(None)),
+            Cue::Hands(up) => cl.set_node(id, NODE_ACTIVITY, activity(if up { 4 } else { 0 }, 0, 0, 0)),
         }
         self.say(&format!("stimulus: {cue:?}"));
     }

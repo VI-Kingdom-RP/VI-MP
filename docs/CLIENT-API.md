@@ -430,6 +430,9 @@ end)
 - `TaskPlayAnim` with `-1` and flag `1` or `2` lasts until `ClearPedTasks` or `StopAnimTask(ped, dict, name, blend)`;
   with flag `0` it ends with the clip. Flag `16` leaves the legs to whatever the ped does, so it can walk meanwhile.
 
+- `TaskHandsUp` on `PlayerPedId()` is seen by the other players, until it ends. The game makes `-1` 20 s; for longer, call
+  `UpdateTaskHandsUpDuration(ped, 0)` once the hands are up: they stay up until `ClearPedTasks`.
+
 ### Emotes
 
 `TaskPlayAnim` on `PlayerPedId()` plays an animation on the player, and the other players see it: their copy plays the

@@ -1733,7 +1733,7 @@ struct Remote : anim::CopyFight {
     anim::BoardState board;            // getting in and out with the animation
     bool guardBlocked = false;         // ped guard: it cannot take orders now
     int guardBlocks = 0;
-    uint8_t stance = 0;                // 0 none, 1 down (knocked out), 2 ducking, 3 climbing, 4 parachute, 5 scenario, 6 ladder, 7 diving, 10 emote
+    uint8_t stance = 0;                // 0 none, 1 down (knocked out), 2 ducking, 3 climbing, 4 parachute, 5 scenario, 6 ladder, 7 diving, 10 emote, 11 hands up
     uint64_t emoteOutUntil = 0;        // its animation is over, its body still easing out of it (emote.h kOutMs)
     uint32_t diveState = 0;            // stance 7: the diving motion state last given
     uint64_t diveAt = 0, diveCheckAt = 0;
@@ -1742,6 +1742,7 @@ struct Remote : anim::CopyFight {
     anim::ChuteOpen chuteOpening;      // ... and whether the game opened it
     Entity chuteCanopy{};              // ... and what the copy hangs from (0: nothing)
     uint32_t scenario = 0;             // stance 5: the scenario it plays
+    activity_choice::HandsUp hands;    // stance 11
     uint64_t stanceAt = 0, fallSince = 0, duckRenew = 0;
     int8_t climbTook = -1;  // climb_follow=anim: -1 not checked yet, 1 the copy plays the climb, 0 it does not (followed)
     bool climbGiven = false;  // its TASK_CLIMB went out (40 ms after it is placed at the wall)
@@ -2688,6 +2689,9 @@ void releasePhone(Remote& rm, uint64_t now = 0);
 void suspendPhone(uint16_t id, Remote& rm, uint64_t now);
 uint32_t scenarioFor(uint16_t net);
 bool start(Ped copy, uint32_t hash);
+bool handsUp(Ped ped);
+bool handsUpFor(uint16_t net);
+bool orderHandsUp(Ped copy, bool start);
 }  // namespace pedactivity
 namespace trafficsync {
 void hello();
