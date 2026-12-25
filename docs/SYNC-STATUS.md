@@ -205,10 +205,10 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 
 | ID | Situation | State | Notes | % |
 |---|---|---|---|---|
-| P1 | A player gets wanted stars | Untested | | 75 |
+| P1 | A player gets wanted stars | Untested | The others see them on the player's name tag, as many as that player's own game shows. Before, a number worked out from the score was sent and nothing showed it. Not yet checked in the game | 75 |
 | P2 | The police chase a player through another player's area | Off | | 75 |
 | P3 | A player commits a crime seen by another game's NPCs | Missing | | 0 |
-| P4 | Stars cleared, escaped, arrested | Partial | | 40 |
+| P4 | Stars cleared, escaped, arrested | Partial | Stars lost go from the player's name tag at once (P1), not yet checked in the game. Being arrested is only seen as what the player's body does | 50 |
 
 ## Players together
 

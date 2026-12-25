@@ -13,6 +13,7 @@
 // Everything is in pixels of the game window; `U` is one pixel of the 1080p design.
 #pragma once
 #include "gamehost/renderer.h"
+#include "wanted.h"
 #include <objidl.h>
 namespace Gdiplus { using std::max; using std::min; }
 #pragma warning(push)
@@ -313,6 +314,7 @@ inline float lean(float h) { return std::round(h * 0.2126f); }
 inline std::map<uint64_t, int> g_shapes;
 
 // kind 0: a parallelogram w x h. kind 1: the slanted right end of a plate (a triangle lean(h) wide).
+// kind 2: a five-pointed star.
 inline int shapeTex(int kind, int w, int h, uint32_t rgb) {
     uint64_t k = (static_cast<uint64_t>(kind) << 60) | (static_cast<uint64_t>(w & 0xFFFF) << 40) |
                  (static_cast<uint64_t>(h & 0xFFFF) << 24) | rgb;
@@ -329,6 +331,12 @@ inline int shapeTex(int kind, int w, int h, uint32_t rgb) {
     if (kind == 0) {
         Gdiplus::PointF p[4] = {{l, 0}, {fw, 0}, {fw - l, fh}, {0, fh}};
         g.FillPolygon(&ink, p, 4);
+    } else if (kind == 2) {
+        float c[10][2];
+        wanted::corners(c);
+        Gdiplus::PointF p[10];
+        for (int i = 0; i < 10; ++i) p[i] = {c[i][0] * fw, c[i][1] * fh};
+        g.FillPolygon(&ink, p, 10);
     } else {
         Gdiplus::PointF p[3] = {{0, 0}, {fw, 0}, {0, fh}};
         g.FillPolygon(&ink, p, 3);
@@ -455,6 +463,7 @@ struct TagView {
     float k = 1, fade = 1;       // size (near 1, far 0.75) and opacity
     bool talking = false;        // their voice is coming in: an aqua edge and moving bars
     bool typing = false;         // they have the chat open to write: three dots over the plate's right end
+    int stars = 0;               // the wanted stars their game shows them, over the plate's left end
 };
 
 // Three dots that rise in turn, in a small dark bubble whose bottom right corner is at (right, bottom); `h` tall.
@@ -468,6 +477,16 @@ inline void typingDots(float right, float bottom, float h, float a) {
         float lift = ph < 0.35f ? std::round(std::sin(ph / 0.35f * 3.1415927f) * d * 0.7f) : 0;
         rect(x + pad + i * (d + gap), std::round(y + (h - d) / 2 - lift), d, d, kSand, a * (lift > 0 ? 1.0f : 0.6f));
     }
+}
+
+// `n` wanted stars in a small dark box whose bottom left corner is at (left, bottom); `h` tall.
+inline void wantedStars(float left, float bottom, float h, int n, float a) {
+    const float s = std::max(6.0f, std::round(h * 0.78f)), gap = std::max(1.0f, std::round(s * 0.12f)), pad = std::round(h * 0.28f);
+    const float w = n * s + (n - 1) * gap + 2 * pad, x = std::round(left), y = std::round(bottom - h);
+    rect(x, y, w, h, kNight0, kPlateA * a);
+    const int px = static_cast<int>(s), id = shapeTex(2, px, px, kSun);
+    for (int i = 0; i < n && id >= 0; ++i)
+        ::vimp::gamehost::GameRenderer::image(id, (x + pad + i * (s + gap)) / W, std::round(y + (h - s) / 2) / H, s / W, s / H, a);
 }
 
 // Three bars that move while someone talks, `h` tall with their middle at cy, from x. Returns the width.
@@ -507,6 +526,7 @@ inline void tag(const TagView& v) {
     }
     text(v.name, x + edge + padX, y + (ph - nameSize * 1.2f) / 2, nameSize, BOLD, v.down ? kDanger : kSand, a, 0, true);
     if (v.typing) typingDots(x + pw - lean(ph) * 0.5f, y - std::max(2.0f, std::round(3 * U * k)), std::round(ph * 0.62f), a);
+    if (v.stars > 0) wantedStars(x + lean(ph) * 0.5f, y - std::max(2.0f, std::round(3 * U * k)), std::round(ph * 0.62f), v.stars, a);
     float yy = y + ph;
     if (barH > 0) {
         yy += gap;

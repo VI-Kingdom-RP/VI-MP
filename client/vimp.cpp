@@ -84,6 +84,9 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "chatedit.h"
 #include "chatcmd.h"
 #include "anim.h"
+#include "speech.h"
+#include "speech.h"
+#include "speech.h"
 #include "activity_choice.h"
 #include "handheld.h"
 #include "jitter.h"
@@ -2704,6 +2707,8 @@ void hello();
 void reset();
 bool onBlob(uint8_t kind, const std::vector<uint8_t>& b);
 void onWantedNode(uint16_t net, const std::vector<uint8_t>& d);
+void forget(uint16_t net);
+int starsOf(uint16_t net);  // a player's wanted stars to show, 0 for none
 }  // namespace crimesync
 namespace propsync {  // propsync.h
 void hello();
@@ -3050,6 +3055,7 @@ void onItem(const Item& it, uint64_t now) {
         emotesync::forget(it.net);
         trafficsync::forget(it.net);
         polishsync::forget(it.net);
+        crimesync::forget(it.net);
         g_controlsVersion.erase(it.net);  // its nodes follow
         fuelsync::onEntity(it.net);
         if (it.owner == g_myId && it.local) {
@@ -3120,6 +3126,7 @@ void onItem(const Item& it, uint64_t now) {
         emotesync::forget(it.net);
         trafficsync::forget(it.net);
         polishsync::forget(it.net);
+        crimesync::forget(it.net);
         auto f = g_remotes.find(it.net);
         if (f != g_remotes.end() && !f->second.left) {
             f->second.left = true;

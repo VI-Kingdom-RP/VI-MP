@@ -210,7 +210,7 @@ communication is not covered.
 
 | Id | `server.cfg` convar | Default | 60 s log prefix | In-game test |
 | --- | --- | --- | --- | --- |
-| S17/S20/S21 | always on | on | `crime:` | Gain wanted stars (`NODE_WANTED`), trigger car alarm / robbery / register loot; late joiner sees state, double-loot blocked |
+| S17/S20/S21 | always on | on | `crime:` | Gain wanted stars (`NODE_WANTED`): the others see as many on your name tag, one more as you get it, and none at once when you lose the police or die. Trigger car alarm / robbery / register loot; late joiner sees state, double-loot blocked |
 | S18/S19 | always on | on | `npcs:` | Armed/police NPCs show weapon and shots |
 
 ## D1 — Vehicle tuning
