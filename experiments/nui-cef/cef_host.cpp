@@ -728,7 +728,7 @@ void Start(const std::shared_ptr<Runtime>& r) {
     info.SetAsWindowless(static_cast<HWND>(r->opt.parent_hwnd));
     info.shared_texture_enabled = r->opt.shared_texture ? 1 : 0;
     CefBrowserSettings settings;
-    settings.windowless_frame_rate = std::clamp(r->opt.frame_rate, 1, 60);
+    settings.windowless_frame_rate = std::clamp(r->opt.frame_rate, 1, 240);
     settings.background_color = 0;
     if (!CefBrowserHost::CreateBrowser(info, new Client(r), kRoot, settings, nullptr, nullptr)) {
         r->state(-1);

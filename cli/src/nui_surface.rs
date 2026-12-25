@@ -941,7 +941,6 @@ mod platform {
         ready: ID3D11Fence,
         done: ID3D11Fence,
         ready_value: u64,
-        staging: ID3D11Texture2D,
         handles: Vec<HANDLE>,
         done_event: HANDLE,
     }
@@ -966,6 +965,7 @@ mod platform {
         popup_at: (i32, i32, i32, i32),
         popup_shown: bool,
         ring: Option<Ring>,
+        staging: Option<(ID3D11Texture2D, u32, u32)>,
         pub failures: u32,
         pub logged: Option<String>,
     }
@@ -1009,7 +1009,7 @@ mod platform {
                 let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
                 let adapter = String::from_utf16_lossy(&desc.Description[..end]);
                 Ok(GpuFrames { device: device1, device5, context, luid, adapter, view: None, popup: None, popup_at: (0, 0, 0, 0),
-                               popup_shown: false, ring: None, failures: 0, logged: None })
+                               popup_shown: false, ring: None, staging: None, failures: 0, logged: None })
             }
         }
 
@@ -1083,9 +1083,8 @@ mod platform {
                 };
                 let ready = fence(format!("{section}-ready"), &mut handles)?;
                 let done = fence(format!("{section}-done"), &mut handles)?;
-                let staging = texture(&self.device, width, height, false, true)?;
                 let done_event = unsafe { CreateEventW(None, false, false, None) }.map_err(|e| e.to_string())?;
-                Ok(Ring { section: section.to_owned(), width, height, tex: std::mem::take(&mut tex), ready, done, ready_value: 0, staging,
+                Ok(Ring { section: section.to_owned(), width, height, tex: std::mem::take(&mut tex), ready, done, ready_value: 0,
                           handles: std::mem::take(&mut handles), done_event })
             })();
             for h in handles {
@@ -1148,11 +1147,12 @@ mod platform {
                 surface.put_texture(value);
                 true
             } else {
-                // Pixels: read the composed picture back.
-                let staging = match gpu.ring.as_ref() {
-                    Some(r) => r.staging.clone(),
-                    None => texture(&gpu.device, width, height, false, true)?,
-                };
+                // Pixels: read the composed picture back (the readback texture is made only for this way).
+                if gpu.staging.as_ref().is_none_or(|(_, w, h)| (*w, *h) != (width, height)) {
+                    gpu.staging = None;
+                    gpu.staging = Some((texture(&gpu.device, width, height, false, true)?, width, height));
+                }
+                let staging = gpu.staging.as_ref().unwrap().0.clone();
                 gpu.compose(&staging);
                 let mut m = D3D11_MAPPED_SUBRESOURCE::default();
                 unsafe { gpu.context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut m)) }.map_err(|e| format!("Map: {e}"))?;

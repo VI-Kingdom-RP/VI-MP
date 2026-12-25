@@ -37,7 +37,7 @@ typedef struct VimpCefHostOptionsV1 {
     void* parent_hwnd;            // borrowed; may be null for in-game shared BGRA mode
     int width_dip, height_dip;    // logical viewport in CSS/device independent pixels
     float scale;                 // device scale factor
-    int frame_rate;              // 1..60
+    int frame_rate;              // 1..240
     int allow_devtools;          // local explicit opt-in only, no TCP
     // V2. Non-zero: Chromium draws into shared D3D11 textures (OnAcceleratedPaint) and `accelerated` gets each one
     // instead of `paint` getting pixels. The handle is valid only during the call (copy it on the GPU before

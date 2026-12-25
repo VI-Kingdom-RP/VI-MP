@@ -11,7 +11,7 @@ producer**, not the launcher UI, Lua APIs, game network protocol, or the existin
 | WebView2 (fallback) | WebView2; the page runs in the existing game helper. F8 `nui_devtools` inspects actual resources. | Run the NUI lab in an isolated Windows game session. |
 | CEF preview | Independent Windows helper, built separately; synthetic content and native Chromium DevTools. | Hosted smoke verifies startup, pixels and shutdown; manual preview verifies DevTools and input. |
 | Integrated CEF (releases) | CEF renders the existing root, shares premultiplied BGRA with the game's compositor, and uses the existing VI:MP resource and input protocols. | Windows helper gate plus the same live lab against both backends, including resource bridge, focus, composition and fallback. |
-| GPU accelerated CEF | Proposed after correctness and measured CPU OSR. | Measured performance improvement and no frame/alpha regressions. |
+| GPU accelerated CEF (releases) | Chromium draws into shared D3D11 textures; the helper copies each one on the GPU into a ring of three textures the game opens, so no pixel crosses the processor. Pixels remain the fallback, then WebView2. | `nui_bench` (below) against WebView2, the popup check, and the game's log line saying which way the pictures come. |
 
 The standalone preview does not modify the installed launcher or game, join a server, or provide
 the VI:MP resource bridge. The **game helper** has that bridge, keeps the same F8 commands and Lua API, and is what
@@ -29,6 +29,35 @@ capture path before giving up to the window mode. It rebuilds loaded pages and f
 events that could trigger a second callback. Whole-helper crash recovery after connecting is not
 equivalent to renderer recovery; that case releases controls and must be validated separately.
 The game retains its existing protocol; the mode transition and profile command use only local helper IPC.
+
+## How the pictures reach the game
+
+CEF draws off-screen at up to 120 pictures a second (`OnAcceleratedPaint`). The helper (`cli/src/nui_surface.rs`,
+`GpuFrames`) copies the view, and a `<select>` list on top of it, into one of three textures named
+`<section>-tex0..2` and signals the shared fence `<section>-ready`. The game (`client/nui_frame.cpp`, `openShared`)
+opens them by name when the section offers them (`OFFER`) on the same graphics adapter (`LUID`), copies the newest
+finished one into its own texture and signals `<section>-done`, so the helper never overwrites a slot the game is
+still copying. The game says which it wants in `STATE`: 1 textures, 2 pixels (another adapter, a texture that could
+not be opened, or pages drawn in parts). With pixels the helper reads the picture back into the same section
+slots as before. Both log which way the pictures come.
+
+`client/nui_bench.cpp` measures it without the game: a stand-in D3D12 window, a page that paints its frame number
+and the time of its last paint, and simulated mouse and keys (it never moves the real mouse). It runs one helper
+(`vimp.exe` with or without `nui-cef\`) at a size, with a still or a busy page, and writes the mouse delay, the
+pictures that reach the "game" each second and the helper's processor, graphics and memory use.
+
+## What CEF pages get, as WebView2's do
+
+- **Microphone and webcam.** `OnRequestMediaAccessPermission` of a resource's own iframe goes to the player like
+  WebView2's request (`cli/src/nui_media.rs`); a request for both devices asks for one after the other. The screen
+  and every other permission prompt are refused.
+- **Raw NUI callbacks.** A request to `https://cfx-nui-<resource>/<route>` of a route the game registered waits for
+  the game's answer (status, headers, body), as WebView2's deferral does (`cli/tests/nui_raw.rs`).
+- **Sound without a click** and no slowing down behind the game: the same Chromium switches as WebView2
+  (`--autoplay-policy=no-user-gesture-required`, no renderer backgrounding or timer throttling).
+
+`cli/tests/nui_media.rs`, `nui_raw.rs` and `nui_audio.rs` run against CEF when `VIMP_TEST_NUI_EXE` names
+`nui-cef\vimp_nui_game.exe`.
 
 ## What to borrow from FiveM
 

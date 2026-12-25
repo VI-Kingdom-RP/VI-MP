@@ -265,7 +265,7 @@ fn valid_viewport(width: i32, height: i32, scale: f32) -> bool {
 impl Host {
     pub(crate) fn create(api: Api, opts: Options, callbacks: Callbacks) -> Result<Self, &'static str> {
         if !valid_viewport(opts.width_dip, opts.height_dip, opts.scale)
-            || !(1..=60).contains(&opts.frame_rate)
+            || !(1..=240).contains(&opts.frame_rate)
         {
             return Err("invalid CEF browser viewport or frame rate");
         }

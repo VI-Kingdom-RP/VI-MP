@@ -1922,7 +1922,8 @@ fn start_cef(
     });
     cef::Host::create(api, cef::Options {
         parent_hwnd: window.hwnd() as isize, width_dip: 1280, height_dip: 720,
-        scale: 1.0, frame_rate: 60,
+        // 120: a picture is ready closer to the game's next frame (a page that moves reaches the game a frame sooner).
+        scale: 1.0, frame_rate: 120,
         // The only call site for devtools is the existing F8/ACL game command. No TCP listener.
         allow_devtools: true,
         shared_texture,
