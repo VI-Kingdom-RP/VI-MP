@@ -757,7 +757,10 @@ void Input(const std::shared_ptr<Runtime>& r, const VimpCefInputV1& event) {
     key.type = event.kind == VIMP_CEF_KEY_CHAR ? KEYEVENT_CHAR :
         event.kind == VIMP_CEF_KEY_DOWN ? KEYEVENT_RAWKEYDOWN : KEYEVENT_KEYUP;
     key.windows_key_code = event.a;
-    key.native_key_code = event.b;
+    // event.b is the key's WM_KEYDOWN lParam. Chromium makes KeyboardEvent.code from native_key_code read as a scan code
+    // (0xE0xx when extended): handed the whole lParam, every key's code was "" in the page.
+    key.native_key_code = event.kind == VIMP_CEF_KEY_CHAR ? event.b
+        : static_cast<int>(((static_cast<uint32_t>(event.b) >> 16) & 0xFF) | ((static_cast<uint32_t>(event.b) >> 24) & 1 ? 0xE000u : 0u));
     key.modifiers = event.modifiers;
     key.is_system_key = event.system_key != 0;
     if (event.kind == VIMP_CEF_KEY_CHAR) key.character = key.unmodified_character = static_cast<char16_t>(event.a);
