@@ -620,7 +620,7 @@ void reset();
 }
 namespace vsync {  // vehsync.h
 void onNode(uint16_t net, uint16_t version, const std::vector<uint8_t>& d);
-void onHit(uint16_t net, uint8_t windows, uint8_t tyres);
+void onHit(uint16_t net, uint8_t windows, uint8_t tyres, uint8_t engine, uint8_t tank);
 void onDoors(uint16_t net, uint8_t moved, uint8_t open);
 bool engineWanted(uint16_t net);
 void forget(uint16_t net);
@@ -2794,7 +2794,7 @@ bool vehicleBlob(uint8_t kind, const std::vector<uint8_t>& b, uint64_t now) {
         return true;
     }
     if (kind == KIND_VEH_HIT) {
-        if (b.size() >= 4) vsync::onHit(rd16(b, 0), b[2], b[3]);
+        if (b.size() >= 4) vsync::onHit(rd16(b, 0), b[2], b[3], b.size() > 4 ? b[4] : 0, b.size() > 5 ? b[5] : 0);
         return true;
     }
     if (kind == 11) {

@@ -11,6 +11,23 @@ float vehicle_body_health(EntityRef v) {
     return VEHICLE::GET_VEHICLE_BODY_HEALTH(Vehicle{v.first, v.second});
 }
 
+// GET_VEHICLE_PETROL_TANK_HEALTH (game+0x4A87020) and SET_VEHICLE_PETROL_TANK_HEALTH (game+0x4A94170).
+float vehicle_tank_health(EntityRef v) {
+    return VEHICLE::GET_VEHICLE_PETROL_TANK_HEALTH(Vehicle{v.first, v.second});
+}
+
+void hurt_vehicle(EntityRef v, float engine, float tank) {
+    const Vehicle vehicle{v.first, v.second};
+    if (engine > 0.f) {
+        const float left = vehicle_engine_health(v) - engine;
+        VEHICLE::SET_VEHICLE_ENGINE_HEALTH(vehicle, left > 0.f ? left : 0.f);
+    }
+    if (tank > 0.f) {
+        const float left = vehicle_tank_health(v) - tank;
+        VEHICLE::SET_VEHICLE_PETROL_TANK_HEALTH(vehicle, left > 0.f ? left : 0.f);
+    }
+}
+
 void unlock_vehicle_doors(EntityRef v) {
     VEHICLE::SET_VEHICLE_DOORS_LOCKED(Vehicle{v.first, v.second}, 1);
 }

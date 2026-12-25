@@ -200,6 +200,31 @@ inline uint8_t brokenHere(uint8_t real, uint8_t have, uint8_t want, uint8_t told
     return static_cast<uint8_t>(real & ~have & ~want & ~told & kHitMask);
 }
 
+// C12: the health our shots take from the engine or the petrol tank of a copy, told to its owner in KIND_VEH_HIT.
+// Looked at now and then: a drop while the game says we damaged the copy is ours, and is told a look later, unless an
+// explosion of ours was near in time: that one is shown, and hurts the car, in its owner's game too.
+constexpr uint64_t kBlastMs = 1500;
+struct HurtWatch {
+    uint8_t last = 250, fresh = 0, owed = 0;
+    bool known = false;
+    void look(uint8_t real, bool byUs) {
+        if (known && byUs && real < last) fresh = static_cast<uint8_t>(fresh + (last - real) > 250 ? 250 : fresh + (last - real));
+        last = real;
+        known = true;
+    }
+    // Its health was set here as its owner's: not a hit.
+    void put(uint8_t to) {
+        last = to;
+        known = true;
+    }
+    uint8_t tell(bool blast) {
+        const uint8_t t = blast ? 0 : owed;
+        owed = blast ? 0 : fresh;
+        fresh = 0;
+        return t;
+    }
+};
+
 // D2: a door's bit from how far it is open (0 shut, 1 fully open). The game's own "fully open" is over 0.99: a trunk or
 // a door left ajar was sent as shut. Two thresholds, so a door that swings does not send at every swing.
 constexpr float kDoorOpens = 0.3f, kDoorShuts = 0.1f;

@@ -752,6 +752,19 @@ void vehStateChecks() {
     check(vehstate::brokenHere(0b0100, 0, 0, 0b0100) == 0, "C12: told once");
     check(vehstate::brokenHere(0b0001, 0b0001, 0, 0) == 0, "C12: a window its owner just repaired is not a hit");
     check(vehstate::brokenHere(0xC0, 0, 0, 0) == 0, "C12: windows a VEHSTATE does not carry are not told");
+    vehstate::HurtWatch hurtBy;
+    hurtBy.look(240, true);
+    check(hurtBy.tell(false) == 0 && hurtBy.tell(false) == 0, "C12: the first look at a copy's engine is no hit");
+    hurtBy.look(220, true);
+    check(hurtBy.tell(false) == 0 && hurtBy.tell(false) == 20 && hurtBy.tell(false) == 0, "C12: what we shot off is told once, a look later");
+    hurtBy.look(200, false);
+    check(hurtBy.tell(false) == 0 && hurtBy.tell(false) == 0, "C12: a crash is not our hit");
+    hurtBy.put(150);
+    hurtBy.look(150, true);
+    hurtBy.look(250, true);
+    check(hurtBy.tell(false) == 0 && hurtBy.tell(false) == 0, "C12: its owner's state put on the copy is not a hit, nor is a repair");
+    hurtBy.look(100, true);
+    check(hurtBy.tell(false) == 0 && hurtBy.tell(true) == 0 && hurtBy.tell(false) == 0, "C12: what our explosion did is its owner's game's");
     check(!vehstate::smashLive(1500) && vehstate::smashLive(vehstate::kSmashAfterMs),
           "C12: a copy just made has its windows removed, a live one smashed");
     vehstate::State lit, back;
