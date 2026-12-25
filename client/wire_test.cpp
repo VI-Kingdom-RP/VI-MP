@@ -752,6 +752,10 @@ void vehStateChecks() {
     check(vehstate::brokenHere(0b0100, 0, 0, 0b0100) == 0, "C12: told once");
     check(vehstate::brokenHere(0b0001, 0b0001, 0, 0) == 0, "C12: a window its owner just repaired is not a hit");
     check(vehstate::brokenHere(0xC0, 0, 0, 0) == 0, "C12: windows a VEHSTATE does not carry are not told");
+    uint16_t last = 0;
+    check(vehstate::turns({30, 10, 20}, last, 2) == std::vector<uint16_t>({10, 20}) && last == 20, "the street: a few at a time");
+    check(vehstate::turns({30, 10, 20}, last, 2) == std::vector<uint16_t>({30, 10}), "the street: round and round");
+    check(vehstate::turns({40}, last, 2) == std::vector<uint16_t>({40}) && vehstate::turns({}, last, 2).empty(), "the street: few cars, or none");
     check(!vehstate::smashLive(1500) && vehstate::smashLive(vehstate::kSmashAfterMs),
           "C12: a copy just made has its windows removed, a live one smashed");
     vehstate::State lit, back;

@@ -6,6 +6,7 @@
 // veh_status_tick), GPL-3.0-or-later, Copyright (c) the ReVIvedMP contributors. Changed: written in C++, with the
 // flags and the preset beside them, and the test for a repair.
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -198,6 +199,16 @@ constexpr uint8_t kHitMask = 0x3F;
 // by its owner (`want`) and not told already (`told`). A bit its owner just repaired is still in `have`: not a hit.
 inline uint8_t brokenHere(uint8_t real, uint8_t have, uint8_t want, uint8_t told) {
     return static_cast<uint8_t>(real & ~have & ~want & ~told & kHitMask);
+}
+
+// Which of the street's cars are read now: `n` of them after the one read last, round and round, so each has its turn.
+inline std::vector<uint16_t> turns(std::vector<uint16_t> nets, uint16_t& last, size_t n) {
+    std::sort(nets.begin(), nets.end());
+    auto at = std::upper_bound(nets.begin(), nets.end(), last);
+    std::rotate(nets.begin(), at, nets.end());
+    if (nets.size() > n) nets.resize(n);
+    if (!nets.empty()) last = nets.back();
+    return nets;
 }
 
 // D2: a door's bit from how far it is open (0 shut, 1 fully open). The game's own "fully open" is over 0.99: a trunk or

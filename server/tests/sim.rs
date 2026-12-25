@@ -5435,6 +5435,53 @@ fn traffic_and_crime_sync_end_to_end() {
     assert!(w.cl[b].blobs.iter().any(|(k, _)| *k == blob::KIND_CRIME_EVENT));
 }
 
+/// T1, C12: the look of a car of the street A's game shares (its VEHSTATE) reaches B, and C who comes later; a window B
+/// breaks on its copy is told to A, whose game moves the car.
+#[test]
+fn a_street_cars_look_reaches_everyone_and_its_hits_its_owner() {
+    use vimp_proto::{blob, ENTITY_VEHICLE, NODE_TRAFFIC, NODE_VEHSTATE};
+    for (seed, loss) in [(47, 0.0), (48, 0.10)] {
+        let mut w = World::new(Conditions::bad(loss), seed);
+        w.core.cfg.worldsync = true;
+        let (a, b) = (w.add("Ana"), w.add("Bea"));
+        let around = |w: &mut World, ms: u64| {
+            w.run(ms, |w| {
+                for i in 0..w.cl.len() {
+                    w.walk(i, at(5.0 * i as f32));
+                }
+                if let Some(&car) = w.cl[a].mine.get(&0x5000) {
+                    if w.now % 50 == 0 {
+                        let l = w.local(a);
+                        w.cl[a].send_vehicle_move(car, at(2.0), l);
+                    }
+                }
+            })
+        };
+        around(&mut w, 1000);
+        for i in [a, b] {
+            w.cl[i].hello_vehicles();
+            w.cl[i].send_blob(blob::KIND_HELLO_TRAFFIC, &[]);
+            w.cl[i].send_blob(blob::KIND_HELLO_VEH_HITS, &[]);
+        }
+        around(&mut w, 1000);
+        w.cl[a].claim(0x5000, ENTITY_VEHICLE);
+        around(&mut w, 1000);
+        let car = w.cl[a].mine[&0x5000];
+        let look = vec![0, 0, 0, 0b10, 200, 250, 0x02, 9, 0, 0, 0, 7, 0, 0, 0, 8, 0, 0, 0];
+        w.cl[a].set_node(car, NODE_TRAFFIC, vec![1, 0, 0]);
+        w.cl[a].set_node(car, NODE_VEHSTATE, look.clone());
+        around(&mut w, 1000);
+        let seen = |w: &World, i: usize| w.cl[i].remotes.get(&car).and_then(|r| r.nodes.get(&NODE_VEHSTATE)).map(|n| n.1.clone());
+        assert_eq!(seen(&w, b).as_ref(), Some(&look), "{:?}", w.core.log);
+        let c = w.add("Caro");
+        around(&mut w, 1500);
+        assert_eq!(seen(&w, c).as_ref(), Some(&look), "who comes later");
+        w.cl[b].send_blob(blob::KIND_VEH_HIT, &blob::veh_hit(car, 0b100, 0));
+        around(&mut w, 1000);
+        assert!(w.cl[a].blobs.contains(&(blob::KIND_VEH_HIT, blob::veh_hit(car, 0b100, 0))), "{:?}", w.core.log);
+    }
+}
+
 /// D16: who joins hears a car's alarm that has just begun, not one that ended, began long ago or was a car's that is gone.
 #[test]
 fn a_car_alarm_is_told_to_who_joins_only_while_it_sounds() {

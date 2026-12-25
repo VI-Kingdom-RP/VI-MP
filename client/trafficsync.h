@@ -55,6 +55,12 @@ bool ours(const Entity& e) {
     return false;
 }
 
+// The shared cars our game moves, for their look and damage (vehsync.h).
+void shared(std::vector<std::pair<uint16_t, Vehicle>>& out) {
+    for (const auto& [_, sv] : g.mine)
+        if (sv.net && sv.metaSent) out.push_back({sv.net, sv.ref});
+}
+
 constexpr float kKeepMargin = 25.0f;  // a shared car is kept up to traffic_radius + 25 m from its player
 
 inline bool active() { return g.active; }

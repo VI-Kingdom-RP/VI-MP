@@ -31,6 +31,7 @@
 #include <atomic>
 #include <map>
 #include <optional>
+#include <tuple>
 #include <set>
 #include <string>
 #include <thread>
@@ -617,6 +618,9 @@ void blanksReady();
 void onNode(uint16_t net, uint16_t version, const std::vector<uint8_t>& data);
 void forget(uint16_t net);
 void reset();
+}
+namespace trafficsync {  // trafficsync.h
+void shared(std::vector<std::pair<uint16_t, Vehicle>>& out);
 }
 namespace vsync {  // vehsync.h
 void onNode(uint16_t net, uint16_t version, const std::vector<uint8_t>& d);
