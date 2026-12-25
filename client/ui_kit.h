@@ -1,17 +1,18 @@
 // ui_kit.h: how VI:MP's in-game interface looks (the identity in docs/IDENTITY.md, design/brand.html).
 //
-// ViceHook's overlay draws rectangles, Segoe UI text and PNG images, nothing else. The identity needs its own
+// the host's overlay draws rectangles, Segoe UI text and PNG images, nothing else. The identity needs its own
 // typeface (Barlow Condensed) and slanted shapes, so this file renders each string and each shape once with
-// GDI+ into a small PNG in %TEMP%\vimp-ui and hands it to ViceHook as a texture (createTexture / drawImage).
+// GDI+ into a small PNG in %TEMP%\vimp-ui and hands it to the host as a texture (createTexture / drawImage).
 // A string is rendered the first time it is drawn; until its texture exists (a few per frame at most) it is
-// drawn with ViceHook's own text. The fonts are inside the module (ui_fonts.rc), nothing to install.
+// drawn with the host's own text. The fonts are inside the module (ui_fonts.rc), nothing to install.
 //
 // It knows nothing about the game: ui.h turns players into the plain *View structs below, and
 // ui_preview.cpp draws the same structs on a picture, without the game.
 //
-// Include at file scope, after the declarations of drawRect, drawText, drawImage and createTexture.
+// The game and the standalone preview supply their own implementations of GameRenderer.
 // Everything is in pixels of the game window; `U` is one pixel of the 1080p design.
 #pragma once
+#include "gamehost/renderer.h"
 #include <objidl.h>
 namespace Gdiplus { using std::max; using std::min; }
 #pragma warning(push)
@@ -68,7 +69,7 @@ inline float u(float v) { return std::round(v * U); }
 
 inline void rect(float x, float y, float w, float h, uint32_t rgb, float a = 1.0f) {
     if (w <= 0 || h <= 0 || a <= 0.003f) return;
-    drawRect(x / W, y / H, w / W, h / H, rgba(rgb, a));
+    ::vimp::gamehost::GameRenderer::rect(x / W, y / H, w / W, h / H, rgba(rgb, a));
 }
 
 // ---- GDI+ and the fonts -------------------------------------------------------------------------------
@@ -143,11 +144,11 @@ inline bool init() {
     Gdiplus::GetImageEncoders(n, bytes, enc);
     for (UINT i = 0; i < n; ++i)
         if (wcscmp(enc[i].MimeType, L"image/png") == 0) g_png = enc[i].Clsid;
-    // A folder of our own for the textures, one per load of the plugin: ViceHook keeps a texture id (and its
-    // decoded picture) per path for the whole game, so after its reload (Insert, or the move to the game's script
-    // thread a minute in) the same path would show what the earlier load drew there (12-16, beta.7: the badge's
-    // wordmark came out as an empty sand block). What an earlier game left goes away; another game still running
-    // (two instances) keeps its folders.
+    // A folder of our own for the textures, one per load of the plugin: the host keeps a texture id (and its
+    // decoded picture) per path for the whole game, so after its reload (`reload` in its console, or the move to the
+    // game's script thread a minute in) the same path would show what the earlier load drew there (12-16, beta.7:
+    // the badge's wordmark came out as an empty sand block). What an earlier game left goes away; another game still
+    // running (two instances) keeps its folders.
     wchar_t tmp[MAX_PATH] = {};
     GetTempPathW(MAX_PATH, tmp);
     g_tmp = std::wstring(tmp) + L"vimp-ui";
@@ -188,13 +189,13 @@ inline bool init() {
 
 struct Tex { int id = -1, w = 0, h = 0, pad = 0; float adv = 0; };
 
-// Saves `bmp` and makes it a ViceHook texture.
+// Saves `bmp` and makes it a the host texture.
 inline int publish(Gdiplus::Bitmap& bmp) {
     std::wstring path = g_tmp + L"\\" + std::to_wstring(g_textures) + L".png";
     if (bmp.Save(path.c_str(), &g_png, nullptr) != Gdiplus::Ok) return -1;
     ++g_textures;
     ++g_made;
-    return createTexture(narrow(path).c_str());
+    return ::vimp::gamehost::GameRenderer::loadTexture(narrow(path).c_str());
 }
 
 inline bool mayRender() { return g_made < kPerFrame && g_textures < kMaxTextures; }
@@ -297,10 +298,10 @@ inline float text(const std::string& s, float x, float y, float size, Font f, ui
     y = std::round(y);
     const Tex* t = g_ready ? textTex(s, f, px, track, rgb, shadow) : nullptr;
     if (t && t->id >= 0) {
-        drawImage(t->id, (left - t->pad) / W, y / H, static_cast<float>(t->w) / W, static_cast<float>(t->h) / H, a);
+        ::vimp::gamehost::GameRenderer::image(t->id, (left - t->pad) / W, y / H, static_cast<float>(t->w) / W, static_cast<float>(t->h) / H, a);
     } else {
-        // Not rendered yet (or GDI+ is missing): ViceHook's own text, about the same size.
-        drawText(s.c_str(), left / W, (y + px * 0.08f) / H, px * 0.82f / H, rgba(rgb, a), 0);
+        // Not rendered yet (or GDI+ is missing): The host's own text, about the same size.
+        ::vimp::gamehost::GameRenderer::text(s.c_str(), left / W, (y + px * 0.08f) / H, px * 0.82f / H, rgba(rgb, a), 0);
     }
     return adv;
 }
@@ -340,18 +341,22 @@ inline void slant(float x, float y, float w, float h, uint32_t rgb, float a = 1.
     int iw = static_cast<int>(std::round(w)), ih = static_cast<int>(std::round(h));
     int id = shapeTex(0, iw, ih, rgb);
     x = std::round(x); y = std::round(y);
-    if (id >= 0) drawImage(id, x / W, y / H, static_cast<float>(iw) / W, static_cast<float>(ih) / H, a);
+    if (id >= 0) ::vimp::gamehost::GameRenderer::image(id, x / W, y / H, static_cast<float>(iw) / W, static_cast<float>(ih) / H, a);
     else rect(x, y, static_cast<float>(iw), static_cast<float>(ih), rgb, a);
 }
 
 // A dark plate whose right end is slanted; `w` includes the slant.
 inline void plate(float x, float y, float w, float h, uint32_t rgb, float a) {
     x = std::round(x); y = std::round(y); w = std::round(w); h = std::round(h);
+    if (w <= 0 || h <= 0) return;
     float l = lean(h);
-    int id = shapeTex(1, static_cast<int>(l), static_cast<int>(h), rgb);
+    if (w < l) { rect(x, y, w, h, rgb, a); return; }
+    // Bound the cached bitmap size even when a resource requests a very tall plate.
+    int texH = static_cast<int>(std::min(h, 512.0f));
+    int id = shapeTex(1, static_cast<int>(lean(static_cast<float>(texH))), texH, rgb);
     if (id < 0) { rect(x, y, w, h, rgb, a); return; }
     rect(x, y, w - l, h, rgb, a);
-    drawImage(id, (x + w - l) / W, y / H, l / W, h / H, a);
+    ::vimp::gamehost::GameRenderer::image(id, (x + w - l) / W, y / H, l / W, h / H, a);
 }
 
 // The brand's stripe: three slanted bands, flamingo, sunset and aqua (5 : 2 : 1).
@@ -411,7 +416,7 @@ inline float logo(float x, float y, float size, uint32_t rgb, bool mono, float a
         it = g_logos.emplace(k, t).first;
     }
     const Tex& t = it->second;
-    if (t.id >= 0) drawImage(t.id, (std::round(x) - t.pad) / W, std::round(y) / H, static_cast<float>(t.w) / W, static_cast<float>(t.h) / H, a);
+    if (t.id >= 0) ::vimp::gamehost::GameRenderer::image(t.id, (std::round(x) - t.pad) / W, std::round(y) / H, static_cast<float>(t.w) / W, static_cast<float>(t.h) / H, a);
     return t.adv;
 }
 
@@ -449,7 +454,21 @@ struct TagView {
     float sx = 0, sy = 0;
     float k = 1, fade = 1;       // size (near 1, far 0.75) and opacity
     bool talking = false;        // their voice is coming in: an aqua edge and moving bars
+    bool typing = false;         // they have the chat open to write: three dots over the plate's right end
 };
+
+// Three dots that rise in turn, in a small dark bubble whose bottom right corner is at (right, bottom); `h` tall.
+inline void typingDots(float right, float bottom, float h, float a) {
+    float d = std::max(2.0f, std::round(h * 0.22f)), gap = std::max(2.0f, std::round(d * 0.8f)), pad = std::round(h * 0.34f);
+    float w = 3 * d + 2 * gap + 2 * pad, x = std::round(right - w), y = std::round(bottom - h);
+    rect(x, y, w, h, kNight0, kPlateA * a);
+    rect(x, y + h - std::max(1.0f, std::round(h * 0.08f)), w, std::max(1.0f, std::round(h * 0.08f)), kSand, a);
+    for (int i = 0; i < 3; ++i) {
+        float ph = static_cast<float>((g_now + i * 180) % 900) / 900.0f;
+        float lift = ph < 0.35f ? std::round(std::sin(ph / 0.35f * 3.1415927f) * d * 0.7f) : 0;
+        rect(x + pad + i * (d + gap), std::round(y + (h - d) / 2 - lift), d, d, kSand, a * (lift > 0 ? 1.0f : 0.6f));
+    }
+}
 
 // Three bars that move while someone talks, `h` tall with their middle at cy, from x. Returns the width.
 inline float voiceBars(float x, float cy, float h, uint32_t rgb, float a, uint32_t seed) {
@@ -487,6 +506,7 @@ inline void tag(const TagView& v) {
         voiceBars(x - lean(ph) * 0.5f - u(8) * k - bw, y + ph / 2, bh, kAqua, a, static_cast<uint32_t>(v.name.size()));
     }
     text(v.name, x + edge + padX, y + (ph - nameSize * 1.2f) / 2, nameSize, BOLD, v.down ? kDanger : kSand, a, 0, true);
+    if (v.typing) typingDots(x + pw - lean(ph) * 0.5f, y - std::max(2.0f, std::round(3 * U * k)), std::round(ph * 0.62f), a);
     float yy = y + ph;
     if (barH > 0) {
         yy += gap;
@@ -642,11 +662,18 @@ inline void joinScreen(const JoinScreenView& v) {
     const float pad = u(22);
     const float band = u(5);
     const float headH = u(118);
-    const float statH = u(58);
-    const float barBlock = u(44);
-    const float logLines = 7;
-    const float logH = u(36) + logLines * u(24);
-    const float h = band + headH + statH + barBlock + logH + pad;
+    const bool refused = v.phase == 5;
+    const float inner = w - 2 * pad;
+    const float inset = u(16);
+    const float font = refused ? u(22) : u(19);
+    const float lineH = font + u(5);
+    const std::string detail = v.detail.empty() ? (refused ? "The server refused the connection." : "Waiting…") : v.detail;
+    const auto lines = wrap(detail, font, SEMI, inner - 2 * inset, 5);
+    const float statusH = u(46) + lineH * static_cast<float>(lines.size());
+    constexpr size_t logLines = 7;
+    const size_t rows = refused ? std::min(logLines, v.log.size()) : logLines;
+    const float logH = rows ? u(52) + static_cast<float>(rows) * u(24) : 0;
+    const float h = band + headH + (refused ? 0 : u(98)) + statusH + logH + pad;
     const float x = std::round((W - w) / 2);
     const float y = std::round((H - h) / 2);
     const uint32_t accent = v.phase == 5 ? kDanger : kFlamingo;
@@ -668,41 +695,41 @@ inline void joinScreen(const JoinScreenView& v) {
         text(v.player, x + pad + measure(v.server, u(18), SEMI, 20) + u(14), ty + u(78), u(16), SEMI, kMist2, 1, 0, false, 20);
 
     ty += headH;
-    rect(x + pad, ty, w - 2 * pad, 1, kNight2, 1);
-    const float colW = (w - 2 * pad) / 3;
-    char pct[16];
-    snprintf(pct, sizeof pct, "%d%%", static_cast<int>(std::round(std::clamp(v.progress, 0.f, 1.f) * 100)));
-    text("PROGRESS", x + pad, ty + u(14), u(12), BOLD, kMist2, 1, 0, false, 80);
-    text(pct, x + pad, ty + u(30), u(28), BOLD, kSand, 1, 0, false, 10);
-    text("RESOURCES", x + pad + colW, ty + u(14), u(12), BOLD, kMist2, 1, 0, false, 80);
-    text(std::to_string(v.resourceCount), x + pad + colW, ty + u(30), u(28), BOLD, kSand, 1, 0, false, 10);
-    text("STATUS", x + pad + 2 * colW, ty + u(14), u(12), BOLD, kMist2, 1, 0, false, 80);
-    if (!v.detail.empty()) {
-        auto lines = wrap(v.detail, u(16), SEMI, colW - u(6), 2);
-        float dy = ty + u(28);
-        for (const auto& l : lines) {
-            text(l, x + pad + 2 * colW, dy, u(16), SEMI, detailCol, 1, 0, false, 12);
-            dy += u(20);
-        }
-    } else
-        text("Waiting…", x + pad + 2 * colW, ty + u(30), u(16), SEMI, kMist, 1, 0, false, 12);
+    // A full progress bar on a refusal looks like a successful join.
+    if (!refused) {
+        rect(x + pad, ty, inner, 1, kNight2, 1);
+        const float progress = std::clamp(v.progress, 0.f, 1.f);
+        const std::string pct = std::to_string(static_cast<int>(std::round(progress * 100))) + "%";
+        const std::string count = std::to_string(v.resourceCount);
+        text("PROGRESS", x + pad, ty + u(14), u(12), BOLD, kMist2, 1, 0, false, 80);
+        text(pct, x + pad, ty + u(30), u(28), BOLD, kSand, 1, 0, false, 10);
+        const float right = x + w - pad;
+        text("RESOURCES", right - measure("RESOURCES", u(12), BOLD, 80), ty + u(14), u(12), BOLD, kMist2, 1, 0, false, 80);
+        text(count, right - measure(count, u(28), BOLD, 10), ty + u(30), u(28), BOLD, kSand, 1, 0, false, 10);
+        const float barY = ty + u(74);
+        rect(x + pad, barY, inner, u(5), kMist2, 0.45f);
+        rect(x + pad, barY, inner * std::max(progress, 0.02f), u(5), accent, 1);
+        float pulse = 0.55f + 0.45f * std::fabs(std::sin(static_cast<float>(g_now % 1400) / 1400.f * 3.14159f));
+        dot(x + pad - u(16), barY + u(2.5f), u(8), accent, pulse);
+        ty += u(98);
+    }
 
-    ty += statH;
-    const float barW = w - 2 * pad;
-    const float barY = ty + u(18);
-    rect(x + pad, barY, barW, u(5), kMist2, 0.45f);
-    const float fill = std::clamp(v.progress, 0.02f, 1.f);
-    rect(x + pad, barY, barW * fill, u(5), accent, 1);
-    float pulse = v.phase == 5 ? 1.f : 0.55f + 0.45f * std::fabs(std::sin(static_cast<float>(g_now % 1400) / 1400.f * 3.14159f));
-    dot(x + pad - u(16), barY + u(2.5f), u(8), accent, pulse);
-
-    ty += barBlock;
-    rect(x + pad, ty, w - 2 * pad, 1, kNight2, 1);
+    rect(x + pad, ty, inner, statusH, detailCol, 0.08f);
+    rect(x + pad, ty, u(4), statusH, detailCol, 1);
+    text(refused ? "REASON" : "STATUS", x + pad + inset, ty + u(12), u(13), BOLD, detailCol, 1, 0, false, 100);
+    float dy = ty + u(32);
+    for (const auto& line : lines) {
+        text(line, x + pad + inset, dy, font, SEMI, kSand, 1, 0, false, 12);
+        dy += lineH;
+    }
+    if (!rows) return;
+    ty += statusH + u(16);
+    rect(x + pad, ty, inner, 1, kNight2, 1);
     ty += u(12);
     text("SESSION LOG", x + pad, ty, u(12), BOLD, kMist2, 1, 0, false, 140);
     ty += u(22);
     const size_t n = v.log.size();
-    const size_t start = n > logLines ? n - static_cast<size_t>(logLines) : 0;
+    const size_t start = n > logLines ? n - logLines : 0;
     if (n == 0)
         text("Waiting for the server…", x + pad, ty, u(16), SEMI, kMist2, 1, 0, false, 12);
     for (size_t i = start; i < n; ++i) {
@@ -785,11 +812,14 @@ struct LostView {
     int left = 0;            // whole seconds to go
     float frac = 1.0f;       // the time left, 1 to 0 (the bar)
     bool dropped = false;    // the countdown ran out: disconnected
+    bool chosen = false;     // dropped because the player left (the pause menu's Disconnect)
 };
 
 inline void lostBox(const LostView& v) {
     const std::string title = v.dropped ? "DISCONNECTED" : "CONNECTION LOST";
-    const std::string line = v.dropped
+    const std::string line = v.dropped && v.chosen
+        ? "You left " + v.server + ". Pick a server to play on again."
+        : v.dropped
         ? v.server + " stopped answering. Join again from the launcher."
         : "No answer from " + v.server + ". " + std::string("Disconnecting") + " in " +
               std::to_string(v.left) + " s unless it comes back.";
@@ -892,7 +922,7 @@ inline void chatNote(const std::string& tag, const std::string& body, uint32_t c
     chatPush(std::move(l));
 }
 
-// Text in ViceHook's own face (Segoe UI SemiBold), for what players type: every new string drawn with `text`
+// Text in the host's own face (Segoe UI SemiBold), for what players type: every new string drawn with `text`
 // costs a texture that is never freed, and a chat or its entry line makes new strings all the time.
 inline std::map<std::string, float> g_plainAdv;
 inline Gdiplus::FontFamily* g_segoe = nullptr;
@@ -924,13 +954,13 @@ inline float plainMeasure(const std::string& s, float size) {
 // plainWarm (ui.h, once we are in a server): the players' chat face loaded before anyone writes, not in the
 // frame that draws the first line (the beta.8 test: our pass took 549 ms the frame inuckles's "ç" came). Measures
 // and draws, all but invisible, a line with the accents a chat has, at the chat's size. Returns the ms it took here
-// (the drawing itself is ViceHook's, later in the frame).
+// (the drawing itself is the host's, later in the frame).
 inline uint64_t plainWarm() {
     uint64_t t0 = GetTickCount64();
     float px = std::max(6.0f, std::round(std::round(u(21)) * 0.86f));
     static const char* kSample = "Hola \xC3\xA1\xC3\xA9\xC3\xAD\xC3\xB3\xC3\xBA \xC3\xB1 \xC3\xA7 \xC2\xBF? \xC2\xA1! \xE2\x82\xAC";
     plainMeasure(kSample, px);
-    drawText(kSample, 0.0f, 0.0f, px / H, rgba(0x000000, 1.0f / 255.0f), 0);
+    ::vimp::gamehost::GameRenderer::text(kSample, 0.0f, 0.0f, px / H, rgba(0x000000, 1.0f / 255.0f), 0);
     return GetTickCount64() - t0;
 }
 
@@ -938,8 +968,8 @@ inline uint64_t plainWarm() {
 inline float plain(const std::string& s, float x, float y, float size, uint32_t rgb, float a = 1.0f) {
     if (s.empty()) return 0;
     float px = std::max(6.0f, std::round(size));
-    drawText(s.c_str(), (x + 1) / W, (y + 1) / H, px / H, rgba(0x000000, 0.75f * a), 0);
-    drawText(s.c_str(), x / W, y / H, px / H, rgba(rgb, a), 0);
+    ::vimp::gamehost::GameRenderer::text(s.c_str(), (x + 1) / W, (y + 1) / H, px / H, rgba(0x000000, 0.75f * a), 0);
+    ::vimp::gamehost::GameRenderer::text(s.c_str(), x / W, y / H, px / H, rgba(rgb, a), 0);
     return plainMeasure(s, px);
 }
 
@@ -1343,6 +1373,55 @@ inline void voiceCorner(const VoiceView& v) {
     }
 }
 
+// A resource's page asks for the microphone or the webcam (nui_media.h), top centre: what it wants, the key that
+// opens the answer, and the time left. Resource names go through plain(): they are the server's text.
+struct MediaAskView {
+    std::string resource, wants, key;  // "your microphone and webcam"
+    float left = 1.0f;                 // the time left, 1 to 0
+};
+
+inline void mediaAsk(const MediaAskView& v) {
+    const float size = u(21), pad = u(22), edge = u(8), h = u(92), gap = u(7);
+    const std::string wants = "wants to use " + v.wants, before = "Press", after = "to allow or block it";
+    const float wName = plainMeasure(v.resource, size), wKey = measure(v.key, u(15), BOLD, 60) + u(12);
+    const float wAsk = wName + gap + measure(wants, size, SEMI, 15);
+    const float wHow = measure(before, u(18), SEMI, 15) + gap + wKey + gap + measure(after, u(18), SEMI, 15);
+    const float w = std::max(wAsk, wHow) + edge + 2 * pad + lean(h), x = std::round((W - w) / 2), y = u(64);
+    slant(x, y, w, h, kNight0, 0.92f);
+    slant(x, y, edge + lean(h), h, kSun, 1);
+    float tx = x + edge + pad + lean(h) * 0.5f;
+    plain(v.resource, tx, y + u(14), size, kSun);
+    text(wants, tx + wName + gap, y + u(14), size, SEMI, kSand, 1, 0, false, 15);
+    const float ky = y + u(48);
+    tx += text(before, tx, ky, u(18), SEMI, kMist, 1, 0, false, 15) + gap;
+    rect(tx, ky + u(1), wKey, u(20), kMist, 1);
+    text(v.key, tx + wKey / 2, ky + u(1), u(15), BOLD, kNight0, 1, 1, false, 60);
+    text(after, tx + wKey + gap, ky, u(18), SEMI, kMist, 1, 0, false, 15);
+    rect(x + edge + pad, y + h - u(8), std::round((w - edge - 2 * pad - lean(h)) * std::clamp(v.left, 0.0f, 1.0f)), u(3), kSun, 0.9f);
+}
+
+// The sign while a page uses them, top centre, over everything: "MICROPHONE  phone".
+struct MediaLiveView { std::string device, resource; };
+
+inline void mediaLive(const std::vector<MediaLiveView>& all) {
+    const float h = u(28), size = u(15), y = u(16), gap = u(8), dotD = u(9);
+    auto wide = [&](const MediaLiveView& v) {
+        return u(14) + dotD + gap + measure(v.device, size, BOLD, 80) + gap + plainMeasure(v.resource, size) + u(14);
+    };
+    float total = -gap;
+    for (const auto& v : all) total += wide(v) + gap;
+    float x = std::round((W - total) / 2);
+    for (const auto& v : all) {
+        const float w = wide(v), ty = y + (h - size * 1.2f) / 2;
+        plate(x, y, w, h, kNight0, 0.9f);
+        dot(x + u(14) + dotD / 2, y + h / 2, dotD, kDanger, 1);
+        float tx = x + u(14) + dotD + gap;
+        tx += text(v.device, tx, ty, size, BOLD, kSand, 1, 0, false, 80) + gap;
+        plain(v.resource, tx, ty, size, kMist);
+        x += w + gap;
+    }
+}
+
 // The settings menu, in the middle of the screen: groups of rows, each a label and its value; the chosen
 // row has a flamingo edge and arrows around its value. Every string here is one of a few, so `text` is fine.
 struct MenuRow {
@@ -1353,6 +1432,7 @@ struct MenuRow {
     float meter = -1;            // 0..1: a live meter instead of the value (the microphone)
     float mark = -1;             // 0..1: a tick on the meter (where the open microphone starts talking)
     bool button = false;         // the value is a button ("Play"): Enter presses it
+    bool plain = false;          // resource-provided strings must not create persistent text textures
 };
 struct MenuView {
     std::string title = "SETTINGS", keyName, status;
@@ -1406,7 +1486,10 @@ inline void menu(const MenuView& v) {
         const MenuRow& r = v.rows[i];
         if (i == first || r.group != last) {
             last = r.group;
-            text(upper(r.group), x + pad, ry + u(12), u(15), BOLD, kMist, 1, 0, false, 140);
+            if (r.plain) {
+                auto lines = plainWrap(r.group, u(15), u(460), u(460));
+                if (!lines.empty()) plain(lines.front(), x + pad, ry + u(12), u(15), kMist);
+            } else text(upper(r.group), x + pad, ry + u(12), u(15), BOLD, kMist, 1, 0, false, 140);
             rect(x + pad, ry + groupH - u(5), w - 2 * pad, u(1), kMist2, 0.5f);
             ry += groupH;
         }
@@ -1416,7 +1499,10 @@ inline void menu(const MenuView& v) {
             plate(x + u(8), ry + u(2), w - u(16), rowH - u(4), 0xFFFFFF, 0.08f);
             slant(x + u(8) - lean(rowH - u(4)) * 0.5f, ry + u(2), u(6) + lean(rowH - u(4)), rowH - u(4), kFlamingo, 1);
         }
-        text(r.label, x + pad + u(8), cy - u(21) * 0.62f, u(21), SEMI, on ? kSand : 0xD9D2E9, 1, 0, false);
+        if (r.plain) {
+            auto lines = plainWrap(r.label, u(21), u(360), u(360));
+            if (!lines.empty()) plain(lines.front(), x + pad + u(8), cy - u(21) * 0.62f, u(21), on ? kSand : 0xD9D2E9);
+        } else text(r.label, x + pad + u(8), cy - u(21) * 0.62f, u(21), SEMI, on ? kSand : 0xD9D2E9, 1, 0, false);
         float vx = x + w - pad - u(8);
         if (r.meter >= 0) {
             meterBar(vx - u(240), cy - u(7), u(240), u(14), r.meter, r.mark);

@@ -125,7 +125,7 @@ Cam frameCamera() {
 
 // ---- name tags --------------------------------------------------------------------------------------
 void tag(uint16_t id, const Remote& rm, Vector3 mePos, const Cam& cam, uint64_t now) {
-    Vector3 pp = ENTITY::GET_ENTITY_COORDS(rm.ped, FALSE);
+    Vector3 pp = entity_view::coords(rm.ped, FALSE);
     float dx = pp.x - mePos.x, dy = pp.y - mePos.y, dz = pp.z - mePos.z;
     float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
     if (dist > s.tagRange) return;
@@ -150,6 +150,7 @@ void tag(uint16_t id, const Remote& rm, Vector3 mePos, const Cam& cam, uint64_t 
     v.k = 0.75f + 0.25f * std::clamp(1.0f - (dist - 5.0f) / 60.0f, 0.0f, 1.0f);
     v.fade = std::clamp((s.tagRange - dist) / (s.tagRange * 0.4f), 0.0f, 1.0f);
     v.talking = g_voiceOn && g_voice.talking(id, now);
+    v.typing = typingsync::typingNow(id, now);
     kit::tag(v);
 }
 
@@ -239,9 +240,12 @@ uint64_t g_joinHideAfter = 0;
 // game: resources a server starts or restarts while one plays download behind the game and start when they are
 // whole (scripts.cpp), and a fade (death, a cutscene) is not a join. Only a refusal shows it again.
 bool g_joinScreenDone = false;
+// The server's loading screen shows (scripts::loadscreenUp, loadscreen.h): nothing of ours is drawn over it but the
+// connection-lost box, and the chat does not open. Set by tick before draw.
+bool g_loadscreen = false;
 
 bool worldReady(Ped me, bool meValid) {
-    return meValid && !DLC::GET_IS_LOADING_SCREEN_ACTIVE() && CAM::IS_SCREEN_FADED_IN();
+    return meValid && !DLC::GET_IS_LOADING_SCREEN_ACTIVE() && vimp::gamehost::GameCamera::is_screen_faded_in();
 }
 
 bool joinScreenOpen(Ped me, bool meValid, uint64_t now) {
@@ -282,8 +286,6 @@ void drawJoinScreen(Ped me, bool meValid, uint64_t now) {
         j.phase = 5;
         j.headline = "CONNECTION REFUSED";
         j.detail = g_refused;
-        j.progress = 1.0f;
-        if (j.log.empty()) j.log = {"The server refused the connection"};
     } else if (g_myId < 0) {
         if (j.log.empty()) {
             j.log.push_back("Connecting to " + g_cfg.server);
@@ -348,8 +350,8 @@ void liftOverMap(uint64_t now) {
     bool inCar = false;
     if (g_cfg.mapLiftVehicle && g_cfg.mapLiftCar > 0) {
         static bool was = false;
-        Ped me = PLAYER::PLAYER_PED_ID();
-        bool in = me.valid() && PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE);
+        Ped me = pedread::local_ped();
+        bool in = me.valid() && pedread::read(me, pedread::State::in_any_vehicle);
         inCar = in;
         if (in != was) logf("hud: %s a vehicle: the badge and the chat %s", in ? "in" : "out of", in ? "go up over its minimap" : "come back down");
         was = in;
@@ -585,7 +587,10 @@ std::string lineText(const kit::ChatLine& l) {
     return l.body;
 }
 
-void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDown, BOOL isUp) {
+void onKey(const vimp::gamehost::input::KeyEvent& event) {
+    const auto key = event.key;
+    const auto scan = event.scan;
+    const bool wasDown = event.wasDown, isUp = event.isUp;
     // In-game pages: a page holding the keyboard gets the keys, not us (the page window in front
     // used to keep them from the game's window).
     if (!isUp && nui::keyboardTaken()) return;
@@ -612,7 +617,7 @@ void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDown, BOOL isUp) {
         if (key == g_chatOpenKey) g_chatOpenKey = 0;
         return;
     }
-    if (!chatOn() || g_menuOpen || g_consoleOpen) return;
+    if (!chatOn() || g_menuOpen || g_consoleOpen || g_loadscreen) return;
     if (!g_typing) {
         // Only once in the world and joined, and only on a fresh press (not the key repeating), and not the
         // Enter that just sent a line (still held).
@@ -626,7 +631,7 @@ void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDown, BOOL isUp) {
             g_lastEdit = nowMs();
             g_dead = 0;
             g_chatOpenKey = key;
-            blockGameInput(VH_BLOCK_KEYBOARD);  // from this frame on, not the next draw
+            vimp::gamehost::input::Active::blockForFrame(vimp::gamehost::input::FrameBlock::keyboard);  // from this frame on, not the next draw
         }
         return;
     }
@@ -745,7 +750,7 @@ void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDown, BOOL isUp) {
 void chatLoad() {
     std::string k = iniString("chat_key", "Enter");
     if (int vk = keyByName(k)) g_chatKey = vk;
-    keyboardHandlerRegister(onKey);  // always: the server may start its chat resource later
+    vimp::gamehost::input::Active::subscribe<onKey>();  // always: the server may start its chat resource later
     g_chatLines = std::clamp(std::atoi(iniString("chat_lines", "7").c_str()), 1, 30);
     g_chatLinesTyping = std::clamp(std::atoi(iniString("chat_lines_typing", "12").c_str()), 1, 40);
     logf("ui: chat key %s, %d lines (%d typing)", k.c_str(), g_chatLines, g_chatLinesTyping);
@@ -851,7 +856,7 @@ int draw(Ped me, bool meValid, uint64_t now) {
     if ((GetAsyncKeyState(s.listKey) & 1) && !g_menuOpen) g_listShown = !g_listShown;
     if (g_sentHealth != INT32_MIN) g_maxHealth = std::max<int>(g_maxHealth, static_cast<int16_t>(g_sentHealth & 0xFFFF));
 
-    Vector3 mePos = meValid ? ENTITY::GET_ENTITY_COORDS(me, FALSE) : vec(0, 0, 0);
+    Vector3 mePos = meValid ? entity_view::coords(me, FALSE) : vec(0, 0, 0);
     // The players in our range (the game knows them), then the rest of the server's list as far ones.
     std::vector<roster::Entry> inRange;
     std::map<uint16_t, const Remote*> byId;
@@ -860,7 +865,7 @@ int draw(Ped me, bool meValid, uint64_t now) {
         if (rm.haveHealth) g_maxHealth = std::max<int>(g_maxHealth, rm.health);
         float dist = -1;
         if (rm.spawned && meValid) {
-            Vector3 pp = ENTITY::GET_ENTITY_COORDS(rm.ped, FALSE);
+            Vector3 pp = entity_view::coords(rm.ped, FALSE);
             float dx = pp.x - mePos.x, dy = pp.y - mePos.y, dz = pp.z - mePos.z;
             dist = std::sqrt(dx * dx + dy * dy + dz * dz);
         }
@@ -880,7 +885,7 @@ int draw(Ped me, bool meValid, uint64_t now) {
     for (auto& [id, rm] : g_remotes) {
         if (!rm.spawned || rm.kind != ENTITY_PLAYER) continue;
         if (id != kMirrorId) ++shown;
-        Vector3 pp = ENTITY::GET_ENTITY_COORDS(rm.ped, FALSE);
+        Vector3 pp = entity_view::coords(rm.ped, FALSE);
         float dx = pp.x - mePos.x, dy = pp.y - mePos.y;
         order.push_back({dx * dx + dy * dy, id});
     }
@@ -901,10 +906,10 @@ int draw(Ped me, bool meValid, uint64_t now) {
         if (!chatOn()) g_typing = false;
         // Closed when we leave the server or the world; the game gets no keys while it is open.
         if (g_myId < 0 || !meValid) g_typing = false;
-        else blockGameInput(VH_BLOCK_KEYBOARD);
+        else vimp::gamehost::input::Active::blockForFrame(vimp::gamehost::input::FrameBlock::keyboard);
     } else if (g_chatClosingKey || g_chatHoldFrames > 0) {
         // The Enter that sent (or the Esc that closed) is still down, or just went up: the game must not see it.
-        blockGameInput(VH_BLOCK_KEYBOARD);
+        vimp::gamehost::input::Active::blockForFrame(vimp::gamehost::input::FrameBlock::keyboard);
         // Missed the release (the window lost focus): let go once the key is up.
         if (g_chatClosingKey && !(GetAsyncKeyState(static_cast<int>(g_chatClosingKey)) & 0x8000) && !(GetKeyState(static_cast<int>(g_chatClosingKey)) & 0x8000)) {
             g_chatClosingKey = 0;
@@ -926,12 +931,14 @@ int draw(Ped me, bool meValid, uint64_t now) {
         kit::LostView lv;
         lv.server = g_cfg.server;
         lv.dropped = g_lost.dropped;
+        lv.chosen = g_leftByChoice;
         lv.left = g_lost.left(now, count);
         lv.frac = g_lost.frac(now, count);
         kit::lostBox(lv);
     }
-    if (joinScreenOpen(me, meValid, now)) drawJoinScreen(me, meValid, now);
-    else if (!g_pauseHud || g_link != 1) badge(now);  // a link that is not well shows under the menu too
+    if (joinScreenOpen(me, meValid, now)) {
+        if (!g_loadscreen) drawJoinScreen(me, meValid, now);
+    } else if (!g_loadscreen && (!g_pauseHud || g_link != 1)) badge(now);  // a link that is not well shows under the menu too
     else liftOverMap(now);  // keeps its glide where it was
     return shown;
 }

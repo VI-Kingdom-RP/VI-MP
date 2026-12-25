@@ -2,7 +2,7 @@
 """Generates VI:MP's native & scripting reference catalogs from the real source files.
 
 Sources (no binary RVAs or game code are ever emitted):
-  - ViceHook's data/natives-<build>.json (ScriptHook VI NativeDB, CC BY 4.0)
+  - client/host/data/natives-<build>.json (ScriptHook VI NativeDB, CC BY 4.0)
   - tools/natives_vimp_names.json (names discovered or corrected by VI:MP, applied by tools/natives_vimp.py)
   - client/natives_fivem.inc (cross-check against what vimp.asi actually exposes)
   - tools/vimp_api_docs.json (curated CFX / VI:MP server+client+shared API, events & key native notes)
@@ -15,7 +15,7 @@ Outputs:
   - (optional) --web <dir>      Copies JSON catalogs into <dir>/public/data/
 
 Usage:
-    python tools/gen_docs_catalog.py [--vicehook ../vicehook] [--web ../cf-workers-repos/web-res]
+    python tools/gen_docs_catalog.py [--data client/host/data] [--web ../cf-workers-repos/web-res]
 """
 import argparse
 import collections
@@ -31,6 +31,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 CONF_TIER = {
     "vimp": "vimp",
+    "community": "community",
     "verified-high": "verified",
     "verified-medium": "verified",
     "verified-descriptive": "verified",
@@ -95,10 +96,10 @@ def load_inc_names() -> dict[str, int]:
     return out
 
 
-def build_catalogs(vh_dir: pathlib.Path) -> tuple[dict, list, str]:
-    db_files = sorted((vh_dir / "data").glob("natives-*.json"))
+def build_catalogs(data_dir: pathlib.Path) -> tuple[dict, list, str]:
+    db_files = sorted(data_dir.glob("natives-*.json"))
     if not db_files:
-        sys.exit(f"No data/natives-*.json found in {vh_dir}")
+        sys.exit(f"No natives-*.json found in {data_dir}")
     src_path = db_files[-1]
     raw_db = json.loads(src_path.read_text(encoding="utf-8"))
     build_info = raw_db.get("build", {})
@@ -130,7 +131,7 @@ def build_catalogs(vh_dir: pathlib.Path) -> tuple[dict, list, str]:
 
     named_entries = []
     unnamed_entries = []
-    ns_stats = collections.defaultdict(lambda: {"named": 0, "confirmed": 0, "guide": 0, "vimp": 0, "unnamed": 0})
+    ns_stats = collections.defaultdict(lambda: {"named": 0, "confirmed": 0, "guide": 0, "vimp": 0, "community": 0, "unnamed": 0})
     counts = collections.Counter()
 
     for raw_name, v in db_natives.items():
@@ -158,6 +159,9 @@ def build_catalogs(vh_dir: pathlib.Path) -> tuple[dict, list, str]:
                 ns_stats[ns]["vimp"] += 1
                 counts["vimp"] += 1
                 counts["confirmed"] += 1
+            elif conf == "community":
+                ns_stats[ns]["community"] += 1
+                counts["community"] += 1
             elif is_guide:
                 ns_stats[ns]["guide"] += 1
                 counts["guide"] += 1
@@ -175,6 +179,17 @@ def build_catalogs(vh_dir: pathlib.Path) -> tuple[dict, list, str]:
                 "p": params,
                 "c": conf,
             }
+            if v.get("aliases"):
+                rec["a"] = [pascal(a) for a in v["aliases"]]
+            if v.get("by"):
+                rec["by"] = v["by"]
+                rec["a"] = rec.get("a", []) + [f"N_0x{int(v['unnamed_alias'][3:], 16):016x}"]
+                if v.get("from"):
+                    rec["src"] = v["from"]
+                if v.get("via"):
+                    rec["via"] = v["via"]
+                if v.get("source_confidence"):
+                    rec["sc"] = v["source_confidence"]
             if lua_name in client_wrappers:
                 rec["wrap"] = True
             if lua_name in overrides:
@@ -189,10 +204,13 @@ def build_catalogs(vh_dir: pathlib.Path) -> tuple[dict, list, str]:
     if only_in_inc or only_in_cat:
         print(
             f"NOTE: client/natives_fivem.inc differs from {src_path.name}: "
-            f"+{len(only_in_inc)} only in inc, +{len(only_in_cat)} only in ViceHook DB",
+            f"+{len(only_in_inc)} only in inc, +{len(only_in_cat)} only in the NativeDB",
             file=sys.stderr,
         )
 
+    counts_by = collections.Counter(r["by"] for r in named_entries if r.get("by"))
+    counts_src = collections.Counter(s for r in named_entries for s in r.get("src", []) + ([r["via"]] if r.get("via") else []))
+    via_keys = {r["via"] for r in named_entries if r.get("via")}
     named_entries.sort(key=lambda r: (r["ns"], r["n"]))
     unnamed_entries.sort(key=lambda r: (r["ns"], r["n"]))
 
@@ -212,11 +230,20 @@ def build_catalogs(vh_dir: pathlib.Path) -> tuple[dict, list, str]:
             "confirmed": counts["confirmed"],
             "guide": counts["guide"],
             "vimp": counts["vimp"],
+            "community": counts["community"],
             "unnamed": counts["unnamed"],
             "total_game": counts["named"] + counts["unnamed"],
             "namespaces": len(namespaces_list),
         },
-        "attribution": "GTA VI NativeDB from ScriptHook VI (https://github.com/modpapi/scripthook-vi), CC BY 4.0, via ViceHook. VI:MP scripting layer and docs are GPL-3.0-or-later.",
+        "attribution": "GTA VI NativeDB from ScriptHook VI (https://github.com/modpapi/scripthook-vi), CC BY 4.0. VI:MP scripting layer and docs are GPL-3.0-or-later.",
+        "contributors": [
+            {"name": name, "url": c["url"], "what": c["what"], "count": counts_by.get(name, 0)}
+            for name, c in natives_vimp.load().get("contributors", {}).items()
+        ],
+        "sources": [
+            {"key": key, "name": s["name"], "url": s["url"], "licence": s["licence"], "what": s["what"], "count": counts_src.get(key, 0), "via": key in via_keys}
+            for key, s in natives_vimp.load().get("sources", {}).items()
+        ],
     }
 
     named_payload = {
@@ -236,7 +263,7 @@ def render_markdown(meta: dict, namespaces: list[dict], api_docs: dict) -> str:
     lines = [
         "# GTA VI Natives & Scripting Reference",
         "",
-        "Generated by `tools/gen_docs_catalog.py`. Do not edit by hand: re-run the generator after updating ViceHook's NativeDB, `tools/natives_vimp_names.json`, or `tools/vimp_api_docs.json`.",
+        "Generated by `tools/gen_docs_catalog.py`. Do not edit by hand: re-run the generator after updating the NativeDB, `tools/natives_vimp_names.json`, or `tools/vimp_api_docs.json`.",
         "",
         "Browse and search every function interactively at **[vimp.app/natives](https://vimp.app/natives)**.",
         "For server-side and client-side APIs, events, commands, and configuration, see [SERVER-API.md](SERVER-API.md) and [CLIENT-API.md](CLIENT-API.md).",
@@ -250,6 +277,7 @@ def render_markdown(meta: dict, namespaces: list[dict], api_docs: dict) -> str:
         f"| CFX / VI:MP scripting API | {c['cfx']} | Server, client, and shared framework functions (`prelude.lua` / `prelude_compat.lua`) |",
         f"| Built-in events | {c['events']} | Server & client lifecycle, player, combat, entity, and NUI events |",
         f"| Confirmed GTA VI natives | {c['confirmed']:,} | Reviewed names exposed in FiveM PascalCase (`GET_ENTITY_COORDS` -> `GetEntityCoords`), including {c['vimp']} named by VI:MP |",
+        f"| Community-named GTA VI natives | {c['community']:,} | Names from community databases, brought by contributors (both credited below); not tested in game. Also callable as `N_0x<hash>` |",
         f"| Guide-named GTA VI natives | {c['guide']:,} | Unreviewed community guide names (`_...` in NativeDB), also callable in PascalCase |",
         f"| Unnamed GTA VI natives | {c['unnamed']:,} | Callable as `N_0x<16-hex-id>(...)` or via `Citizen.InvokeNative(0x..., ...)` |",
         "",
@@ -309,6 +337,7 @@ def render_markdown(meta: dict, namespaces: list[dict], api_docs: dict) -> str:
         "- **Verified (`verified`):** Behavior verified by hand in game.",
         "- **Corroborated (`corroborated`):** Guide name corroborated by layout/sort order.",
         "- **Inferred (`inferred`):** Name inferred from layout bracket and signature.",
+        "- **Community (`community`):** A name from a community database outside VI:MP, brought by a contributor; not tested in game, so check it before you rely on it. Its page credits both and gives the database's own confidence. Also callable as `N_0x<hash>`.",
         "- **Guide (`guide`):** Community guide name (`_...`) without binary verification yet.",
         "- **Conflict (`conflict`):** Guide name that conflicts with layout order — test carefully.",
         "- **Unnamed (`unnamed`):** Known hash and cell signature only (`N_0x<hash>`).",
@@ -316,6 +345,13 @@ def render_markdown(meta: dict, namespaces: list[dict], api_docs: dict) -> str:
         "## Attribution & licence",
         "",
         meta["attribution"],
+        "",
+    ]
+    for ct in meta.get("contributors", []):
+        lines.append(f"- **{ct['count']}** native names brought by [{ct['name']}]({ct['url']}): {ct['what']}")
+    for s in meta.get("sources", []):
+        lines.append(f"- **{s['count']}** of them from [{s['name']}]({s['url']}) ({s['licence']}): {s['what']}")
+    lines += [
         "",
         "No game files, binary RVAs, or disassembled game code are included in these catalogs.",
         "",
@@ -325,12 +361,12 @@ def render_markdown(meta: dict, namespaces: list[dict], api_docs: dict) -> str:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--vicehook", default=str(ROOT.parent / "vicehook"), help="Path to ViceHook checkout containing data/natives-*.json")
+    ap.add_argument("--data", default=str(ROOT / "client" / "host" / "data"), help="Path to the folder with natives-*.json")
     ap.add_argument("--web", default="", help="Optional path to VI-MP/web checkout to copy public/data/*.json into")
     args = ap.parse_args()
 
-    vh_dir = pathlib.Path(args.vicehook)
-    named, unnamed, md = build_catalogs(vh_dir)
+    data_dir = pathlib.Path(args.data)
+    named, unnamed, md = build_catalogs(data_dir)
 
     docs_dir = ROOT / "docs"
     named_json = json.dumps(named, separators=(",", ":"), ensure_ascii=False)

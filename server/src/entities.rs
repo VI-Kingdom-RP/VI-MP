@@ -105,6 +105,8 @@ impl PriorityScheduler {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct EntityView {
     pub net: u16,
+    /// Stable across ownership changes, different when this network ID is reused.
+    pub generation: u64,
     pub kind: u8,
     pub owner: u16,
     pub bucket: i32,
@@ -119,6 +121,7 @@ pub struct EntityView {
     pub ragdoll: bool,
     pub death: Option<(u16, u64)>,
     pub state: Option<vimp_proto::VehState>,
+    pub plate: Option<vimp_proto::Plate>,
 }
 
 /// Distance rates (always on, vehicles too): the least time between two poses of one entity that go
@@ -157,19 +160,13 @@ pub fn entity_type_label(kind: u8) -> &'static str {
     }
 }
 
-/// Maps `vimp_world_mode` to replicated client convars (`players_only`, `empty_world`).
-pub fn world_mode_convars(mode: &str) -> (&'static str, &'static str) {
-    match mode.trim().to_ascii_lowercase().as_str() {
-        "local" => ("0", "0"),
-        _ => ("1", "1"), // `empty` and anything else: players only, empty world sphere
-    }
-}
-
 #[derive(Debug, Default)]
 pub struct ScriptEntities {
     rows: BTreeMap<u16, EntityView>,
     seats: BTreeMap<(u16, i8), u16>,
     last_vehicle: BTreeMap<u16, u16>,
+    /// The parts each vehicle's owner reported last, only for the vehicles that have such a report.
+    parts: BTreeMap<u16, Vec<u32>>,
 }
 
 impl ScriptEntities {
@@ -192,6 +189,7 @@ impl ScriptEntities {
         }
         let rows = &self.rows;
         self.last_vehicle.retain(|ped, vehicle| rows.contains_key(ped) && rows.contains_key(vehicle));
+        self.parts.retain(|net, _| rows.contains_key(net));
     }
 
     /// Retire an entity before the next full mirror update. The next entity with this ID must not
@@ -209,10 +207,36 @@ impl ScriptEntities {
         }
         self.seats.retain(|&(vehicle, _), ped| vehicle != net && *ped != net);
         self.last_vehicle.retain(|ped, vehicle| *ped != net && *vehicle != net);
+        self.parts.remove(&net);
     }
 
     pub fn get(&self, net: u16) -> Option<&EntityView> {
         self.rows.get(&net)
+    }
+
+    pub(crate) fn add_vehicle(&mut self, row: EntityView) {
+        if row.kind == ENTITY_VEHICLE {
+            self.rows.insert(row.net, row);
+        }
+    }
+
+    /// Make a queued write visible to the next script read, even in the same handler.
+    pub(crate) fn set_vehicle_plate(&mut self, net: u16, plate: vimp_proto::Plate) -> Option<u64> {
+        let vehicle = self.rows.get_mut(&net).filter(|e| e.kind == ENTITY_VEHICLE)?;
+        vehicle.plate = Some(plate);
+        Some(vehicle.generation)
+    }
+
+    pub(crate) fn vehicle_parts(&self, net: u16) -> Option<&Vec<u32>> {
+        self.parts.get(&net)
+    }
+
+    /// None: its model changed, and what was fitted on the one before says nothing about it.
+    pub(crate) fn set_vehicle_parts(&mut self, net: u16, parts: Option<Vec<u32>>) {
+        match parts.filter(|_| self.rows.get(&net).is_some_and(|e| e.kind == ENTITY_VEHICLE)) {
+            Some(parts) => self.parts.insert(net, parts),
+            None => self.parts.remove(&net),
+        };
     }
 
     pub fn life(&mut self, net: u16, death: Option<(u16, u64)>) {
@@ -347,11 +371,5 @@ mod tests {
         near(thinned(100, 50, 0), 30);
         near(thinned(50, 200, 0), 15);
         near(thinned(50, 100, u32::MAX - 1000), 30);
-    }
-
-    #[test]
-    fn world_mode_maps() {
-        assert_eq!(world_mode_convars("empty"), ("1", "1"));
-        assert_eq!(world_mode_convars("local"), ("0", "0"));
     }
 }

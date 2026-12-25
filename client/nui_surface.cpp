@@ -8,7 +8,7 @@
 // newest picture of the helper's section in a layered window on the game's client area: WS_EX_LAYERED |
 // WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, so it never takes the foreground nor a click (the game window keeps both),
 // unowned (an owner window on another thread ties the two threads' input, issue #83) and kept right above the
-// game in the window order, as ViceHook's overlay keeps itself. UpdateLayeredWindowIndirect gets the slot's own
+// game in the window order, as the host's overlay keeps itself. UpdateLayeredWindowIndirect gets the slot's own
 // bitmap (a DIB section made on the shared section: no copy on our side) and only the rectangle that changed.
 //
 // The input: a WH_GETMESSAGE hook on the game window's thread sees each message the game takes out of its queue.
@@ -30,6 +30,7 @@
 #include "gamewindow.h"
 #include "mouseblock.h"
 #include "nui_frame.h"
+#include "page_texture.h"
 #include "syscursor.h"
 
 #include <climits>
@@ -53,6 +54,7 @@ std::atomic<HWND> g_game{nullptr};
 HANDLE g_thread = nullptr;
 
 SRWLOCK g_lock = SRWLOCK_INIT;  // guards what follows
+keyheld::Movement g_movement;
 struct Pending {
     std::string section, frameEvent;
     uint32_t w = 0, h = 0;
@@ -118,6 +120,7 @@ HHOOK g_hook = nullptr;
 DWORD g_hookThread = 0;
 bool g_heldKey[256] = {};    // keys that went down to the page (their up follows them)
 bool g_heldButton[5] = {};   // the same for mouse buttons
+std::atomic<bool> g_anyHeld{false};  // one of them, for our thread
 
 // `state`: GetKeyState on the game window's thread (the keys as of the message), GetAsyncKeyState on ours, whose
 // queue gets no input.
@@ -200,7 +203,94 @@ void onRawInput(MSG& m, const Focus& f) {
     }
 }
 
+// Whether the calling thread is in Windows' own loop for the window's frame or a menu (see FrameLoop).
+bool inModalLoop() {
+    GUITHREADINFO gi{sizeof gi};
+    return GetGUIThreadInfo(GetCurrentThreadId(), &gi) &&
+           (gi.flags & (GUI_INMOVESIZE | GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE));
+}
+
+FrameLoop g_frameLoop;  // the game window's thread only
+
+// Whether the mouse is over the game's window (one of ours over it lets the mouse through).
+bool mouseOver(HWND game) {
+    POINT p{};
+    if (!GetCursorPos(&p)) return true;
+    HWND at = WindowFromPoint(p);
+    return at && GetAncestor(at, GA_ROOT) == GetAncestor(game, GA_ROOT);
+}
+
+// The releases the page would never get (nui_surface.h: keyLost, buttonLost). On the game window's thread.
+void releaseLost() {
+    if (!g_anyHeld.load(std::memory_order_relaxed)) return;
+    HWND game = g_game.load(std::memory_order_relaxed);
+    if (!game) return;
+    const bool front = GetForegroundWindow() == game;
+    const bool over = front && mouseOver(game);
+    if (front && over) return;
+    Event e;
+    e.mods = modsNow(GetAsyncKeyState);
+    for (UINT vk = 0; vk < 256; ++vk) {
+        if (!keyLost(g_heldKey[vk], front)) continue;
+        const UINT scan = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX);
+        e.kind = EV_KEY_UP;
+        e.a = keyBits(vk, static_cast<LPARAM>((scan & 0xFF) << 16 | (scan & 0xFF00 ? 1u << 24 : 0u)));
+        send(e);
+        g_heldKey[vk] = false;
+    }
+    // GetAsyncKeyState has the mouse's own buttons, the messages the ones they stand for.
+    const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+    const int vks[5] = {swapped ? VK_RBUTTON : VK_LBUTTON, swapped ? VK_LBUTTON : VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
+    for (uint8_t b = 0; b < 5; ++b) {
+        if (!buttonLost(g_heldButton[b], front, (GetAsyncKeyState(vks[b]) & 0x8000) != 0, over)) continue;
+        e.kind = EV_BUTTON_UP;
+        e.a = b;
+        {
+            Locked l;
+            e.x = g_cur.x;
+            e.y = g_cur.y;
+        }
+        send(e);
+        g_heldButton[b] = false;
+    }
+}
+
+void noteHeld() {
+    bool any = false;
+    for (bool h : g_heldKey) any = any || h;
+    for (bool h : g_heldButton) any = any || h;
+    g_anyHeld.store(any, std::memory_order_relaxed);
+}
+
 void onMessage(MSG& m) {
+    const bool input = isMouseMsg(m.message) || isKeyMsg(m.message) || isCharMsg(m.message);
+    if (g_frameLoop.owns(m.message, m.wParam, input && inModalLoop())) {
+        // A button or key the page saw go down still comes up there; the message itself stays Windows'.
+        const bool pageUp = (isButtonUp(m.message) && g_heldButton[buttonOf(m.message, m.wParam)]) ||
+                            ((m.message == WM_KEYUP || m.message == WM_SYSKEYUP) && g_heldKey[m.wParam & 0xFF]);
+        if (!pageUp) return;
+        if (isKeyMsg(m.message)) {
+            Event e;
+            e.kind = EV_KEY_UP;
+            e.mods = modsNow();
+            e.a = keyBits(m.wParam, m.lParam);
+            send(e);
+            g_heldKey[m.wParam & 0xFF] = false;
+        } else {
+            Event e;
+            e.kind = EV_BUTTON_UP;
+            e.mods = modsNow();
+            e.a = buttonOf(m.message, m.wParam);
+            {
+                Locked l;
+                e.x = g_cur.x;
+                e.y = g_cur.y;
+            }
+            send(e);
+            g_heldButton[e.a] = false;
+        }
+        return;
+    }
     const Focus f{g_kb.load(std::memory_order_relaxed), g_cursorFocus.load(std::memory_order_relaxed),
                   g_keep.load(std::memory_order_relaxed)};
     if (m.message == WM_INPUT) {
@@ -210,8 +300,17 @@ void onMessage(MSG& m) {
     if (isKeyMsg(m.message)) {
         const UINT vk = static_cast<UINT>(m.wParam) & 0xFF;
         const Route r = route(m.message, m.wParam, f, g_heldKey[vk]);
-        if (r == Route::Pass) return;
         const bool down = m.message == WM_KEYDOWN || m.message == WM_SYSKEYDOWN;
+        if (r == Route::Pass) {
+            // Only the foreground game's own messages. Never consume a game key
+            // or count one that was routed to a page (including its release).
+            if (!f.kb && m.hwnd && m.hwnd == g_game.load(std::memory_order_relaxed) &&
+                m.hwnd == GetForegroundWindow() && keyheld::movementIndex(vk) >= 0) {
+                Locked l;
+                g_movement.event(vk, down, down && (m.lParam & (1LL << 30)), m.time);
+            }
+            return;
+        }
         Event e;
         e.kind = down ? EV_KEY_DOWN : EV_KEY_UP;
         e.mods = modsNow();
@@ -320,8 +419,13 @@ void syncSystemCursor(const MSG& m) {
 LRESULT CALLBACK getMessageHook(int code, WPARAM wp, LPARAM lp) {
     g_inHook.fetch_add(1, std::memory_order_acq_rel);
     if (code == HC_ACTION && wp == PM_REMOVE) syncSystemCursor(*reinterpret_cast<const MSG*>(lp));
-    if (code == HC_ACTION && wp == PM_REMOVE && !g_stop.load(std::memory_order_relaxed))
-        onMessage(*reinterpret_cast<MSG*>(lp));
+    if (code == HC_ACTION && wp == PM_REMOVE && !g_stop.load(std::memory_order_relaxed)) {
+        MSG& m = *reinterpret_cast<MSG*>(lp);
+        const bool may = isKeyMsg(m.message) || isMouseMsg(m.message) || g_anyHeld.load(std::memory_order_relaxed);
+        releaseLost();
+        onMessage(m);
+        if (may) noteHeld();
+    }
     const LRESULT r = CallNextHookEx(nullptr, code, wp, lp);
     g_inHook.fetch_sub(1, std::memory_order_acq_rel);
     return r;
@@ -422,7 +526,7 @@ void hookGame(HWND game) {
     if (!tid || tid == g_hookThread) return;
     unhook();
     // No module: the thread is this process's and so is the hook procedure. Naming our module would make Windows
-    // hold a reference to it, so when ViceHook reloads its plugins the old vimp.asi never unloads (no
+    // hold a reference to it, so when the host reloads its plugins the old vimp.asi never unloads (no
     // DLL_PROCESS_DETACH): two copies would stay connected to the server and keep taking turns.
     g_hook = SetWindowsHookExW(WH_GETMESSAGE, getMessageHook, nullptr, tid);
     if (g_hook) {
@@ -454,8 +558,55 @@ struct Shown {
     uint32_t w = 0, h = 0, gen = 0, front = 2;
     bool needFull = true;
     MissingSurface missing;
+    // The page without the rectangle shown in a texture of the game (page_texture.h): a copy, as the slots are the
+    // helper's. Made when it is first needed.
+    HDC cutDc = nullptr;
+    HBITMAP cutBmp = nullptr;
+    HGDIOBJ cutOld = nullptr;
+    uint8_t* cutBits = nullptr;
+    uint32_t holeEpoch = 0;
+
+    const uint8_t* bits(uint32_t slot) const {
+        DIBSECTION d{};
+        return slot < 3 && bmp[slot] && GetObjectW(bmp[slot], sizeof d, &d) ? static_cast<const uint8_t*>(d.dsBm.bmBits) : nullptr;
+    }
+    // The picture of `slot` with the `n` holes cleared, its rectangle `d` made new. Null: no memory for it.
+    HDC cut(uint32_t slot, const Rect& d, const Rect* holes, int count) {
+        if (!cutDc) {
+            BITMAPINFO bi{};
+            bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+            bi.bmiHeader.biWidth = static_cast<LONG>(w);
+            bi.bmiHeader.biHeight = -static_cast<LONG>(h);
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            void* p = nullptr;
+            cutDc = CreateCompatibleDC(nullptr);
+            cutBmp = CreateDIBSection(cutDc, &bi, DIB_RGB_COLORS, &p, nullptr, 0);
+            cutBits = static_cast<uint8_t*>(p);
+            if (cutBmp) cutOld = SelectObject(cutDc, cutBmp);
+        }
+        const uint8_t* from = bits(slot);
+        if (!cutBits || !from) return nullptr;
+        GdiFlush();
+        const size_t stride = static_cast<size_t>(w) * 4, at = static_cast<size_t>(d.left) * 4, n = static_cast<size_t>(d.right - d.left) * 4;
+        for (int32_t y = d.top; y < d.bottom; ++y) std::memcpy(cutBits + static_cast<size_t>(y) * stride + at, from + static_cast<size_t>(y) * stride + at, n);
+        for (int i = 0; i < count; ++i) pagetex::punch(cutBits + static_cast<size_t>(d.top) * stride + at, stride, d, holes[i]);
+        return cutDc;
+    }
+    void closeCut() {
+        if (cutDc) {
+            if (cutOld) SelectObject(cutDc, cutOld);
+            DeleteDC(cutDc);
+        }
+        if (cutBmp) DeleteObject(cutBmp);
+        cutDc = nullptr;
+        cutBmp = nullptr;
+        cutOld = nullptr;
+        cutBits = nullptr;
+    }
 
     void close() {
+        closeCut();
         for (int i = 0; i < 3; ++i) {
             if (dc[i]) {
                 SelectObject(dc[i], old[i]);
@@ -636,6 +787,12 @@ DWORD WINAPI surfaceMain(void*) {
                 fb.mode = nuiframe::Draw::Overlay;
             }
         }
+        // A capture may have installed the hooks before the first page. If the pages have to use the
+        // overlay, retire those hooks before publishing a visible surface to the renderer.
+        if (fb.mode == nuiframe::Draw::Overlay && (nuiframe::active() || nuiframe::failed(why))) {
+            uint32_t gen = 0, front = 0;
+            nuiframe::disable(gen, front);
+        }
     }
     if (fb.mode == nuiframe::Draw::Overlay && overlayBroken) fail(overlayWhy);
     bool confirmed = false;
@@ -658,7 +815,7 @@ DWORD WINAPI surfaceMain(void*) {
     POINT lastPos{INT_MIN, INT_MIN}, lastCur{INT_MIN, INT_MIN};
     uint64_t nextLook = 0, nextStack = 0, nextMode = 0;
     bool wasCursor = false, wasActive = false;
-    uint64_t cursorSince = 0, nextWake = 0;  // the page may have the cursor since then; the next message to the game
+    uint64_t cursorSince = 0, nextWake = 0, nextHeld = 0;  // the page may have the cursor since then; the next message to the game
     int unseen = 0;                          // looks in a row that found Windows' cursor hidden
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
 
@@ -722,6 +879,11 @@ DWORD WINAPI surfaceMain(void*) {
         // no longer than kHandOverMs, no arrow of ours shows up in between.
         if (game && wantSystemCursor(game) != syscursor::held() && now >= nextWake) {
             nextWake = now + 100;
+            PostMessageW(game, WM_NULL, 0, 0);
+        }
+        // The same for a key or button of the page let go where the game does not see it (releaseLost).
+        if (game && g_anyHeld.load(std::memory_order_relaxed) && now >= nextHeld && !(GetForegroundWindow() == game && mouseOver(game))) {
+            nextHeld = now + 50;
             PostMessageW(game, WM_NULL, 0, 0);
         }
         const bool handingOver = front && g_cursorMode.load(std::memory_order_relaxed) == 0 && !syscursor::held() &&
@@ -802,6 +964,11 @@ DWORD WINAPI surfaceMain(void*) {
                 g_reader.gen = s.gen;
                 g_reader.front = s.front;
             }
+            if (const uint32_t e = pagetex::epoch(); e != s.holeEpoch) {
+                s.holeEpoch = e;
+                s.needFull = true;
+                s.closeCut();
+            }
             if (slot < 0 && (s.needFull || pos.x != lastPos.x || pos.y != lastPos.y)) slot = static_cast<int>(s.front);
             if (slot >= 0) {
                 Rect d = s.needFull || pos.x != lastPos.x || pos.y != lastPos.y ? Rect{0, 0, static_cast<int32_t>(s.w), static_cast<int32_t>(s.h)}
@@ -813,6 +980,11 @@ DWORD WINAPI surfaceMain(void*) {
                 info.pptDst = &pos;
                 info.psize = &size;
                 info.hdcSrc = s.dc[slot];
+                Rect holes[pagetex::kSlots];
+                if (const int n = pagetex::holes(s.w, s.h, holes); n > 0) {
+                    if (const uint8_t* bits = s.bits(static_cast<uint32_t>(slot))) pagetex::picture(bits, s.w, s.h, d);
+                    if (HDC cut = s.cut(static_cast<uint32_t>(slot), d, holes, n)) info.hdcSrc = cut;
+                }
                 info.pptSrc = &src;
                 info.pblend = &blend;
                 info.dwFlags = ULW_ALPHA;
@@ -891,6 +1063,44 @@ DWORD WINAPI surfaceMain(void*) {
 
 }  // namespace
 
+// Tests and the bench (nui_bench.cpp): an event as if the game window had it, without Windows' mouse.
+void injectForTest(const Event& e) { send(e); }
+
+bool ensureFrame(std::string& why) {
+    if (g_stop.load(std::memory_order_acquire)) return why = "the game is closing", false;
+    if (failed(why) || nuiframe::failed(why)) return false;
+    // Both open() and this function run on the script thread. Once open() starts the surface
+    // thread, only that thread can install the hooks or choose the overlay for the session.
+    if (g_thread) return nuiframe::active() || (why = "the game's frame is not drawn on by the page renderer", false);
+
+    // Until the first page opens there is no surface thread to track a replacement game window.
+    // Do the lookup only on demand, at most once a second during a burst of requests.
+    static uint64_t nextLook = 0;
+    const uint64_t now = GetTickCount64();
+    if (now >= nextLook) {
+        g_game.store(gamewindow::find(), std::memory_order_relaxed);
+        nextLook = now + 1000;
+    }
+    HWND game = g_game.load(std::memory_order_relaxed);
+    if (!game || !IsWindow(game)) return why = "the game's frame is not drawn yet (no game window)", false;
+    if (nuiframe::active()) return true;
+
+    // Respect a previous failed trial. Only a page can confirm a new trial, so surfaceMain still
+    // owns the marker. It reuses this installation when the first page opens.
+    static std::string unavailable;
+    if (!unavailable.empty()) return why = unavailable, false;
+    // A resource may start while the renderer is still loading. Let a later request try again.
+    if (!GetModuleHandleW(L"d3d12.dll") || !GetModuleHandleW(L"dxgi.dll"))
+        return why = "the game's frame is not drawn yet (Direct3D 12 is not ready)", false;
+    if (nuiframe::initialMode(g_drawInFrame.load(std::memory_order_relaxed),
+                              GetFileAttributesW(trialMark().c_str()) != INVALID_FILE_ATTRIBUTES, why) != nuiframe::Draw::Frame ||
+        !nuiframe::install(why)) {
+        unavailable = why;  // avoid probing Direct3D on every request after a failure
+        return false;
+    }
+    return true;
+}
+
 void open(const char* section, uint32_t w, uint32_t h, const char* frameEvent, const char* inputSection, const char* inputEvent) {
     {
         Locked l;
@@ -930,8 +1140,13 @@ void start() {
     }
 }
 
+keyheld::MotionFrame sampleMovement(unsigned bindings) {
+    Locked l;
+    return g_movement.sample(bindings, GetTickCount());
+}
+
 void setFocus(const Focus& f, const std::string& page) {
-    g_kb.store(f.kb, std::memory_order_relaxed);
+    const bool previousKeyboard = g_kb.exchange(f.kb, std::memory_order_relaxed);
     g_keep.store(f.keep, std::memory_order_relaxed);
     // The game's thread takes or gives Windows' cursor at its next message (after the lock below is let go).
     struct Wake {
@@ -940,6 +1155,7 @@ void setFocus(const Focus& f, const std::string& page) {
         }
     } wake;
     Locked l;
+    if (previousKeyboard != f.kb) g_movement.clear(GetTickCount());
     const bool held = g_cursorFocus.load(std::memory_order_relaxed);
     if (held && !f.cursor) g_pageCursor.release(g_cur, g_mode, syscursor::held());
     if (f.cursor && (!held || page != g_pageCursor.owner)) {
@@ -1038,9 +1254,12 @@ void ending() {
 }
 
 void stop() {
-    nuiframe::stop();  // the vtables first: the game calls them from its own threads
-    if (!g_thread) return;
     g_stop.store(true, std::memory_order_release);
+    // The vtables first: the game calls them from its own threads. Both hook the queue, in either order.
+    pagetex::stop();
+    nuiframe::stop();
+    pagetex::stop();
+    if (!g_thread) return;
     // The thread unhooks, destroys its windows and returns (into kernel32); it takes no loader lock before that,
     // so waiting for it here, in DllMain, cannot deadlock. Then a little more for its last instructions.
     for (int i = 0; i < 1000 && !g_threadDone.load(std::memory_order_acquire); ++i) Sleep(1);

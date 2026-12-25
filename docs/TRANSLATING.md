@@ -4,7 +4,7 @@ The launcher (`vimp.exe`'s window) shows its texts in the player's language: the
 **Settings > Language**, or Windows' own when that is **Automatic**. Any text a language does not have yet
 shows in English, so a translation can be added a piece at a time.
 
-Today: English, Español, Português (Brasil), Français, Deutsch. They are first versions and still want a
+Today: English, Español, Português (Brasil), Français, Deutsch, Italiano. They are first versions and still want a
 native speaker's read: fixes are as welcome as new languages.
 
 ## Where the texts are
@@ -22,7 +22,7 @@ Each file is a flat JSON object, key to text:
 ```json
 {
   "detail.connect": "Conectar",
-  "list.count": "{online} en línea · {playing} jugando",
+  "count.playing.other": "{n} jugando",
   "hub.downloads.one": "{n} descarga",
   "hub.downloads.other": "{n} descargas"
 }
@@ -52,7 +52,7 @@ takes `es`.
   language with more forms adds them by [CLDR's names](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html)
   (`.few`, `.many`, `.two`, `.zero`): Polish has `.one`, `.few`, `.many`, `.other`. A `.one` may leave out
   `{n}` ("un servidor").
-- **Do not translate** names and things typed or seen elsewhere: VI:MP, larp, VIctory, Darner, ViceHook,
+- **Do not translate** names and things typed or seen elsewhere: VI:MP, larp, VIctory, Darner,
   GTA VI, file and folder names (`config.ini`, `bin\larp.exe`, `server.cfg`), convars (`sv_hostname`,
   `vimp_range`), keys (`F2`, `CTRL K`).
 - **Short.** Buttons and tabs have room for about as much as English; German and French run longer, so

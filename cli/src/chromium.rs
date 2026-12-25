@@ -73,7 +73,7 @@ fn open_part(path: &Path) -> Result<File, String> {
 /// Downloads the zip into `part`, from where an earlier try stopped. `progress(done)` says whether to go on.
 fn fetch(w: &Wanted, part: &Path, progress: &mut impl FnMut(u64) -> bool) -> Result<(), String> {
     let url = address(w);
-    if !update::trusted_url(&url, update::test_mode()) {
+    if !update::test_mode() && !update::on_github(&url) {
         return Err(format!("{} is not on {REPO}'s releases ({url})", w.asset));
     }
     let mut error = String::new();

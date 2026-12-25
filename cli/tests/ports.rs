@@ -4,7 +4,7 @@
 //! that handed the game on.
 //!
 //! What this shows for each build: VI:MP finds it in its folder and names it, puts the client where that build
-//! loads mods from (and ViceHook's loader beside a program that has no mods loader of its own), starts its program
+//! loads mods from (and VI:MP's loader beside a program that has no mods loader of its own), starts its program
 //! with the game and the server, and takes the client out again when it is gone. What it does not show: the real
 //! build, the game or the client in it (`tools/test-ports.ps1` starts the builds installed on a PC).
 //!
@@ -28,7 +28,7 @@ struct Port {
     holds: &'static str,
     /// Its mods folder, from its folder.
     mods: &'static str,
-    /// ViceHook's loader goes beside its program.
+    /// VI:MP's loader goes beside its program.
     loader: bool,
     /// The prefix of its variables.
     prefix: &'static str,
@@ -50,6 +50,7 @@ const PORTS: &[Port] = &[
     // VIctory and its forks: no mods loader of their own.
     Port { name: "VIctory", folder: "VIctory", exe: "victory.exe", holds: "VICTORY_DATA_DIR", mods: "mods", loader: true, prefix: "VICTORY_" },
     Port { name: "VIctory Raptor", folder: "VIctory-Raptor", exe: "victory.exe", holds: "VICTORY_DATA_DIR", mods: "mods", loader: true, prefix: "VICTORY_" },
+    Port { name: "VIctory Suspect", folder: "VIctory Suspect", exe: "victory-suspect.exe", holds: "SUSPECT_DATA_DIR SUSPECT_NO_MODS", mods: "mods", loader: false, prefix: "SUSPECT_" },
     Port { name: "VIctory Bogdy", folder: "VIctory Bogdy", exe: "victory-amd.exe", holds: "BOGDY_DATA_DIR BOGDY_NO_MODS", mods: "mods", loader: false, prefix: "BOGDY_" },
 ];
 
@@ -67,7 +68,7 @@ fn main() {
         out.push_str(&format!("arg={a}\n"));
     }
     for (k, v) in std::env::vars() {
-        if ["VIMP_", "LARP_", "VICTORY_", "BOGDY_", "DARNER_"].iter().any(|p| k.starts_with(p)) {
+        if ["VIMP_", "LARP_", "VICTORY_", "BOGDY_", "SUSPECT_", "DARNER_"].iter().any(|p| k.starts_with(p)) {
             out.push_str(&format!("env={k}={v}\n"));
         }
     }
@@ -123,8 +124,7 @@ fn every_port_is_found_and_started_on_connect() {
     let client = work.join("client");
     std::fs::create_dir_all(&client).unwrap();
     std::fs::write(client.join("vimp.asi"), b"vimp.asi").unwrap();
-    std::fs::write(client.join("ViceHook.dll"), b"ViceHook.dll").unwrap();
-    std::fs::write(client.join("xinput1_4.dll"), b"ViceHookLoader").unwrap();
+    std::fs::write(client.join("xinput1_4.dll"), b"VimpLoader").unwrap();
     let game = work.join("game").join("game_scarlett_master.exe");
     std::fs::create_dir_all(game.parent().unwrap()).unwrap();
     std::fs::write(&game, b"game").unwrap();
@@ -137,9 +137,8 @@ fn every_port_is_found_and_started_on_connect() {
     std::fs::write(
         &config,
         format!(
-            "[vimp]\nasi={}\nvicehook={}\nloader={}\n",
+            "[vimp]\nasi={}\nloader={}\n",
             client.join("vimp.asi").display(),
-            client.join("ViceHook.dll").display(),
             client.join("xinput1_4.dll").display()
         ),
     )
@@ -152,9 +151,20 @@ fn every_port_is_found_and_started_on_connect() {
         let mods = root.join(p.mods);
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         std::fs::copy(stub(&work, p.holds), &exe).unwrap();
+        let suspect_home = work.join("Suspect Home");
+        if p.prefix == "SUSPECT_" {
+            std::fs::create_dir_all(suspect_home.join("data")).unwrap();
+            std::fs::write(suspect_home.join("data/suspect.toml"), b"[graphics]").unwrap();
+            std::fs::write(root.join("suspect-install.json"), br#"{"settings":"suspect.toml","version":"2.0.0"}"#).unwrap();
+            for d in ["dlss", "streamline", "fsr"] {
+                std::fs::create_dir_all(root.join(d)).unwrap();
+                std::fs::write(root.join(d).join("stand-in.txt"), b"x").unwrap();
+            }
+        }
         // Another multiplayer's client the player has there: out of the way while VI:MP plays.
         std::fs::create_dir_all(&mods).unwrap();
         std::fs::write(mods.join("americasm.asi"), b"americasm").unwrap();
+        std::fs::write(mods.join("ViceHook.dll"), b"another mod's").unwrap();
 
         let out = Command::new(env!("CARGO_BIN_EXE_vimp"))
             .args(["play", "127.0.0.1:7788", "--name", "Ana", "--wait"])
@@ -170,6 +180,7 @@ fn every_port_is_found_and_started_on_connect() {
             .env("LOCALAPPDATA", work.join("local"))
             .env("APPDATA", work.join("roaming"))
             .env("PORTS_TEST_MODS", &mods)
+            .env("VICTORY_SUSPECT_HOME", &suspect_home)
             .env_remove("VIMP_LARP")
             .env_remove("VIMP_GAME")
             .output()
@@ -198,17 +209,30 @@ fn every_port_is_found_and_started_on_connect() {
         check(env_is("VIMP_FREEROAM").as_deref() == Some("1"), "freeroam");
         check(env_is(&format!("{}DATA_DIR", p.prefix)).is_some_and(|d| Path::new(&d).join("settings.ini").is_file()), "a data folder of its own, with the layer's settings");
         check(env_is(&format!("{}CACHE_DIR", p.prefix)).is_some(), "the layer's cache, which the client's file report reads");
+        if p.prefix == "SUSPECT_" {
+            check(args.windows(2).any(|w| w[0] == "--config" && Path::new(w[1]) == suspect_home.join("data/suspect.toml")), "SUSPECT 2 launcher settings");
+            for (key, path) in [
+                ("SUSPECT_GAME_DIR", game.parent().unwrap().to_path_buf()),
+                ("SUSPECT_MODS_DIR", mods.clone()),
+                ("SUSPECT_DLSS_PATH", root.join("dlss")),
+                ("SUSPECT_STREAMLINE_DIR", root.join("streamline")),
+                ("SUSPECT_FSR_PATH", root.join("fsr")),
+            ] {
+                check(env_is(key).is_some_and(|v| Path::new(&v) == path), key);
+            }
+        }
         // The client where this build loads it from, while the game runs.
-        check(has("mods=vimp.asi") && has("mods=vicehook.dll"), "the client is in its mods folder");
+        check(has("mods=vimp.asi"), "the client is in its mods folder");
         check(!has("mods=americasm.asi") && has("mods=americasm.asi.vimp-saved"), "another multiplayer's client is set aside");
-        check(has("beside=xinput1_4.dll") == p.loader, "ViceHook's loader beside its program only when it needs one");
+        check(!has("mods=vicehook.dll") && has("mods=vicehook.dll.vimp-saved"), "another mod's ViceHook is set aside");
+        check(has("beside=xinput1_4.dll") == p.loader, "VI:MP's loader beside its program only when it needs one");
         if !wrong.is_empty() {
             failures.push(format!("{} ({}): {}\n--- vimp play said:\n{said}--- its program saw:\n{started}", p.name, p.folder, wrong.join("; ")));
             continue;
         }
         // The game is gone: the client comes out and what was set aside goes back (the mods guard does it).
         let start = Instant::now();
-        let clean = || !mods.join("vimp.asi").exists() && !mods.join("ViceHook.dll").exists() && mods.join("americasm.asi").is_file() && !exe.with_file_name("xinput1_4.dll").exists();
+        let clean = || !mods.join("vimp.asi").exists() && mods.join("ViceHook.dll").is_file() && mods.join("americasm.asi").is_file() && !exe.with_file_name("xinput1_4.dll").exists();
         while !clean() && start.elapsed() < Duration::from_secs(30) {
             std::thread::sleep(Duration::from_millis(100));
         }

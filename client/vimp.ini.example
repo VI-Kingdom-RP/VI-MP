@@ -111,7 +111,7 @@ console_key=F8
 ; (ents, mark, controls, clearworld, tasks, scripts; "debug 1" in the console turns it on until the game closes);
 ; off for normal play
 debug=0
-; the key that shows and hides them (larp uses F5 to F10; ViceHook F4)
+; the key that shows and hides them (larp uses F5 to F10)
 debug_key=F11
 ; prompt_debug=1: in vimp.log, the state of the prompts the resources make (drawn or why not) and the label
 ; (hash and text) of every game prompt you come near, once each: the hashes UiPromptSetText takes
@@ -152,18 +152,11 @@ freeroam_kill=
 ; freeroam_kill_ms: how often those are looked for. 0: every frame, so the story's script never gets to run
 ; (it took the player's tasks away: getting into a car was cancelled); 1000: once a second, as before 0.2.7.
 freeroam_kill_ms=0
-; freeroam_wanted=1 keeps the police; freeroam_peds / freeroam_cars (0..1) thin out people and traffic
+; freeroam_wanted=1 keeps the police
 freeroam_wanted=0
-freeroam_peds=
-freeroam_cars=
-; players_only=1 (default): none of the game's own people or traffic (each game has its own, so the others
-; never see them); what moves is players. 0: the game's world as it is.
-players_only=1
-; empty_world=1 (with players_only=1): also a population sphere over the whole map with no people and no traffic, and
-; the vehicle generators (cars parked along the streets) off over the whole map, so nothing of the game's own appears
-; even far off. Each native is looked up in this game first and called under a guard. 0: only what players_only
-; does. [population:]
-empty_world=1
+; The game's own people and traffic: the server says (in its server.cfg), nothing to set here. vimp_npc_dense and
+; vimp_traffic_dense: how many, 0 (none) to 100; vimp_worldsync: whether every player sees the same ones. vimp.log:
+; "population:". [population:]
 ; kill_scripts=<hash or name>,...: the game's own scripts to end whenever they run (the FiveM way: no story or
 ; phone scripts in a multiplayer world). vimp.log lists the running ones ("game scripts:"); /scripts in the chat
 ; (debug=1) lists them too. Empty (default): none are ended.
@@ -174,14 +167,12 @@ car_clear=4
 ; /clearworld cars); never ours, the other players' or their cars', nor a script's mission entities. Every N seconds
 ; on its own with clear_world_every=N (0: only when asked).
 clear_world_every=0
-; world_sweep=N (seconds; 0: off), with players_only=1 and empty_world=1: what clearworld does, quietly, every N s
-; within world_sweep_radius m, so the game's own people and cars that still appear (the densities and the sphere do not
-; stop them all) go, and every player sees the same world: players and their cars. People only when freeroam_peds
-; does not set them, cars only when freeroam_cars does not. vimp.log: "world sweep:" every 60 s. [clearworld:]
+; world_sweep=N (seconds; 0: off): what clearworld does, quietly, every N s within world_sweep_radius m, so the game's
+; own people and cars that are not shared go, and every player sees the same world. vimp.log: "world sweep:" every
+; 60 s. [clearworld:]
 world_sweep=2
 world_sweep_radius=300
-; Always, with players_only=1 and empty_world=1: every frame, a person the game has just made is deleted that same
-; frame, wherever it is, so none is seen walking about or far off (world_sweep alone left them for up to 2 s, and
+; Always: every frame, a person the game has just made and nobody will share is deleted that same frame, wherever it is, so none is seen walking about or far off (world_sweep alone left them for up to 2 s, and
 ; beyond its radius). [world sweep new:]
 ; The game's pause menu (Escape). It stops the game's scripts, ours with them: the other players stood frozen and
 ; jumped when it closed. pause_keep_running=1: the game script our pass runs in is set not to pause, so the other
@@ -195,12 +186,11 @@ pause_world_runs=1
 ; world, the other players and your car go on, as in GTA Online. Out of a game it pauses as before. Alt-tab still
 ; pauses. 0: the game pauses under the menu, as before. vimp.log: "pause: the game asked to pause ...".
 pause_block=1
-; The game's own people (NPCs) are shared, always, with a server that answers HELLO_NPCS (no setting; an older
-; server keeps each game's people to itself). The nearest npc_max people on foot within npc_radius m of you go to
-; the others, npc_rate poses a second each, and you see theirs (up to npc_show_max copies), so players near each
-; other see the same people: where two players' areas meet, one game makes them (docs/SERVER-API.md). With
-; players_only=1 the game makes people again, npc_density of its usual number, and world_sweep removes the ones
-; near you that are not shared. vimp.log: "npcs:" every 60 s. [npcs:]
+; The game's own people (NPCs) are shared with a server that has vimp_worldsync on (no setting here). The nearest people on foot within npc_radius m of you, up to the server's vimp_npc_max, go to
+; the others, npc_rate poses a second each, and you see theirs, so players near each
+; other see the same people: where two players' areas meet, one game makes them (docs/SERVER-API.md). How
+; many people and cars the games make is the server's to say (vimp_npc_dense, vimp_traffic_dense); world_sweep
+; removes the ones near you that are not shared. vimp.log: "npcs:" every 60 s. [npcs:]
 ; npc_damage=1 (with a server whose vimp_npc_damage is on): the copies of others' people can be hurt; what you take
 ; from one goes to its owner's game, which hurts the person, and its health and death come back to everyone.
 ; 0: they stay invincible, as before.
@@ -208,9 +198,6 @@ npc_damage=1
 ; npc_outfit=1 (with outfit_sync=1): the clothes each shared person wears go with it, and the copies of others' people
 ; are dressed in theirs (after the players' copies). 0: a copy wears what its model picks, as before.
 npc_outfit=1
-; npc_react=1: a person hurt in another game (by its owner or another player) flinches here too; before, only its
-; health went down until it fell dead. 0: as before.
-npc_react=1
 ; npc_outfit_fallback=1: a person's copy the game would not dress in a quarter or more of its owner's clothes (it was
 ; seen half naked: 11 of 23 items refused) is dressed back in what it wore before; it looks like another person, but
 ; dressed. 0: left as it is.
@@ -229,11 +216,8 @@ outfit_ref=0
 ; carry_sync=1: a body a player picks up from the ground is seen carried in the other games too (before, it stayed
 ; where it lay there until it was put down). 0: as before. [carry:]
 carry_sync=1
-npc_max=24
 npc_radius=120
 npc_rate=10
-npc_show_max=64
-npc_density=0.5
 ; car_lift: how hard a copy on its wheels is pulled to its driver's height (1/s, 1 m/s at most; 0: off).
 car_lift=2
 ; Every *_key is set in the launcher's Settings (Keys) and in the F2 menu; the names they take: a letter or a digit,
@@ -287,8 +271,8 @@ leave_flags=1
 ; Jumps: rising faster than jump_vz m/s on foot counts as a jump too (IS_PED_JUMPING misses some; 0: only it).
 ; jump_mode=23 (default): a remote jumps with TASK_JUMP and is left alone jump_hold_ms; with no jump animation after
 ; 400 ms it follows its player's height instead. TASK_JUMP on a ped standing still never plays the jump, so a standing
-; copy is put in the walk motion state a frame before; the ~0.5 m that jump carries it forward is slid back once it
-; lands (jumptest 16-12: 10 of 10 with the animation). 18: the same without that (standing: no animation, it only
+; copy is put in the walk motion state a frame before, 120 ms after its player's jump so that both rise together, and
+; is held over its spot from the first frame of the jump until it lands. 18: the same without that (standing: no animation, it only
 ; rises); 16: after 150 ms; 5: only the height, the old default; 15: only TASK_JUMP. 24 (0.3.3-beta.13's default): a
 ; standing copy is first given the game's own jump task (native 0xD55E176AFBCE32A7); in the 12-16 test it never
 ; jumped from it (every standing jump fell back to 23 after 120 ms). 25 (to try): as 23, told to stand right after
@@ -310,15 +294,11 @@ stance_sync=0
 ; the head must drop to count as crouched, 0.10-0.80 (the launcher's Settings, Advanced). duck_detect and duck_height
 ; are no longer read. [crouch:]
 duck_drop_m=0.28
-; melee_at_us=0: a player fighting you is shown facing you, without the game's fighting AI on their copy (that AI
-; grabbed a player and killed him for real, 12-12); their real blows reach you from their game. A fight between two
-; other players is still played. 1: the AI fights you too, as before 0.2.7-beta.8. [melee: ... faces us]
+; melee_at_us=0: a player fighting you is shown throwing the blows they make, and only those; their real blows reach you
+; from their game, and what the copy's own take is given back at once. With 60 health or less, or for 5 s after a copy
+; grabbed you, it only faces you. 1: the game's fighting AI fights you all along, as before 0.2.7-beta.8 (it grabbed a
+; player and killed him for real, 12-12). [melee: ... faces us]
 melee_at_us=0
-; melee_guarded=1 (off by default; a server turns it on for everyone with vimp_melee_guarded on): a player fighting you
-; is shown throwing their blows (the game's fighting AI on their copy), guarded: while it lasts their copy's blows cannot
-; hurt you here (only their real ones, from their game), and if you are grabbed every copy fighting you is stopped at
-; once. [melee: guard]
-melee_guarded=0
 ; melee_npc=1: a fight with a shared person is sent with that person as its target, and played in the other games
 ; (12-12 test: those blows were seen only where they happened, the others only saw the person fall). The person is
 ; kept from the copy's blows there; its real hits come through the server as before. 0: as before (no target).
@@ -346,14 +326,9 @@ passenger_key=G
 ; map_key (DOWN; none: off): that key; map_show_s (8): how long the badge and the chat stay up after it;
 ; map_lift (200; 0: as before): how far they go up, in 1080p pixels. [hud: the minimap key]
 map_key=DOWN
-; big_map_key: opens and closes the game's full map, also in freeroam with no save, where the pause menu has no
-; map tab. none (the default, until it is tried in a game): off; M or another key: on. Game 1.0.2.1 only. [map:]
-; A server gives everyone a key with vimp_big_map_key; a key set here stays yours.
-big_map_key=none
-; map_reveal=1: the fog over the map is lifted everywhere, a little each frame, 2 s after the screen is up and again
-; every 5 minutes. 0 (the default, until it is tried in a game): the map stays as the game uncovers it. Game
-; 1.0.2.1 only. A server sets it for everyone with vimp_map_reveal. [map:]
-map_reveal=0
+; big_map_key (M): opens and closes the game's full map in freeroam. Game 1.0.2.1 only. A server can choose another key,
+; or none, with vimp_big_map_key; a key set here other than M stays yours. [map:]
+big_map_key=M
 map_show_s=8
 map_lift=200
 ; In a vehicle the game shows its minimap the whole time, with status icons over its top: the badge and the chat stay
@@ -377,16 +352,14 @@ pending_guard=1
 
 ; A vehicle's look and state between games, from whoever drives it. veh_state=0: all of it off.
 ; veh_look=1: its variant, paint and fitted parts (the game's preset); a copy that differs applies it. [veh look:]
-; veh_parts=1: doors open or broken off, burst tyres, broken windows, body and engine health. veh_burnout=1:
-; spinning the wheels on the spot. veh_lights=1: headlights and high beams (read as the game's own code reads them,
-; each function checked against the dump first). [veh state:] [veh lights:]
+; veh_parts=1: doors open or broken off, burst tyres, broken windows, body and engine health.
+; veh_lights=1: headlights and high beams (read as the game's own code reads them, each function checked against the
+; dump first). [veh state:] [veh lights:]
 veh_state=1
 veh_look=1
 veh_parts=1
-veh_burnout=1
 veh_lights=1
-; veh_paint=1: sync custom paint mod items (PAINT1/PAINT2; Kerosene vehcustom). The siren and police parts always go.
-veh_paint=1
+; Custom paint (the PAINT1/PAINT2 mod items), the siren and the police parts always go. [veh paint:]
 ; veh_wreck=1: a car that blows up in its driver's game blows up in yours too (a copy made of a wreck, quietly). 0: it
 ; stays whole here, as before.
 veh_wreck=1
@@ -394,11 +367,11 @@ veh_wreck=1
 ; the server (vimp_vehicle_keep) or driven by the nearest player, and anyone can take its wheel. 0: it goes from the
 ; others' games, as before. An older server: as before.
 car_park=1
-; car_copies_max=96: the most cars of other players made in your game at once. Copies are made the nearest to you
+; car_copies_max=256: the most cars of other players made in your game at once. Copies are made the nearest to you
 ; first; once that many exist the farthest cars stay uncreated until one goes (also in the launcher's settings, under
 ; Advanced, and in the F2 menu). 1 to 500. A car whose model will not load is asked for again with its own model, the
 ; waits growing to 30 s; no other car stands in its place.
-car_copies_max=96
+car_copies_max=256
 
 ; Weapons, always on: the weapon another player holds is given to their copy here (into its inventory, 120 rounds,
 ; with the game's own function, checked against the dump first), drawn, and put away when they hold none; when the
@@ -470,11 +443,9 @@ melee_react=1
 ; weapon). When you die, the weapon you last held (not fists or a melee weapon) is dropped where you fell; the game
 ; gives no way to take it out of your own inventory, so you keep it too.
 ; explosion_sync=1: explosions in your game (grenades, rockets, cars blowing up) are shown in the others' games, and
-; theirs in yours (fire, sound and shake). explosion_damage (0 to 1, 0 by default) is how much another game's
-; explosion harms here: hits between players already go by the game that had it. 0: neither told nor
-; shown.
+; theirs in yours (fire, sound and shake). Another game's explosion harms nobody here: hits between players already go
+; by the game that had it. 0: neither told nor shown.
 explosion_sync=1
-explosion_damage=0
 ; world_sync=1: the time and weather the server says (a server with vimp_world on), the same for everyone; a change of
 ; weather comes in over the server's vimp_weather_blend seconds. A resource that sets them itself (vimp-timeweather, a
 ; trainer) wins while it does. 0: your game keeps its own.

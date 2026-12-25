@@ -44,8 +44,8 @@ The notes of every release are in [docs/releases/](docs/releases/). The latest v
 [Releases](https://github.com/VI-MP/VI-MP/releases) page.
 
 <p align="center">
-  <img src="design/screenshots/ingame.png" alt="In the game: other players with their name tags, the player list and the connection badge" width="820"><br>
-  <sub>In the game: other players with name tags, the player list (F3) and the connection badge.</sub>
+  <img src="design/screenshots/overlay.png" alt="The in-game overlay: name tags, the player list, the chat and the connection badge" width="820"><br>
+  <sub>The in-game overlay, drawn without the game: name tags, the player list (F3), the chat and the connection badge.</sub>
 </p>
 
 ## For players
@@ -104,14 +104,14 @@ blips, admin...) live in [server-data](https://github.com/VI-MP/server-data).
                 v                                    | UDP 7788    v
  +-----------------------------+                     |    +----------------------+
  | GTA VI under larp           |<====================+    | masterlist.vimp.app  |
- |  mods\ViceHook.dll          |  poses, events,          | (the Public tab)     |
- |  mods\vimp.asi  (client/)   |  chat, voice             +----------------------+
+ |  mods\vimp.asi  (client/)   |  poses, events,          | (the Public tab)     |
+ |                             |  chat, voice             +----------------------+
  +-----------------------------+
 ```
 
 | Folder | What it is | Language |
 |---|---|---|
-| [`client/`](client/) | `vimp.asi`, the in-game client: a ViceHook plugin | C++ |
+| [`client/`](client/) | `vimp.asi`, the in-game client | C++ |
 | [`server/`](server/) | `vimp-server`, the dedicated server and its scripting hosts | Rust |
 | [`proto/`](proto/) | The wire protocol both sides share ([docs/PROTOCOL.md](docs/PROTOCOL.md)) | Rust |
 | [`cli/`](cli/) | `vimp.exe`: the launcher window, the `vimp` command line and the updater | Rust |
@@ -127,9 +127,8 @@ Quick start (Windows, with Rust, Visual Studio 2022 Build Tools and CMake):
 ```bat
 git clone --recurse-submodules https://github.com/VI-MP/VI-MP
 cd VI-MP
-powershell -ExecutionPolicy Bypass -File tools\fetch-vicehook.ps1 -Dest C:\vicehook
 powershell -ExecutionPolicy Bypass -File tools\fetch-opus.ps1
-tools\build.cmd C:\vicehook
+tools\build.cmd
 tools\test-bots.cmd
 ```
 
@@ -154,6 +153,8 @@ Pull requests are welcome. In short: branch from `develop`, keep everything in E
 bumping the version. Read **[CONTRIBUTING.md](CONTRIBUTING.md)** first. AI coding agents also follow
 **[AGENTS.md](AGENTS.md)**.
 
+No code needed to help: **[test the sync with bots](docs/SYNC-TESTING.md)** on your own PC and tell us what looks wrong.
+
 Bugs and ideas go to [GitHub issues](https://github.com/VI-MP/VI-MP/issues). Security problems go privately, as
 [docs/SECURITY.md](docs/SECURITY.md) explains. The launcher can be translated into your language:
 [docs/TRANSLATING.md](docs/TRANSLATING.md).
@@ -172,7 +173,7 @@ published by the Free Software Foundation, either version 3 of the License, or (
 comes with no warranty; see [LICENSE](LICENSE) for the full text. Releases published before this change were under
 the MIT license and stay under it.
 
-VI:MP builds on ViceHook, CfxLua, the GTA VI NativeDB, FiveM, SixM, gecko-vimp, ReVIved-MP, viper, Kerosene, Modmee
+VI:MP builds on ViceHook, CfxLua, the GTA VI NativeDB, FiveM, sixm, gecko-vimp, ReVIved-MP, viper, Kerosene, Modmee
 Character Editor, **KLVS and Z-ROX** (the body controls of `SetPedBodyShape`) and others; every notice is in
 [THIRD_PARTY.md](THIRD_PARTY.md). No game files are included. Grand Theft Auto and Rockstar
 Games are trademarks of Take-Two Interactive.

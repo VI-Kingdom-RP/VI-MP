@@ -461,6 +461,17 @@ pub struct Translator {
 
 const BUTTONS: [&str; 5] = ["left", "right", "middle", "back", "forward"];
 
+/// The `button` of a mouse move with `buttons` held. Without it Chromium takes the move for one with no button down:
+/// sliders and scroll bars do not follow the mouse, no text is selected and nothing is dragged.
+pub fn held_button(buttons: u32) -> &'static str {
+    match buttons {
+        b if b & 1 != 0 => "left",
+        b if b & 2 != 0 => "right",
+        b if b & 4 != 0 => "middle",
+        _ => "none",
+    }
+}
+
 impl Translator {
     pub fn new(double_ms: u64) -> Self {
         Self { double_ms, ..Default::default() }
@@ -538,9 +549,10 @@ impl Translator {
                     out.push(Call {
                         method: "Input.dispatchMouseEvent",
                         params: format!(
-                            r#"{{"type":"mouseMoved","x":{},"y":{},"modifiers":{mods},"buttons":{buttons},"button":"none"}}"#,
+                            r#"{{"type":"mouseMoved","x":{},"y":{},"modifiers":{mods},"buttons":{buttons},"button":"{}"}}"#,
                             css(e.x),
-                            css(e.y)
+                            css(e.y),
+                            held_button(buttons.into())
                         ),
                     });
                 }
@@ -614,6 +626,10 @@ mod platform {
     use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
     use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
     use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+
+    /// The least time between two pictures, in 100 ns: 4 ms, so the capture never holds the page back (the page
+    /// draws at its screen's rate at most).
+    pub const MIN_PICTURE_INTERVAL_100NS: i64 = 40_000;
 
     /// A named section of the paging file, mapped whole.
     pub struct Shm {
@@ -874,11 +890,12 @@ mod platform {
     }
 
     impl Capture {
-        /// Starts capturing `hwnd`. Each new section goes to `announce`; each new picture sets `frame_event`.
+        /// Starts capturing `hwnd`, a picture each `interval_100ns` at most. Each new section goes to `announce`; each new picture sets `frame_event`.
         pub fn start(
             hwnd: isize,
             prefix: String,
             frame_event: Arc<Event>,
+            interval_100ns: i64,
             announce: impl Fn(Announce) + Send + 'static,
             log: impl Fn(String) + Send + 'static,
         ) -> Result<Capture, String> {
@@ -922,6 +939,11 @@ mod platform {
                 let _ = session.SetIsCursorCaptureEnabled(false);
                 // Windows 11: no yellow frame around the (off-screen) window. Older ones draw it where nobody looks.
                 let _ = session.SetIsBorderRequired(false);
+                // Windows 11 24H2 and later give at most ~60 pictures a second unless told otherwise, whatever the
+                // screen's rate (measured here: 54 a second with a 239 Hz screen). Older ones have no such limit
+                // (and no such property: the call fails and nothing changes). A page that does not change still
+                // costs nothing: there is no picture then.
+                let _ = session.SetMinUpdateInterval(windows::Foundation::TimeSpan { Duration: interval_100ns });
                 let state = Arc::new(Mutex::new(CaptureState {
                     device,
                     context,
@@ -953,7 +975,14 @@ mod platform {
         announce: &impl Fn(Announce),
     ) -> Result<(), String> {
         let e = |e: windows::core::Error| e.to_string();
-        let frame = pool.TryGetNextFrame().map_err(e)?;
+        // None waiting: the call for the one before took this one too (below).
+        let Ok(mut frame) = pool.TryGetNextFrame() else { return Ok(()) };
+        // Only the newest picture matters: one with a newer behind it (the copy before this was slow) is let go, so
+        // the game never gets an older one first.
+        while let Ok(newer) = pool.TryGetNextFrame() {
+            let _ = frame.Close();
+            frame = newer;
+        }
         let size = frame.ContentSize().map_err(e)?;
         if size.Width <= 0 || size.Height <= 0 {
             return Ok(());
@@ -1225,6 +1254,9 @@ mod tests {
         assert!(c[1].params.contains(r#""type":"mousePressed""#) && c[1].params.contains(r#""button":"left""#));
         assert!(c[1].params.contains(r#""buttons":1"#) && c[1].params.contains(r#""clickCount":1"#));
         assert!(c[2].params.contains(r#""x":201.33,"y":101.33"#));
+        assert!(c[2].params.contains(r#""buttons":0,"button":"none""#));
+        let held = InputEvent { mods: 1 << 8, ..mv(310, 150) };
+        assert!(t.translate(&[held], 1.0, 0)[0].params.contains(r#""buttons":1,"button":"left""#), "a drag");
     }
 
     #[test]

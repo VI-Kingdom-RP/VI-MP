@@ -51,7 +51,7 @@ using BuildFn = uint8_t(__fastcall*)(uint32_t, uint8_t, const Delegate*, const D
 bool ready() {
     if (g_on >= 0) return g_on == 1;
     g_on = 0;
-    g_base = reinterpret_cast<uintptr_t>(getGameBase());
+    g_base = reinterpret_cast<uintptr_t>(vimp::host::gameBase());
     if (!g_base) {
         logf("outfit metaped: off: no game image");
         return false;
@@ -96,16 +96,25 @@ bool pieceReady() {
     logf("outfit piece: on (item key, resident test and loader match the dump)");
     return true;
 }
-// The 12-byte key of `item` in `pack` (0: its default) for this ped's body; false if the game has no such piece.
-bool pieceKey(Ped p, uint32_t item, uint32_t pack, uint8_t key[16]) {
-    if (!pieceReady()) return false;
+// Which of the two bodies a ped's model has, as the key builder takes it.
+bool pieceGender(Ped p, uint32_t& gender) {
     const uint64_t ped = resolvePed(p);
     if (!ped) return false;
     __try {
         const uint64_t mi = *reinterpret_cast<const uint64_t*>(ped + kModelInfoOff);
         if (!mi) return false;
         const uint32_t h = *reinterpret_cast<const uint32_t*>(mi + kGenderOff);
-        const uint32_t gender = h != 0 && h != kGenderOther ? 1u : 0u;
+        gender = h != 0 && h != kGenderOther ? 1u : 0u;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+// The 12-byte key of `item` in `pack` (0: its default) for this ped's body; false if the game has no such piece.
+bool pieceKey(Ped p, uint32_t item, uint32_t pack, uint8_t key[16]) {
+    uint32_t gender = 0;
+    if (!pieceReady() || !pieceGender(p, gender)) return false;
+    __try {
         memset(key, 0, 16);
         reinterpret_cast<KeyFn>(g_base + kKeyRva)(key, item, gender, pack);
         key[10] = 0x0F;  // every LOD
@@ -115,6 +124,15 @@ bool pieceKey(Ped p, uint32_t item, uint32_t pack, uint8_t key[16]) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+// The same, and for an item that has a slot but is not in the catalog the key builder knows (the head, the eyes or the
+// beard of a person's model), the key made by hand.
+bool anyPieceKey(Ped p, uint32_t item, uint32_t pack, bool hasSlot, uint8_t key[16]) {
+    if (pieceKey(p, item, pack, key)) return true;
+    uint32_t gender = 0;
+    if (!hasSlot || !pieceReady() || !pieceGender(p, gender)) return false;
+    outfit::plainPieceKey(key, item, pack, gender);
+    return true;
 }
 bool pieceResident(const uint8_t* key) {
     __try {
@@ -147,7 +165,7 @@ uint64_t resolvePed(Ped p) {
 
 // Local read only. Guard the MetaPed lookup separately from the dress functions.
 uintptr_t componentOwner(Ped me) {
-    if (getGameVersion() != 1794606036u || !ready()) return 0;
+    if (::vimp::gamehost::runtime_info().game_build_stamp() != 1794606036u || !ready()) return 0;
     const auto ped = resolvePed(me);
     uint32_t ecs = 0;
     if (!ped || !readU32(ped + kEcsOff, ecs)) return 0;
@@ -230,6 +248,68 @@ bool dressPed(Ped p, const outfit::List& items, const char** why, bool variants 
         return false;
     }
     return true;
+}
+
+// The look `p` wears now, built again as a whole (Kerosene 0.13.1, metaped.cpp `guardedRebuild`, MIT): a piece put on by
+// itself is only added to the look, and what the game works out when it builds a look (a hair colour on the hair, the body
+// hidden under the clothes) can stay as it was. A new outfit of the pool, the ped copied into it (everything it wears,
+// another character's pieces included), tied to the ped and built as in dressAt; the game puts it on and frees it.
+constexpr uint64_t kNewLook = 0xF3C87E2F9F2FF6B1ull;   // () -> u32 outfit (low half 0xFFFF: none free)
+constexpr uint64_t kFreeLook = 0x8D7FC24751107432ull;  // (u32 outfit)
+
+int rebuildAt(uint64_t ped, Ped p, bool (*fill)(Ped, uint32_t), int* step) {
+    __try {
+        *step = 0;
+        const uint64_t pool = *reinterpret_cast<const uint64_t*>(g_base + kPedPoolRva);
+        if (!pool) return 0;
+        const uint64_t base = *reinterpret_cast<const uint64_t*>(pool);
+        const uint32_t size = *reinterpret_cast<const uint32_t*>(pool + 8);
+        const uint64_t flags = *reinterpret_cast<const uint64_t*>(pool + 0x28);
+        if (!base || !size || !flags || ped < base) return 0;
+        const uint32_t idx = uint32_t((ped - base) / size) & 0x1FFFF;
+        const uint32_t handle = (*reinterpret_cast<const uint32_t*>(flags + uint64_t(idx) * 4) & 0xFFFE0000u) | idx;
+        *step = 1;
+        const uint32_t inv = gta::invoke<uint32_t>(kNewLook);
+        if (!inv || (inv & 0xFFFF) == 0xFFFF) return 0;
+        *step = 2;
+        if (!fill(p, inv)) {
+            gta::invoke<void>(kFreeLook, inv);
+            return 0;
+        }
+        *step = 3;
+        if (!reinterpret_cast<AttachFn>(g_base + kAttachRva)(ped, inv)) {
+            gta::invoke<void>(kFreeLook, inv);
+            return 0;
+        }
+        *step = 4;
+        BuiltCtx built{handle, inv, 0, {0, 0, 0}, {0u, 0u}};
+        const uint32_t failedCtx = inv;
+        const Delegate onBuilt{&built, g_base + kBuiltRva, g_base + kCopy20Rva, g_base + kNopRva};
+        const Delegate onFailed{&failedCtx, g_base + kFailedRva, g_base + kCopy4Rva, g_base + kNopRva};
+        if (!reinterpret_cast<BuildFn>(g_base + kBuildRva)(inv, 1, &onBuilt, &onFailed)) return 0;
+        *step = 5;
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// Null when the game started the build (it lands a moment later), otherwise why not. fill: what the ped wears, into
+// that outfit.
+const char* rebuildPed(Ped p, bool (*fill)(Ped, uint32_t)) {
+    static const char* kStep[] = {"no ped slot", "no outfit free", "the game would not copy the ped", "outfit not tied to the ped", "build not started", "started"};
+    if (!ready() || !vimp::gamehost::has_native({kNewLook}) || !vimp::gamehost::has_native({kFreeLook})) return "not available";
+    const uint64_t ped = p.valid() ? resolvePed(p) : 0;
+    if (!ped) return "could not resolve ped";
+    int step = 0;
+    const int r = rebuildAt(ped, p, fill, &step);
+    if (r > 0) return nullptr;
+    if (r < 0) {
+        logf("outfit metaped: rebuild fault at step %d", step);
+        g_on = 0;
+        return "rebuild faulted";
+    }
+    return kStep[step];
 }
 
 }  // namespace ometa

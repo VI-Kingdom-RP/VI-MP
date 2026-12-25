@@ -7,9 +7,14 @@
 // An explosion seen again at the same spot is the same one; one this code (or a wreck of a copy, vehsync.h) made
 // for someone else's is not ours to tell.
 //
-// Theirs: shown where it was with ADD_EXPLOSION: fire, sound, the camera's shake; explosion_damage (0 by default)
-// scales its harm here, as hits between players are already told by the game that had the explosion.
+// Theirs: shown where it was with ADD_EXPLOSION: fire, sound, the camera's shake. It harms nobody here, as hits between
+// players are already told by the game that had it: people and cars near it are explosion proof meanwhile (boomshield.h).
+// But for the cars that are ours, when the server says its player may harm us (blast::kHarms): only our game can throw
+// and dent them, and the others see it by their poses and state (X8). Our ped is thrown by the HURT (blast.h).
 #pragma once
+
+std::vector<Entity> entitiesNear(Vector3 at, float radius);  // vimp.cpp
+bool ourVehicle(const Entity& e);                             // vimp.cpp: our game moves it for everyone
 
 namespace boom {
 
@@ -60,23 +65,61 @@ void theirs(float x, float y, float z, uint64_t now) {
 
 bool askSphere(int type, Vector3 at, float r, bool& yes) {
     __try {
-        yes = vh::invoke<BOOL>(0x27D3446F29D227B9ull, type, at, r) != FALSE;  // IS_EXPLOSION_IN_SPHERE
+        yes = gta::invoke<BOOL>(0x27D3446F29D227B9ull, type, at, r) != FALSE;  // IS_EXPLOSION_IN_SPHERE
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
 bool askArea(Vector3 lo, Vector3 hi, bool& yes) {
     __try {
-        yes = vh::invoke<BOOL>(0xEC5DA52C7C6E45BCull, -1, lo, hi) != FALSE;  // IS_EXPLOSION_IN_AREA
+        yes = gta::invoke<BOOL>(0xEC5DA52C7C6E45BCull, -1, lo, hi) != FALSE;  // IS_EXPLOSION_IN_AREA
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
-bool addExplosion(Vector3 at, int type, float damage) {
+bool addExplosion(Vector3 at, int type) {
     __try {
-        vh::invoke<void>(0x6256DACF8290A709ull, at, type, damage, TRUE, FALSE, 1.0f);  // ADD_EXPLOSION
+        gta::invoke<void>(0x6256DACF8290A709ull, at, type, 1.0f, TRUE, FALSE, 1.0f);  // ADD_EXPLOSION
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+boomshield::Shield g_shield;
+blast::Blasts g_blasts;  // the others' explosions shown lately: which HURT is one's (combatsync.h)
+
+// The entity's explosion proof, on or off, its others left as they are. `was`: whether it had it.
+bool setProof(Entity e, bool on, bool& was) {
+    __try {
+        const int proofs = gta::invoke<int>(0x05EF7715930F2528ull, e);  // GET_ENTITY_PROOFS
+        was = (proofs & boomshield::kExplosionProof) != 0;
+        if (was != on) ENTITY::SET_ENTITY_PROOFS(e, proofs ^ boomshield::kExplosionProof, FALSE);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+// Everyone near is proof before the blast is made, but for our own cars if it `harms` us (`open`: how many). Whoever a
+// script made proof is left alone, now and afterwards.
+bool shield(Vector3 at, bool harms, int& open, uint64_t now) {
+    for (const Entity& e : entitiesNear(at, boomshield::kReachM)) {
+        if (harms && ourVehicle(e)) {
+            ++open;
+            continue;
+        }
+        if (g_shield.extend(e.a, e.b, now)) continue;
+        bool was = false;
+        if (!setProof(e, true, was)) return false;
+        if (!was) g_shield.add(e.a, e.b, now);
+    }
+    return true;
+}
+
+void unshield(uint64_t now) {
+    for (const auto& h : g_shield.over(now)) {
+        Entity e{};
+        e.a = h.a, e.b = h.b;
+        bool was = false;
+        if (entity_view::exists(e)) setProof(e, false, was);
+    }
 }
 
 // Boxes with an explosion in them, halved down to kLeafM: their middles go to `out`.
@@ -110,8 +153,8 @@ int typeAt(Vector3 at) {
 
 bool vehicleNear(Vector3 at) {
     for (auto& [local, mv] : g_myVehicles) {
-        if (!ENTITY::DOES_ENTITY_EXIST(mv.veh)) continue;
-        Vector3 c = ENTITY::GET_ENTITY_COORDS(mv.veh, FALSE);
+        if (!entity_view::exists(mv.veh)) continue;
+        Vector3 c = entity_view::coords(mv.veh, FALSE);
         float p[3] = {c.x, c.y, c.z}, q[3] = {at.x, at.y, at.z};
         if (dist2(p, q) < 6.f * 6.f) return true;
     }
@@ -125,10 +168,11 @@ void broken(const char* what) {
 
 // Every frame.
 void step(Ped me, uint64_t now) {
+    unshield(now);  // also once off the server
     if (!g_cfg.explosionSync || g_broken || g_myId < 0 || !me.valid()) return;
     summary(now);
     forget(now);
-    Vector3 c = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    Vector3 c = entity_view::coords(me, FALSE);
     bool any = false;
     if (!askSphere(-1, c, kScanM, any)) return broken("IS_EXPLOSION_IN_SPHERE");
     if (!any) return;
@@ -142,8 +186,10 @@ void step(Ped me, uint64_t now) {
         for (Seen& s : g_seen)
             if (dist2(s.p, p) < (s.theirs ? kTheirsM * kTheirsM : kSameM * kSameM)) same = &s;
         if (same) {
-            if (!same->theirs) same->t = now;  // the same one, still going
-            else if (!same->counted) {
+            // The same one, still going. Theirs too: a fire burns for longer than kTheirsMs, and forgotten while it burnt it
+            // was told as ours, shown there, forgotten there and told back: a new blast every 3 s for 35 s (24-12).
+            same->t = now;
+            if (same->theirs && !same->counted) {
                 same->counted = true;
                 ++g_skipped;
             }
@@ -176,12 +222,15 @@ void play(uint16_t from, const std::vector<uint8_t>& d, uint64_t now) {
     if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2])) return;
     if (type < 0 || type >= kTypes) type = 2;  // not known: a plain explosion (EXPLOSION_ROCKET)
     theirs(p[0], p[1], p[2], now);
-    if (!addExplosion(vec(p[0], p[1], p[2]), type, g_cfg.explosionDamage)) return broken("ADD_EXPLOSION");
+    int open = 0;
+    if (!shield(vec(p[0], p[1], p[2]), (d[16] & blast::kHarms) != 0, open, now)) return broken("SET_ENTITY_PROOFS");
+    if (!addExplosion(vec(p[0], p[1], p[2]), type)) return broken("ADD_EXPLOSION");
+    g_blasts.add(from, p, now);
     ++g_shown;
     if (now - g_saidAt >= 2000) {
         g_saidAt = now;
-        logf("explosions: #%u's at %.1f %.1f %.1f (type %d%s) shown (%llu told, %llu shown so far)", from, p[0], p[1], p[2], type,
-             (d[16] & kVehicleBlew) ? ", a vehicle" : "", (unsigned long long)g_told, (unsigned long long)g_shown);
+        logf("explosions: #%u's at %.1f %.1f %.1f (type %d%s) shown, %d of our cars open to it (%llu told, %llu shown so far)", from, p[0], p[1], p[2], type,
+             (d[16] & kVehicleBlew) ? ", a vehicle" : "", open, (unsigned long long)g_told, (unsigned long long)g_shown);
     }
 }
 

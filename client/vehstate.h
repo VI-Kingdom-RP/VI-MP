@@ -20,8 +20,8 @@ constexpr size_t kSize = 11, kSizePaint = 19;
 // parts: [doors fully open, doors broken off, tyres burst, windows gone, body health x 250, engine health x 250];
 // bit = door, wheel or window index.
 enum : int { kDoorsOpen = 0, kDoorsBroken = 1, kTyres = 2, kWindows = 3, kBody = 4, kEngine = 5, kParts = 6 };
-// flags. The two lights bits mean something only with kLightsKnown (the sender could read them). The indicators are
-// applied to a copy but not sent yet (the game has no known reader of them).
+// flags. The two lights bits mean something only with kLightsKnown (the sender could read them). Both indicators: the
+// hazard lights.
 constexpr uint8_t kBurnout = 1, kLights = 2, kHighBeams = 4, kSiren = 8, kIndicatorLeft = 16, kIndicatorRight = 32,
                   kLightsKnown = 64, kPaintKnown = 128;
 // flags2: one more byte after everything above (11 or 19 bytes), sent only when not 0; an older reader stops before
@@ -35,7 +35,10 @@ constexpr uint8_t kBurnout = 1, kLights = 2, kHighBeams = 4, kSiren = 8, kIndica
 //   bit 6: kBodyKnown (D15, D17: two more bytes follow, after the radio if it is there: u8 dirt 0..15, u8 flags3)
 constexpr uint8_t kWrecked = 1, kHorn = 2, kEngineOn = 4, kSirenAudio = 8, kDoorsLocked = 16, kRadioKnown = 32, kBodyKnown = 64;
 // flags3 (with kBodyKnown). bit 0: the convertible roof is down or going down. bit 1: the vehicle is on fire (D14).
-constexpr uint8_t kRoofDown = 1, kOnFire = 2;
+// bit 2: kEngineOn is what the sender's game says of the engine. Without it (0.3.9 and before) kEngineOn only said that
+// the sender sat in a vehicle whose engine was not wrecked, so its absence did not mean a stopped engine.
+// bit 3: the landing gear is up or going up (K5).
+constexpr uint8_t kRoofDown = 1, kOnFire = 2, kEngineKnown = 4, kGearUp = 8;
 constexpr uint8_t kDirtSteps = 15;  // dirt is sent in 16 steps: a car gets dirty slowly, so a step is minutes of driving
 
 struct State {
@@ -112,6 +115,47 @@ inline bool read(const std::vector<uint8_t>& d, State& s) {
     return true;
 }
 
+// Whether a copy made now starts with its engine on: as its owner's, and on where its owner's game does not say.
+inline bool engineAtStart(bool said, const State& s) {
+    return !said || !(s.flags2 & kBodyKnown) || !(s.flags3 & kEngineKnown) || (s.flags2 & kEngineOn);
+}
+
+// A copy's engine set as its owner's (D8): from what the copy itself reads, so one the game turned on or off is mended,
+// at most every kEngineMs and three times for the same (if the game keeps putting it back, it wins). Not while someone
+// gets in or out, nor with us at the wheel: the engine is the game's then.
+constexpr uint64_t kEngineMs = 1500, kEngineHeldMs = 10000;
+struct EngineWatch {
+    bool want = false;
+    uint64_t at = 0;
+    int tries = 0;
+    bool set(bool wantOn, bool runs, bool leaveIt, uint64_t now) {
+        if (wantOn != want) {
+            want = wantOn;
+            at = 0;
+            tries = 0;
+        }
+        if (runs == want) {
+            if (tries && now - at >= kEngineHeldMs) tries = 0;
+            return false;
+        }
+        if (leaveIt || tries >= 3 || (tries && now - at < kEngineMs)) return false;
+        at = now;
+        ++tries;
+        return true;
+    }
+};
+
+// K5: the landing gear, by GET_LANDING_GEAR_STATE: 0 down (also a vehicle that has none), 1 going up, 2 coming down,
+// 3 up, 4 broken.
+inline bool gearUp(int state) { return state == 1 || state == 3; }
+// What CONTROL_LANDING_GEAR is told on a copy: 0 down, 1 up, 3 up at once; -1 nothing. Only a gear we raised is let
+// down again, and a broken one is left as it is.
+inline int gearOrder(bool wantUp, int state, bool raisedByUs, bool atOnce) {
+    if (state < 0 || state > 3 || gearUp(state) == wantUp) return -1;
+    if (wantUp) return atOnce ? 3 : 1;
+    return raisedByUs ? 0 : -1;
+}
+
 // Nothing broken, nothing open, nothing burning out, not blown up.
 inline bool intact(const State& s) {
     return std::memcmp(s.parts, State{}.parts, kParts) == 0 && !(s.flags & kBurnout) && !(s.flags2 & kWrecked);
@@ -132,6 +176,60 @@ inline bool needsRepair(const uint8_t (&have)[kParts], const uint8_t (&want)[kPa
     for (int i : {kDoorsBroken, kTyres, kWindows})
         if (have[i] & ~want[i]) return true;
     return want[kBody] == 250 && want[kEngine] == 250 && (have[kBody] <= 242 || have[kEngine] <= 242);
+}
+
+// C12: windows and tyres we break on a copy of someone else's vehicle (KIND_VEH_HIT, after HELLO_VEH_HITS). Only the six
+// a VEHSTATE carries.
+constexpr uint8_t kHitMask = 0x3F;
+
+// What to tell the copy's owner: broken here (`real`, read from the copy), not put there by us (`have`), not said
+// by its owner (`want`) and not told already (`told`). A bit its owner just repaired is still in `have`: not a hit.
+inline uint8_t brokenHere(uint8_t real, uint8_t have, uint8_t want, uint8_t told) {
+    return static_cast<uint8_t>(real & ~have & ~want & ~told & kHitMask);
+}
+
+// D2: a door's bit from how far it is open (0 shut, 1 fully open). The game's own "fully open" is over 0.99: a trunk or
+// a door left ajar was sent as shut. Two thresholds, so a door that swings does not send at every swing.
+constexpr float kDoorOpens = 0.3f, kDoorShuts = 0.1f;
+inline bool doorOpen(float ratio, bool was) { return was ? ratio > kDoorShuts : ratio >= kDoorOpens; }
+
+// D2: doors opened or shut here on a copy of someone else's vehicle (KIND_VEH_DOORS, after HELLO_VEH_DOORS).
+// A door counts only once the copy had it as its owner says (`agreed`): one that never got there (a door this copy
+// lacks, or still on its way) is not our doing. It is told when two looks in a row show the same, once (`told`).
+struct DoorWatch {
+    uint8_t want = 0, agreed = 0, seen = 0, told = 0;
+    // `real` read from the copy, `owner` what its owner says, `broken` doors off on either. Returns the doors to tell.
+    uint8_t look(uint8_t real, uint8_t owner, uint8_t broken) {
+        const uint8_t moved = static_cast<uint8_t>(want ^ owner);
+        want = owner;
+        agreed = static_cast<uint8_t>(agreed & ~moved);
+        told = static_cast<uint8_t>(told & ~moved);
+        const uint8_t off = static_cast<uint8_t>((real ^ owner) & ~broken & kHitMask);
+        agreed = static_cast<uint8_t>(agreed | (~off & kHitMask));
+        told = static_cast<uint8_t>(told & off);
+        const uint8_t ours = static_cast<uint8_t>(off & agreed & ~told);
+        const uint8_t tell = static_cast<uint8_t>(ours & seen);
+        seen = static_cast<uint8_t>(ours & ~tell);
+        told = static_cast<uint8_t>(told | tell);
+        return tell;
+    }
+};
+
+// A window broken while the copy is in front of us breaks (SMASH_VEHICLE_WINDOW: glass falls); one already gone when
+// the copy is made is removed (REMOVE_VEHICLE_WINDOW), as before.
+constexpr uint64_t kSmashAfterMs = 5000;
+inline bool smashLive(uint64_t copyAgeMs) { return copyAgeMs >= kSmashAfterMs; }
+
+// The paint item in a slot from what the game's reader (0x5F92584040AFFA8B) answered, 0: none or not known. It answers 0
+// for an empty slot or a vehicle without mods, -1 for a vehicle it cannot resolve, and leaves the slot itself in the
+// result when it does not run.
+inline uint32_t paintItem(uint32_t answer, uint32_t slot) {
+    return answer == slot || answer == 0xFFFFFFFFu ? 0 : answer;
+}
+
+// A copy's paint is not its driver's. An item the driver's game did not say (0) asks for nothing.
+inline bool paintDiffers(uint32_t havePri, uint32_t haveSec, uint32_t wantPri, uint32_t wantSec) {
+    return (wantPri && havePri != wantPri) || (wantSec && haveSec != wantSec);
 }
 
 // Health 0..1, as this build's natives have it, to 0..250 and back.

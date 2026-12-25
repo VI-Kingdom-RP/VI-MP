@@ -1,7 +1,7 @@
 # The VI:MP in-game interface
 
 Code: `client/ui.h` (included by `vimp.cpp`; turns players into simple views) and `client/ui_kit.h` (the drawing:
-colours, typeface and shapes of the identity, see `docs/IDENTITY.md`). ViceHook only draws rectangles, text in Segoe
+colours, typeface and shapes of the identity, see `docs/IDENTITY.md`). The overlay only draws rectangles, text in Segoe
 UI, and images, so `ui_kit.h` draws each string in Barlow Condensed into a texture.
 
 ## What it shows
@@ -25,7 +25,7 @@ UI, and images, so `ui_kit.h` draws each string in Barlow Condensed into a textu
 - **Chat**, bottom left above the badge: the last 7 lines for 14 s each, the server's own lines (joins, leaves) in
   italics. T opens the entry line, Enter sends, Esc closes; while it is open the game gets no keyboard. Lines are
   typed with the game window's keyboard layout, accents with dead keys included (´ then a gives á). What players type
-  is drawn in ViceHook's own Segoe UI, not as textures: every texture stays until the game closes, and a chat would
+  is drawn in the overlay's own Segoe UI, not as textures: every texture stays until the game closes, and a chat would
   run out of them. Each line also goes to `vimp.log` as `chat: ...`.
   Each line sits on a plate with an edge in the sender's colour, long
   lines wrap, `/me` lines read "* Name waves", and the answers of our commands carry a small tag (HELP, TP, POS).
@@ -66,19 +66,19 @@ them for everyone (`docs/RESOURCES.md`, "The server decides").
 The game's keys and the chat's line counts are in the launcher's Settings (*In game* and *Keys*) and in the F2 menu
 (group Keys), which apply a change at once; `console_key` and `big_map_key` are read when the game starts. Every
 `*_key` takes the same names (`keyByName`, client/vimp.cpp): a letter or a digit, F1 to F24, `Enter`, `UP` `DOWN`
-`LEFT` `RIGHT`, `CAPSLOCK`, `LALT`; `none` where a key may be left out (the scoreboard, the minimap, the big map,
+`LEFT` `RIGHT`, `CAPSLOCK`, `LALT`; `none` where a key may be left out (the scoreboard, the minimap,
 the weapon, passenger and point keys). A key set by hand that the launcher does not list stays a choice there.
 
 | Key | Default | What it does |
 |---|---|---|
 | `tag_range` | 150 | metres up to which tags show |
-| `players_key` | F3 | key for the list (F4 to F10 belong to larp and ViceHook; F11 is the debug panel) |
+| `players_key` | F3 | key for the list (F4 to F10 belong to larp; F11 is the debug panel) |
 | `ui_scale` | 1 | everything bigger or smaller (0.5 to 3) |
 | `chat_key` | Enter | the key that opens the chat (Enter: the main one or the keypad's) |
 | `voice_key` | N | push to talk |
 | `scoreboard_key` | F4 | held to show the scoreboard |
 | `map_key` | DOWN | brings the game's minimap up for a few seconds |
-| `console_key`, `big_map_key` | F8, none | the F8 console (docs/CONSOLE.md) and the game's big map; read at start |
+| `console_key`, `big_map_key` | F8, M | the F8 console (docs/CONSOLE.md) and the game's full map (a server can choose another key than M); read at start |
 | `weapon_pickup_key`, `weapon_drop_key`, `passenger_key`, `point_key` | E, none, G, B | pick up and drop weapons, get in as a passenger, point |
 | `chat_lines` | 7 | lines shown while not typing (1 to 30) |
 | `chat_lines_typing` | 12 | lines shown while typing (1 to 40) |
@@ -93,7 +93,11 @@ the weapon, passenger and point keys). A key set by hand that the launcher does 
 
 `build\client\Release\ui_preview.exe <background.jpg> <out.png>` draws every part with sample players over an image;
 scene 4 (`ui_preview <in> <out> 1920 1080 4`) draws the settings menu, scenes 15 and 16 the connection-lost box (counting
-down, then disconnected), scenes 17 to 20 the F8 console (as it opens, with a filter, with a line picked, with an object open). Scenes 21 and 22 draw the performance overlays (connected and offline).
+down, then disconnected), scenes 17 to 20 the F8 console (as it opens, with a filter, with a line picked, with an object open).
+Scene 21 shows the full-width status below the download bar. Scenes 22 and 23 show a refused connection,
+first with just the reason and then with a long message and session history. Refusals omit the progress bar
+and resource count. The reason wraps to five lines before truncation. Scenes 26 and 27 draw the performance overlays
+(connected and offline).
 With `VIMP_PREVIEW_THEME=<theme.json>` it draws them in a player's theme (a `theme` resource), as the game would: the
 pictures of the official themes on resources.vimp.app are made this way.
 `vimp-bot --names Lucia,Mateo,Sofia --showcase` puts three bots on a server to look at in game: one loses health and

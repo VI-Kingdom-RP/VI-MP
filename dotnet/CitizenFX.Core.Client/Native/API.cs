@@ -44,6 +44,13 @@ namespace CitizenFX.Core.Native
         public static uint GetEntityModel(int entity) => Get<uint>("GetEntityModel", entity);
         public static ulong GetEntityModelKey(int entity) => Get<ulong>("GetEntityModel", entity);
         public static int GetGameTimer() => Get<int>("GetGameTimer");
+        /// <summary>VI:MP extension: the server's clock in ms, the same moment on the server and every client. Here, the
+        /// game's estimate from the pings; null until the server first answers.</summary>
+        public static long? GetVimpServerTime()
+        {
+            List<object> r = Resource.Current.Call("GetVimpServerTime");
+            return r.Count > 0 && r[0] != null ? Convert.ToInt64(r[0]) : null;
+        }
         public static void ProfilerEnterScope(string scopeName) => Run("ProfilerEnterScope", scopeName);
         public static void ProfilerExitScope() => Run("ProfilerExitScope");
         public static bool ProfilerIsRecording() => Get<bool>("ProfilerIsRecording");
@@ -100,6 +107,25 @@ namespace CitizenFX.Core.Native
         public static string GetGameName() => Get<string>("GetGameName");
         public static bool IsDuplicityVersion() => false;
         public static bool IsPauseMenuActive() => Get<bool>("IsPauseMenuActive");
+
+        /// <summary>Requests a game frame and returns its request ID. The callback receives (JPEG data URI, null)
+        /// or (null, error) on the script thread. Stopping the resource discards outstanding requests.</summary>
+        /// <param name="callback">Receives the data URI and error, in that order.</param>
+        /// <param name="width">Maximum width in pixels. The image keeps its aspect ratio.</param>
+        /// <param name="quality">JPEG quality greater than 0 and at most 1. Other values use 0.92.</param>
+        /// <returns>A positive request ID, or zero when the queue is full.</returns>
+        public static uint TakeVimpScreenshot(Action<string, string> callback, int width = 1280, double quality = 0.92)
+        {
+            ArgumentNullException.ThrowIfNull(callback);
+            var options = new Dictionary<string, object> { ["width"] = width, ["quality"] = quality };
+            var done = new RawFunction((_, args) =>
+            {
+                callback(args[0] as string, args[1] as string);
+                return Resource.NoValue;
+            }, once: true);
+            return Get<uint>("TakeVimpScreenshot", options, done.AsDelegate());
+        }
+
         public static int GetRenderingCam() => Get<int>("GetRenderingCam");
         public static void SetControlNormal(int padIndex, int control, float amount) => Run("SetControlNormal", padIndex, control, amount);
         public static void ExecuteCommand(string commandString) => Run("ExecuteCommand", commandString);
@@ -200,6 +226,21 @@ namespace CitizenFX.Core.Native
         public static void RegisterNuiCallbackType(string callbackType) => Run("RegisterNuiCallbackType", callbackType);
         public static void RegisterNuiCallback(string callbackType, InputArgument callback) => Run("RegisterNuiCallback", callbackType, callback);
         public static void SetCursorLocation(float x, float y) => Run("SetCursorLocation", x, y);
+
+        // DUI: a page on the screen of an object (docs/NUI.md).
+        public static int CreateDui(string url, int width, int height) => Get<int>("CreateDui", url, width, height);
+        public static void DestroyDui(int dui) => Run("DestroyDui", dui);
+        public static bool IsDuiAvailable(int dui) => Get<bool>("IsDuiAvailable", dui);
+        public static string GetDuiHandle(int dui) => Get<string>("GetDuiHandle", dui);
+        public static void SetDuiUrl(int dui, string url) => Run("SetDuiUrl", dui, url);
+        public static void SendDuiMessage(int dui, string jsonString) => Run("SendDuiMessage", dui, jsonString);
+        public static void SendDuiMouseMove(int dui, int x, int y) => Run("SendDuiMouseMove", dui, x, y);
+        public static void SendDuiMouseDown(int dui, string button) => Run("SendDuiMouseDown", dui, button);
+        public static void SendDuiMouseUp(int dui, string button) => Run("SendDuiMouseUp", dui, button);
+        public static void SendDuiMouseWheel(int dui, int deltaY, int deltaX) => Run("SendDuiMouseWheel", dui, deltaY, deltaX);
+        public static bool SetVimpDuiOnEntity(int dui, int entity, int target = 0, int perSecond = 30) => Get<bool>("SetVimpDuiOnEntity", dui, entity, target, perSecond);
+        public static bool SetVimpDuiTexture(int dui, int texWidth, int texHeight, int perSecond = 30) => Get<bool>("SetVimpDuiTexture", dui, texWidth, texHeight, perSecond);
+        public static void ClearVimpDuiTexture(int dui) => Run("SetVimpDuiTexture", dui);
 
         public static bool MumbleIsConnected() => Get<bool>("MumbleIsConnected");
         public static bool MumbleIsActive() => Get<bool>("MumbleIsActive");

@@ -19,16 +19,16 @@ namespace gearsync {
 // ---- guarded calls (no C++ objects in these frames: __try needs none) ----------------------------------------------
 int callBoolPed(uint64_t h, Ped p) {  // 1 true, 0 false, -1 faulted
     __try {
-        return vh::invoke<BOOL>(h, p) ? 1 : 0;
+        return gta::invoke<BOOL>(h, p) ? 1 : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
     }
 }
 
-bool weaponObject(Ped p, Entity& out) {
+bool weaponObject(Ped p, Entity& out, int point = 0) {
     out = Entity{};
     __try {
-        out = vh::invoke<Entity>(gear::kWeaponEntity, p, 0);
+        out = gta::invoke<Entity>(gear::kWeaponEntity, p, point);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -37,7 +37,7 @@ bool weaponObject(Ped p, Entity& out) {
 
 int lightRead(Entity o) {
     __try {
-        return vh::invoke<BOOL>(gear::kLightOn, o) ? 1 : 0;
+        return gta::invoke<BOOL>(gear::kLightOn, o) ? 1 : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
     }
@@ -45,7 +45,7 @@ int lightRead(Entity o) {
 
 bool lightWrite(Entity o, bool on) {
     __try {
-        vh::invoke<void>(gear::kSetLight, o, on ? TRUE : FALSE);
+        gta::invoke<void>(gear::kSetLight, o, on ? TRUE : FALSE);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -54,7 +54,7 @@ bool lightWrite(Entity o, bool on) {
 
 uint32_t itemState(Ped p) {
     __try {
-        return vh::invoke<uint32_t>(gear::kItemState, p);
+        return gta::invoke<uint32_t>(gear::kItemState, p);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -62,7 +62,7 @@ uint32_t itemState(Ped p) {
 
 int itemRunning(Ped p) {
     __try {
-        return vh::invoke<BOOL>(gear::kItemRunning, p, FALSE) ? 1 : 0;
+        return gta::invoke<BOOL>(gear::kItemRunning, p, FALSE) ? 1 : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
     }
@@ -70,7 +70,7 @@ int itemRunning(Ped p) {
 
 bool setItemState(Ped p, uint32_t state) {
     __try {
-        vh::invoke<void>(gear::kSetItemState, p, static_cast<Hash>(state), gear::kItemBlend);
+        gta::invoke<void>(gear::kSetItemState, p, static_cast<Hash>(state), gear::kItemBlend);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -83,7 +83,7 @@ bool setItemState(Ped p, uint32_t state) {
 bool guardedGuidAt(Ped p, int point, bool which, bool& has) {
     __try {
         alignas(16) uint8_t guid[32] = {};
-        has = vh::invoke<BOOL>(0xA71ADD9A96D61DDEull, p, guid, point, which ? TRUE : FALSE) != 0;
+        has = gta::invoke<BOOL>(0xA71ADD9A96D61DDEull, p, guid, point, which ? TRUE : FALSE) != 0;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -105,6 +105,8 @@ std::string maskText(uint32_t m) {
         if (m & (1u << i)) s += (s.empty() ? "" : ",") + std::to_string(i);
     return s.empty() ? "none" : s;
 }
+
+std::string bodyObjects(Ped p);
 
 // Every 30 s, and when ours change: which attach points hold a weapon on us and on each player's copy, so a game shows
 // whether a carried weapon is on the body here and missing on the copy (body_weapons).
@@ -134,7 +136,7 @@ void attachReport(Ped me, uint64_t now) {
         if (rm.kind != ENTITY_PLAYER || !rm.spawned || rm.stale || !ENTITY::DOES_ENTITY_EXIST(rm.ped)) continue;
         uint32_t ca = 0, cb = 0;
         if (!attachMask(rm.ped, ca, cb)) continue;
-        theirs += "; " + rm.name + "'s copy " + maskText(ca) + " / " + maskText(cb);
+        theirs += "; " + rm.name + "'s copy " + maskText(ca) + " / " + maskText(cb) + " (objects: " + bodyObjects(rm.ped) + ")";
     }
     logf("gear: attach points holding a weapon (slot 0 / slot 1): ours %s / %s%s", maskText(a).c_str(), maskText(b).c_str(),
          theirs.c_str());
@@ -142,7 +144,7 @@ void attachReport(Ped me, uint64_t now) {
 
 bool showAttachPoint(Ped p, int point) {
     __try {
-        vh::invoke<void>(0xA3F368F3981DE533ull, p, point, TRUE);  // _SET_PED_WEAPON_ATTACH_POINT_VISIBILITY
+        gta::invoke<void>(0xA3F368F3981DE533ull, p, point, TRUE);  // _SET_PED_WEAPON_ATTACH_POINT_VISIBILITY
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -151,7 +153,7 @@ bool showAttachPoint(Ped p, int point) {
 
 bool requestDict(Hash dict) {
     __try {
-        vh::invoke<void>(gear::kRequestDict, dict);
+        gta::invoke<void>(gear::kRequestDict, dict);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -160,7 +162,7 @@ bool requestDict(Hash dict) {
 
 bool dictLoaded(Hash dict) {
     __try {
-        return vh::invoke<BOOL>(gear::kDictLoaded, dict) != 0;
+        return gta::invoke<BOOL>(gear::kDictLoaded, dict) != 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -168,7 +170,7 @@ bool dictLoaded(Hash dict) {
 
 bool playScripted(Ped p, uint8_t* block) {
     __try {
-        vh::invoke<void>(gear::kPlayScripted, p, reinterpret_cast<Any>(block));
+        gta::invoke<void>(gear::kPlayScripted, p, reinterpret_cast<Any>(block));
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -177,7 +179,7 @@ bool playScripted(Ped p, uint8_t* block) {
 
 int playingAnim(Ped p, Hash dict, Hash clip) {
     __try {
-        return vh::invoke<BOOL>(gear::kPlayingAnim, p, dict, clip, 1) ? 1 : 0;
+        return gta::invoke<BOOL>(gear::kPlayingAnim, p, dict, clip, 1) ? 1 : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
     }
@@ -185,7 +187,7 @@ int playingAnim(Ped p, Hash dict, Hash clip) {
 
 bool stopAnim(Ped p, Hash dict, Hash clip) {
     __try {
-        vh::invoke<void>(gear::kStopAnim, p, dict, clip, gear::kPointBlendOut);
+        gta::invoke<void>(gear::kStopAnim, p, dict, clip, gear::kPointBlendOut);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -196,7 +198,7 @@ bool stopAnim(Ped p, Hash dict, Hash clip) {
 // out -1): the pointing arm reaches toward the spot, for this frame.
 bool armAt(Ped p, float x, float y, float z) {
     __try {
-        vh::invoke<void>(gear::kIkTarget, p, gear::kIkArmRight, Entity{}, -1, vec(x, y, z), 0, -1, -1);
+        gta::invoke<void>(gear::kIkTarget, p, gear::kIkArmRight, Entity{}, -1, vec(x, y, z), 0, -1, -1);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -206,6 +208,7 @@ bool armAt(Ped p, float x, float y, float z) {
 // ---- state --------------------------------------------------------------------------------------------------------
 struct Theirs {
     gear::Stow stow;
+    gear::Body body;
     gear::Copy gadget;
     bool haveGadget = false;
     gear::Pointing point;
@@ -222,7 +225,7 @@ gear::PointSender g_pointSent;
 gear::Pointing g_myPoint;
 bool g_keyHeld = false;
 int g_bodyOk = -1;            // _SET_PED_WEAPON_ATTACH_POINT_VISIBILITY: -1 not looked up, 0 not in this game, 1 there
-int g_gives = 0, g_giveRefused = 0, g_pointReplays = 0;
+int g_gives = 0, g_giveRefused = 0, g_pointReplays = 0, g_bodyPuts = 0;
 bool g_loadoutOffSaid = false, g_driftSaid = false, g_itemSaid = false, g_armFaultSaid = false;
 
 bool loadoutOn() { return true; }
@@ -289,7 +292,7 @@ void loadoutTheirs(uint16_t id, Remote& rm, Theirs& t, uint64_t now) {
     case gear::Stow::BODY: {
         if (!g_cfg.bodyWeapons) break;
         if (g_bodyOk < 0) {
-            g_bodyOk = nativeExists(0xA3F368F3981DE533ull) ? 1 : 0;
+            g_bodyOk = vimp::gamehost::has_native({0xA3F368F3981DE533ull}) ? 1 : 0;
             if (!g_bodyOk) logf("gear: _SET_PED_WEAPON_ATTACH_POINT_VISIBILITY is not in this game: carried weapons are not shown on the body");
         }
         if (!g_bodyOk) break;
@@ -313,6 +316,54 @@ void loadoutTheirs(uint16_t id, Remote& rm, Theirs& t, uint64_t now) {
     default:
         break;
     }
+}
+
+// Its carried weapons as objects on its body: one the game would carry at a free point, with no object there, is put
+// there the way the game stows one (weaponsync.h). GET_PED_WEAPON_GUID_AT_ATTACH_POINT tells which weapon a point is
+// meant for, also with no object on it, so the object itself is asked for.
+void bodyTheirs(uint16_t id, Remote& rm, Theirs& t, uint64_t now) {
+    if (!g_cfg.bodyWeapons || !wsync::on() || !wsync::bodyOn()) return;
+    uint32_t pid = pedId(rm.ped);
+    if (!pid) return;
+    t.body.holds(pid, rm.arm.shown, now);
+    if (t.body.drawnDue(now))
+        for (int point : gear::kBackPoints) {
+            Entity o;
+            if (!weaponObject(rm.ped, o, point) || !o.valid() || ENTITY::IS_ENTITY_VISIBLE(o)) continue;
+            static int lines = 0;
+            if (wsync::drawStowed(resolveEntity(&o)) && lines < 30)
+                logf("gear: player %u (%s): the weapon on its copy's back, point %d: %s%s", id, rm.name.c_str(), point,
+                     ENTITY::IS_ENTITY_VISIBLE(o) ? "drawn" : "still hidden", ++lines == 30 ? " (last such line)" : "");
+        }
+    if (rm.arm.arming || !t.body.due(now)) return;
+    uint64_t inv = wsync::inventoryOf(pid), ped = resolveEntity(&rm.ped);
+    if (!inv || !ped) return;
+    uint32_t taken = 0;
+    for (uint32_t w : t.body.order(t.stow.want)) {
+        uint64_t item = wsync::findItem(inv, w);
+        int point = item ? wsync::bodyPointOf(ped, item) : -1;
+        if (!gear::objectPoint(point) || (taken & (1u << point))) continue;
+        taken |= 1u << point;
+        Entity o;
+        if (!weaponObject(rm.ped, o, point) || o.valid()) continue;
+        if (!t.body.mayTry(w)) continue;
+        bool ok = wsync::putOnBody(pid, item, point);
+        if (csync::often(++g_bodyPuts) || !ok)
+            logf("gear: player %u (%s): 0x%08X put on its copy's body, point %d: %s (%d so far)", id, rm.name.c_str(), w, point,
+                 ok ? "taken" : "refused", g_bodyPuts);
+        return;  // one a look
+    }
+}
+
+// Which body points of a copy have a weapon object, and whether it is drawn ("9 shown, 2 hidden"), for the log.
+std::string bodyObjects(Ped p) {
+    std::string s;
+    for (int point : gear::kObjectPoints) {
+        Entity o;
+        if (!weaponObject(p, o, point) || !o.valid()) continue;
+        s += (s.empty() ? "" : ", ") + std::to_string(point) + (ENTITY::IS_ENTITY_VISIBLE(o) ? " shown" : " hidden");
+    }
+    return s.empty() ? "none" : s;
 }
 
 // ---- gadgets ------------------------------------------------------------------------------------------------------
@@ -426,9 +477,9 @@ void pointOurs(Ped me, uint64_t now, bool connected) {
     bool key = pointOn() && gameInFront() && !ui::g_typing && !ui::g_menuOpen && (GetAsyncKeyState(g_cfg.pointKey) & 0x8000) != 0;
     // Pressed while nothing else had the keyboard, held since.
     g_keyHeld = key && (g_keyHeld || (!ui::g_typing && !ui::g_menuOpen));
-    int player = vh::invoke<int>(0x26A8372BB81C7A4Full);  // GET_PLAYER_INDEX
-    bool may = g_keyHeld && me.valid() && !ENTITY::IS_ENTITY_DEAD(me) && !PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) &&
-               !PED::IS_PED_RAGDOLL(me) && !vh::invoke<BOOL>(0xB41E31626C906982ull, player);  // IS_PLAYER_FREE_AIMING
+    int player = gta::invoke<int>(0x26A8372BB81C7A4Full);  // GET_PLAYER_INDEX
+    bool may = g_keyHeld && me.valid() && !ENTITY::IS_ENTITY_DEAD(me) && !pedread::read(me, pedread::State::in_any_vehicle) &&
+               !pedread::read(me, pedread::State::ragdoll) && !gta::invoke<BOOL>(0xB41E31626C906982ull, player);  // IS_PLAYER_FREE_AIMING
     float at[3] = {};
     if (may) aimPoint(at);
     if (!g_myPoint.on && !may && !g_myPoint.started && !g_pointSent.sentOn) return;
@@ -500,6 +551,7 @@ void step(Ped me, uint64_t weapon, uint64_t now) {
         bool here = rm.kind == ENTITY_PLAYER && rm.spawned && !rm.stale && ENTITY::DOES_ENTITY_EXIST(rm.ped);
         if (here) {
             if (loadoutOn() && !rm.dead) loadoutTheirs(it->first, rm, it->second, now);
+            if (loadoutOn() && !rm.dead && !rm.vehNet) bodyTheirs(it->first, rm, it->second, now);
             if (gadgetOn() && !rm.dead && !rm.vehNet) gadgetTheirs(it->first, rm, it->second, now);
             pointTheirs(it->first, rm, it->second, now);  // also stops a gesture once point_sync is turned off
         }

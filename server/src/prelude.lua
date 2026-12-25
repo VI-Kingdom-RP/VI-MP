@@ -161,6 +161,7 @@ Wait = Citizen.Wait
 SetTimeout = Citizen.SetTimeout
 
 -- The host calls this every tick: wake the threads that are due.
+local callbackWake, expireCallbacks
 function __vimp_tick()
 	local now = host.now()
 	local due, keep = {}, {}
@@ -168,6 +169,8 @@ function __vimp_tick()
 		if t.wake <= now then due[#due + 1] = t else keep[#keep + 1] = t end
 	end
 	threads = keep
+	-- Resolve expired promises before resuming waiters. Threads created by a completion wait for the next tick.
+	if callbackWake and now >= callbackWake then expireCallbacks(now) end
 	for _, t in ipairs(due) do step(t) end
 end
 
@@ -252,10 +255,23 @@ end
 -- ---- function references -------------------------------------------------------------------------
 -- A function passed to another resource (or over the network) travels as "resource:id".
 local refs, nextRef = {}, 0
+local refIds = setmetatable({}, { __mode = 'k' })
 function __vimp_reffunc(fn)
 	nextRef = nextRef + 1
 	refs[nextRef] = fn
+	local ids = refIds[fn]
+	if not ids then
+		ids = {}
+		refIds[fn] = ids
+	end
+	ids[#ids + 1] = nextRef
 	return RES .. ':' .. nextRef
+end
+local function unref(fn)
+	local ids = refIds[fn]
+	if not ids then return end
+	for _, id in ipairs(ids) do refs[id] = nil end
+	refIds[fn] = nil
 end
 function __vimp_callref(id, payload)
 	local fn = refs[tonumber(id)]
@@ -278,12 +294,16 @@ end
 local handlers, netSafe, nextKey = {}, {}, 0
 local invoking = nil
 local FALLBACK_EVENT = '__cfx_internal:commandFallback'
+local DAMAGE_EVENT = 'weaponDamageEvent'
+local GAME_EVENT = 'gameEventTriggered'
 
 function AddEventHandler(name, fn)
 	nextKey = nextKey + 1
 	handlers[name] = handlers[name] or {}
 	handlers[name][#handlers[name] + 1] = { key = nextKey, fn = fn }
 	if IS_SERVER and name == FALLBACK_EVENT then host.command_fallback_registered(true) end
+	if IS_SERVER and name == DAMAGE_EVENT then host.damage_event_registered(true) end
+	if not IS_SERVER and name == GAME_EVENT and host.game_event_registered then host.game_event_registered(true) end
 	return { key = nextKey, name = name }
 end
 function RemoveEventHandler(h)
@@ -293,6 +313,8 @@ function RemoveEventHandler(h)
 		if e.key == h.key then
 			table.remove(list, i)
 			if IS_SERVER and h.name == FALLBACK_EVENT and #list == 0 then host.command_fallback_registered(false) end
+			if IS_SERVER and h.name == DAMAGE_EVENT and #list == 0 then host.damage_event_registered(false) end
+			if not IS_SERVER and h.name == GAME_EVENT and #list == 0 and host.game_event_registered then host.game_event_registered(false) end
 			return
 		end
 	end
@@ -326,7 +348,7 @@ end
 -- FiveM's deferrals. The host keeps them (one per resource and connection) and decides; here they are
 -- only said. `id` is the temporary source of the player who is connecting.
 if IS_SERVER then
-	-- The text of an Adaptive Card's TextBlocks, in order: all of a card VI:MP shows.
+	-- The text of an Adaptive Card's TextBlocks, in order: what a game older than VI:MP's cards shows.
 	local function cardText(node, out, depth)
 		if type(node) ~= 'table' or depth > 16 then return out end
 		if node.type == 'TextBlock' and type(node.text) == 'string' then out[#out + 1] = node.text end
@@ -338,6 +360,18 @@ if IS_SERVER then
 		return out
 	end
 
+	-- Connecting player -> the card it was last shown and what runs with its answer.
+	local cards = {}
+
+	-- The host calls this with a player's answer. It comes from the player's game: anything can be in it.
+	function __vimp_card_answer(id, card, raw)
+		local shown = cards[id]
+		if not shown or shown.card ~= card or shown.cb == nil then return end
+		local ok, data = pcall(json.decode, raw)
+		if not ok or type(data) ~= 'table' then return end
+		spawn_for(shown.cb, function() shown.cb(data, raw) end, id)
+	end
+
 	function __vimp_connecting(playerName, id)
 		local list = handlers['playerConnecting']
 		if not list or #list == 0 then return end
@@ -346,18 +380,19 @@ if IS_SERVER then
 		local deferrals = {
 			defer = function() say('defer') end,
 			update = function(message) say('update', message) end,
-			presentCard = function(card)
+			presentCard = function(card, cb)
 				if type(card) == 'string' then
 					local ok, v = pcall(json.decode, card)
 					card = ok and v or nil
 				end
-				-- Adaptive Cards define this text for hosts that can't render the card's version.
-				-- Use it literally on the legacy connection screen. No card action is processed.
+				-- Adaptive Cards define this text for hosts that can't render the card's version: a game that draws
+				-- no cards shows it on the connection screen.
 				local fallback = type(card) == 'table' and card.fallbackText or nil
 				if type(fallback) ~= 'string' or not fallback:find('%S') then
 					fallback = table.concat(cardText(card, {}, 0), ' ')
 				end
-				say('card', fallback)
+				local sent = type(card) == 'table' and json.encode(card) or ''
+				cards[id] = { card = host.present_card(id, fallback, sent), cb = cb }
 			end,
 			done = function(reason)
 				if reason == nil then
@@ -406,6 +441,200 @@ else
 	end
 	function TriggerLatentServerEventInternal(name, payload, len, bps)
 		host.trigger_server_latent(name, payload, tonumber(bps) or 0)
+	end
+end
+
+-- ---- network callbacks --------------------------------------------------------------------------
+-- A pair of ordinary events per resource. The sender never chooses where a reply goes.
+do
+	local request, reply = '__vimp_cb:req:' .. RES, '__vimp_cb:res:' .. RES
+	local methods, pending, running, cooldowns
+	local count = 0
+
+	local function send(peer, event, ...)
+		if IS_SERVER then TriggerClientEvent(event, peer, ...)
+		else TriggerServerEvent(event, ...) end
+	end
+
+	local function finish(id, ...)
+		local call = pending[id]
+		if not call then return end
+		pending[id] = nil
+		count = count - 1
+		spawn(call.fn, nil, ...)
+	end
+
+	-- A shorter deadline may arrive after a longer one. Keep one wake-up time per resource.
+	local function wakeAt(deadline)
+		if not callbackWake or deadline < callbackWake then callbackWake = deadline end
+	end
+
+	expireCallbacks = function(now)
+		callbackWake = nil
+		local due = {}
+		for id, call in pairs(pending) do
+			if call.deadline <= now then due[#due + 1] = id
+			else wakeAt(call.deadline) end
+		end
+		for peer, names in pairs(cooldowns) do
+			for name, untilTime in pairs(names) do
+				if untilTime <= now then names[name] = nil
+				else wakeAt(untilTime) end
+			end
+			if not next(names) then cooldowns[peer] = nil end
+		end
+		-- A completion can issue another request, including one with an earlier deadline.
+		for _, id in ipairs(due) do finish(id, nil, 'timeout') end
+	end
+
+	local function dropped()
+		local peer = source
+		-- A resource may also have made playerDropped a network event.
+		if not peer or host.dropping_player() ~= peer then return end
+		running[peer] = nil
+		cooldowns[peer] = nil
+		local lost = {}
+		for id, call in pairs(pending) do
+			if call.peer == peer then lost[#lost + 1] = id end
+		end
+		for _, id in ipairs(lost) do finish(id, nil, 'disconnected') end
+	end
+
+	local function receive(id, ok, ...)
+		if math.type(id) ~= 'integer' then return end
+		local call = pending[id]
+		if not call or call.peer ~= source then return end
+		if host.now() >= call.deadline then return finish(id, nil, 'timeout') end
+		if ok == true then return finish(id, ...) end
+		local why = ...
+		if ok == false and (why == 'not_found' or why == 'handler_error' or why == 'busy') then
+			finish(id, nil, why)
+		end
+	end
+
+	local function valid(name)
+		return type(name) == 'string' and #name > 0 and #name <= 128
+	end
+
+	local function serve(id, name, ...)
+		local peer = source
+		if not peer or math.type(id) ~= 'integer' or id <= 0 or not valid(name) then return end
+		local active = running[peer] or { count = 0 }
+		if active[id] then return end
+		local fn = methods[name]
+		if not fn then return send(peer, reply, id, false, 'not_found') end
+		if active.count >= 64 then return send(peer, reply, id, false, 'busy') end
+		running[peer], active[id], active.count = active, true, active.count + 1
+		local result
+		if IS_SERVER then result = table.pack(pcall(fn, peer, ...))
+		else result = table.pack(pcall(fn, ...)) end
+		-- The handler may have yielded while the original player left and the ID was reused.
+		if running[peer] ~= active then return end
+		active[id], active.count = nil, active.count - 1
+		if active.count == 0 then running[peer] = nil end
+		if result[1] then
+			local ok, err = pcall(send, peer, reply, id, true, table.unpack(result, 2, result.n))
+			if ok then return end
+			result[2] = err
+		end
+		send(peer, reply, id, false, 'handler_error')
+		host.error(('callback %s: %s'):format(name, tostring(result[2])))
+	end
+
+	local function init()
+		if methods then return end
+		methods, pending, running, cooldowns = {}, {}, {}, {}
+		RegisterNetEvent(request, serve)
+		RegisterNetEvent(reply, receive)
+		if IS_SERVER then AddEventHandler('playerDropped', dropped) end
+	end
+
+	local function register(name, fn)
+		assert(valid(name) and type(fn) == 'function', 'expected a callback name (1-128 bytes) and a function')
+		init()
+		assert(not methods[name], 'callback already registered: ' .. name)
+		methods[name] = fn
+	end
+
+	local function duration(ms, minimum)
+		return math.type(ms) == 'integer' and ms >= minimum and ms <= 2147483647
+	end
+
+	-- Options occupy the name slot so ordinary table arguments are never interpreted as settings.
+	local function options(name)
+		local timeout, cooldown
+		if type(name) == 'table' then
+			for key in pairs(name) do
+				if key ~= 'name' and key ~= 'timeout' and key ~= 'cooldown' then
+					error('unknown callback option: ' .. tostring(key), 3)
+				end
+			end
+			name, timeout, cooldown = name.name, name.timeout, name.cooldown
+			assert(timeout == nil or duration(timeout, 1), 'expected timeout in ms (1-2147483647)')
+			assert(cooldown == nil or duration(cooldown, 0), 'expected cooldown in ms (0-2147483647)')
+		end
+		if not timeout then
+			local configured = math.tointeger(host.get_convar('vimp_callback_timeout_ms'))
+			timeout = duration(configured, 1) and configured or 5000
+		end
+		return name, timeout, cooldown or 0
+	end
+
+	local function trigger(method, target, fn, ...)
+		local name, timeout, cooldown = options(method)
+		assert(valid(name) and type(fn) == 'function', 'expected a callback name (1-128 bytes) and a function')
+		local peer = 65535 -- client/scripts.cpp: kFromServer
+		if IS_SERVER then
+			peer = math.tointeger(target)
+			assert(peer and peer > 0 and peer < 65535, 'expected a single player ID')
+		end
+		init()
+		local now = host.now()
+		local names = cooldowns[peer]
+		if cooldown > 0 and names and (names[name] or 0) > now then
+			return CreateThread(function() fn(nil, 'cooldown') end)
+		end
+		assert(count < 1024, 'too many pending callbacks')
+		local id = host.next_callback_id(peer)
+		if not id then
+			-- A completion that retries an unavailable peer must not recurse on the caller's stack.
+			return CreateThread(function() fn(nil, 'disconnected') end)
+		end
+		pending[id] = { peer = peer, fn = fn, deadline = now + timeout }
+		count = count + 1
+		local ok, err = pcall(send, peer, request, id, name, ...)
+		if not ok then
+			if pending[id] then pending[id], count = nil, count - 1 end
+			error(err, 2)
+		end
+		wakeAt(now + timeout)
+		-- Start the cooldown only after successful encoding and submission.
+		if cooldown > 0 then
+			if not names then
+				names = {}
+				cooldowns[peer] = names
+			end
+			names[name] = now + cooldown
+			wakeAt(names[name])
+		end
+	end
+
+	local function await(name, target, ...)
+		requireWaitThread()
+		local p = promise.new()
+		trigger(name, target, function(...) p:resolve(table.pack(...)) end, ...)
+		local result = Citizen.Await(p)
+		return table.unpack(result, 1, result.n)
+	end
+
+	if IS_SERVER then
+		function RegisterServerCallback(name, fn) register(name, fn) end
+		function TriggerClientCallback(name, target, fn, ...) trigger(name, target, fn, ...) end
+		function TriggerClientCallbackAwait(name, target, ...) return await(name, target, ...) end
+	else
+		function RegisterClientCallback(name, fn) register(name, fn) end
+		function TriggerServerCallback(name, fn, ...) trigger(name, nil, fn, ...) end
+		function TriggerServerCallbackAwait(name, ...) return await(name, nil, ...) end
 	end
 end
 
@@ -468,6 +697,11 @@ function __vimp_command(name, src, raw)
 	spawn_for(fn, function() fn(src, args, raw) end, src)
 end
 function ExecuteCommand(line) host.execute(line) end
+if IS_SERVER then
+	-- As ExecuteCommand('start name'), and whether it will be done; it is, once the calling handler has returned.
+	function StartResource(name) return host.start_stop('start', tostring(name)) end
+	function StopResource(name) return host.start_stop('stop', tostring(name)) end
+end
 
 -- ---- convars ---------------------------------------------------------------------------------------
 function GetConvar(name, def) return host.get_convar(name) or def end
@@ -611,17 +845,20 @@ if IS_SERVER then
 	-- bans keep going by the name the player connected with.
 	function SetPlayerDisplayName(id, name) host.set_player_shown_name(tonumber(id) or 0, tostring(name or '')) end
 	-- Voice: a muted player's voice reaches no one (docs/VOICE.md).
-	local muted = {}
 	function MumbleSetPlayerMuted(id, m)
 		id = tonumber(id) or 0
-		muted[id] = m and true or nil
 		host.voice_mute(id, m and true or false)
 	end
 	-- VI:MP: the PvP commands of a player (the pvp resource): '/passive', '/pvp', '/team 2', '/pvp status'.
 	function VimpPvpCommand(id, line) host.pvp_command(tonumber(id) or 0, tostring(line or '')) end
 	-- VI:MP: every player on everyone's map, not only those in range (the playerblips resource's Config.Global).
 	function VimpSetGlobalBlips(on) host.global_blips(on and true or false) end
-	function MumbleIsPlayerMuted(id) return muted[tonumber(id) or 0] == true end
+	-- VI:MP: `id` is also shown what is around player `target`, however far that is; nil or 0 ends it.
+	function VimpSpectate(id, target) host.spectate(tonumber(id) or 0, tonumber(target) or 0) end
+	function MumbleIsPlayerMuted(id)
+		local n = math.tointeger(tonumber(id) or 0)
+		return n ~= nil and n > 0 and n <= 65535 and host.voice_is_muted(n)
+	end
 	local function chat_mute(id, m, actor)
 		local n = (type(id) == 'number' or type(id) == 'string') and tonumber(id)
 		id = n and math.tointeger(n)
@@ -687,7 +924,11 @@ if not IS_SERVER then
 		if p >= REMOTE then return host.player_name(p - REMOTE) end
 		return nil
 	end
-	function NetworkIsPlayerActive(p) return isMe(p) or (p >= REMOTE and host.player_name(p - REMOTE) ~= nil) end
+	function NetworkIsPlayerActive(p)
+		-- A failed server-id lookup returns -1; do not interpret it as the legacy self alias.
+		if type(p) ~= 'number' or math.tointeger(p) == nil or p < 0 then return false end
+		return p == PlayerId() or (p >= REMOTE and p - REMOTE ~= me() and host.player_name(p - REMOTE) ~= nil)
+	end
 	NetworkIsPlayerConnected = NetworkIsPlayerActive
 	function NetworkIsSessionStarted() return true end
 	function NetworkIsInSpectatorMode() return false end
@@ -750,6 +991,12 @@ if not IS_SERVER then
 	MumbleRemoveVoiceTargetPlayer = function(t, p) MumbleRemoveVoiceTargetPlayerByServerId(t, GetPlayerServerId(p)) end
 	function MumbleSetVoiceChannel(ch) voice.channel = ch; changed() end
 	function MumbleClearVoiceChannel() MumbleSetVoiceChannel(0) end
+	-- VI:MP's voice channels are numbers that need no making: every one from 0 up exists.
+	function MumbleDoesChannelExist(ch)
+		ch = math.tointeger(tonumber(ch))
+		return ch ~= nil and ch >= 0
+	end
+	function MumbleCreateChannel() end
 	function MumbleGetVoiceChannelFromServerId(id)
 		if id == me() then return voice.channel end
 		return Player(id).state.assignedChannel or 0
@@ -773,9 +1020,9 @@ if not IS_SERVER then
 	function GetVimpVoiceState() return host.voice_state and host.voice_state() or nil end
 
 	-- VI:MP extension: a picture of the game's frame, without the resource pages on it (a phone's camera). `options`:
-	-- `width` (most pixels wide, 1280 by default, never wider than the game) and `quality` (JPEG, 0..1, 0.92).
-	-- `cb(data, err)`: data is "data:image/jpeg;base64,...", or nil and err says why (the pages are not drawn in the
-	-- game's frame, HDR10, no frame in 5 s...). Returns the request's number.
+	-- `width` (most pixels wide, 1280 by default, never wider than the game) and `quality` (JPEG, 0 < quality <= 1, 0.92).
+	-- `cb(data, err)`: data is "data:image/jpeg;base64,...", or nil and err says why (no access to the
+	-- game's frame, HDR10, no frame in 5 s...). Returns the request's number, or 0 when rejected.
 	local shots = {}
 	function TakeVimpScreenshot(options, cb)
 		if type(options) == 'function' then options, cb = nil, options end
@@ -785,6 +1032,10 @@ if not IS_SERVER then
 			return 0
 		end
 		local id = host.screenshot(tonumber(options.width) or 1280, tonumber(options.quality) or 0.92)
+		if id == 0 then
+			if cb then Citizen.CreateThread(function() cb(nil, 'too many pictures asked at once') end) end
+			return 0
+		end
 		shots[id] = cb or false
 		return id
 	end
@@ -799,6 +1050,79 @@ if not IS_SERVER then
 	-- VI:MP extension: the game sees its phone button (the arrow up) pressed for a moment, so the player takes out
 	-- the game's own phone as if they had pressed it. It toggles, as the button does. False when it cannot.
 	function PressVimpPhoneButton() return host.press_phone and host.press_phone() or false end
+	-- VI:MP extension: the game sees a key held for a moment (a letter, a digit, an arrow or Enter, as a Windows key
+	-- code), for a game screen that waits for it, such as R leaving an ATM. False when the client cannot.
+	function PressVimpGameKey(vk) return host.press_game_key and host.press_game_key(math.tointeger(vk) or 0) or false end
+	-- VI:MP extension: a rectangle of the pages (fractions of the screen) shown in every texture of the game of
+	-- texWidth x texHeight pixels, instead of over the screen. No arguments: over the screen again. perSecond: how
+	-- many new pictures a second go into a texture the game only reads (default 30, 0 none). -> ok, error
+	-- slot (1 to 4, default 1): rectangles at once, each with textures of a size of its own (a television each).
+	function SetVimpPageTexture(x, y, w, h, texWidth, texHeight, perSecond, slot)
+		if not host.page_texture then return false, 'not supported by this client' end
+		return host.page_texture(x, y, w, h, texWidth, texHeight, perSecond, slot)
+	end
+	-- VI:MP extension: one slot of SetVimpPageTexture back over the screen (SetVimpPageTexture() clears them all).
+	function ClearVimpPageTexture(slot) if host.page_texture_clear then host.page_texture_clear(slot) end end
+	-- VI:MP extension: the game's own phone in the player's hand, held as the game shows it (state 0, 4, 9, 13...),
+	-- or put away (-1). -> ok, error ('loading': ask again in a moment)
+	function SetVimpPhonePose(state)
+		if not host.phone_pose then return false, 'not supported by this client' end
+		return host.phone_pose(state)
+	end
+	-- VI:MP extension: true while another page of the resource is in front of a screen that is always on: the rectangle
+	-- is drawn over the screen again and the texture keeps its last picture. false: back in the texture.
+	function PauseVimpPageTexture(paused, slot) if host.page_texture_pause then host.page_texture_pause(paused and true or false, slot) end end
+	-- VI:MP extension: a screen texture of its own for one object (_SET_ENTITY_RENDER_TARGETS), `a` high and `b` wide,
+	-- for the screen target nameHash (_GET_RENDERTARGET_HASH_OF_ENTITY). With SetVimpPageTexture slots of those sizes,
+	-- each television shows its own page. -> ok
+	function SetVimpEntityScreen(entity, nameHash, a, b, flagA, flagB)
+		if not host.entity_screen then return false end
+		return host.entity_screen(entity, nameHash & 0xFFFFFFFF, a, b, flagA, flagB)
+	end
+	-- DUI, as FiveM's: a page in a browser of its own, for a texture of the game. The page is a resource's
+	-- (nui://<resource>/<file>, with its callbacks) or any http(s) address. 0 and why when refused (8 at once at most).
+	function CreateDui(url, width, height)
+		if not host.dui_create then return 0 end
+		return host.dui_create(tostring(url), width, height)
+	end
+	function DestroyDui(dui) if host.dui_destroy then host.dui_destroy(dui) end end
+	function IsDuiAvailable(dui) return host.dui_available and host.dui_available(dui) or false end
+	-- FiveM's name of the picture for CreateRuntimeTextureFromDuiHandle, which GTA VI has no equivalent of.
+	function GetDuiHandle(dui) return 'dui_' .. tostring(dui) end
+	function SetDuiUrl(dui, url) if host.dui_url then host.dui_url(dui, tostring(url)) end end
+	function SendDuiMessage(dui, msg)
+		if host.dui_message then host.dui_message(dui, type(msg) == 'string' and msg or json.encode(msg)) end
+	end
+	function SendDuiMouseMove(dui, x, y) if host.dui_mouse then host.dui_mouse(dui, 'move', x, y) end end
+	function SendDuiMouseDown(dui, button) if host.dui_mouse then host.dui_mouse(dui, 'down', button) end end
+	function SendDuiMouseUp(dui, button) if host.dui_mouse then host.dui_mouse(dui, 'up', button) end end
+	function SendDuiMouseWheel(dui, deltaY, deltaX) if host.dui_mouse then host.dui_mouse(dui, 'wheel', deltaY, deltaX) end end
+	-- VI:MP extension, in place of FiveM's runtime textures: the DUI on the screen of an object (a television made with
+	-- CreateObject). The same DUI can be on several. target: which of the object's screens (default 0). -> ok, error
+	function SetVimpDuiOnEntity(dui, entity, target, perSecond)
+		if not host.dui_texture or not host.entity_screen then return false, 'not supported by this client' end
+		-- _GET_RENDERTARGET_HASH_OF_ENTITY
+		local hash = N_0x0966bc4a9f574fc6(entity, target or 0)
+		if not hash or hash == 0 then return false, 'the object has no such screen' end
+		local ok, w, h = host.dui_texture(dui, nil, nil, perSecond)
+		if not ok then return false, w end
+		if not host.entity_screen(entity, hash & 0xFFFFFFFF, h, w) then return false, 'the game refused the object' end
+		return true
+	end
+	-- VI:MP extension: the DUI in every texture of the game of that size, for a render target the script made itself
+	-- (as SetVimpPageTexture). Without a size: in none, to be called before the texture or its object goes. -> ok, error
+	function SetVimpDuiTexture(dui, texWidth, texHeight, perSecond)
+		if not host.dui_texture then return false, 'not supported by this client' end
+		if not texWidth then
+			host.dui_texture_clear(dui)
+			return true
+		end
+		local ok, why = host.dui_texture(dui, texWidth, texHeight, perSecond)
+		if ok then return true end
+		return false, why
+	end
+	function GetVimpPageTextureInfo() return host.page_texture_info and host.page_texture_info() or '' end
+	function GetVimpPageTextureCopies(slot) return host.page_texture_copies and host.page_texture_copies(slot) or 0 end
 	function MumbleSetVolumeOverrideByServerId(id, v) voice.overrides[id] = v; changed() end
 	MumbleSetVolumeOverride = function(p, v) MumbleSetVolumeOverrideByServerId(GetPlayerServerId(p), v) end
 	-- Any effect a script puts on a speaker plays as a radio (band-limited) voice.
@@ -829,6 +1153,7 @@ if not IS_SERVER then
 	-- calls RegisterNUICallback (or __cfx_nui:<name> registered via RegisterNuiCallbackType).
 	local nuiCallbacks = {}
 	local nuiCallbackTypes = {}
+	local nuiRawCallbacks = {}
 	local readyFallbackScheduled = {}
 	local hasPage = host.nui_has_page and host.nui_has_page() or false
 	local function maybeReadyFallback(name)
@@ -862,6 +1187,20 @@ if not IS_SERVER then
 			host.nui_message(json.encode(msg))
 		end
 	end
+	-- The server's loading screen (a resource with `loadscreen`, client/loadscreen.h), as in FiveM: a message to its
+	-- page, and closing it (with `loadscreen_manual_shutdown 'yes'` only this closes it, or a time limit).
+	function SendLoadingScreenMessage(msg)
+		if not host.loadscreen_message then return false end
+		host.loadscreen_message(type(msg) == 'string' and msg or json.encode(msg))
+		return true
+	end
+	function ShutdownLoadingScreenNui()
+		if host.loadscreen_close then host.loadscreen_close() end
+	end
+	-- Whether it still shows (VI:MP's own; FiveM's GetIsLoadingScreenActive is the game's).
+	function VimpIsLoadingScreenShown()
+		return host.loadscreen_up and host.loadscreen_up() or false
+	end
 	function RegisterNUICallback(name, cb)
 		local k = tostring(name)
 		nuiCallbacks[k] = cb
@@ -878,9 +1217,53 @@ if not IS_SERVER then
 			if not nuiCallbacks[k] then maybeReadyFallback(k) end
 		end
 	end
-	function __vimp_nui_call(name, body, id)
+	function RegisterRawNuiCallback(name, cb)
+		assert(type(cb) == 'function', 'RegisterRawNuiCallback: function expected')
+		local k = tostring(name)
+		local list = nuiRawCallbacks[k]
+		if not list then list = {}; nuiRawCallbacks[k] = list end
+		list[#list + 1] = cb
+		if host.nui_raw_route then host.nui_raw_route(k, true) end
+	end
+	function UnregisterRawNuiCallback(name)
+		local k = tostring(name)
+		nuiRawCallbacks[k] = nil
+		nuiCallbacks[k] = nil
+		nuiCallbackTypes[k] = nil
+		if host.nui_raw_route then host.nui_raw_route(k, false) end
+	end
+	local base64Values = {}
+	do
+		local alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+		for i = 1, #alphabet do base64Values[alphabet:byte(i)] = i - 1 end
+	end
+	local function decodeNuiBody(value)
+		assert(type(value) == 'string' and #value % 4 == 0, 'invalid raw NUI body')
+		local out, block = {}, {}
+		for i = 1, #value, 4 do
+			local a, b, c, d = value:byte(i, i + 3)
+			local x, y, z, w = base64Values[a], base64Values[b], base64Values[c], base64Values[d]
+			assert(x and y and (z or c == 61) and (w or d == 61)
+				and (c ~= 61 or d == 61) and ((c ~= 61 and d ~= 61) or i + 3 == #value),
+				'invalid raw NUI body')
+			local n = x * 262144 + y * 4096 + (z or 0) * 64 + (w or 0)
+			block[#block + 1] = string.char(math.floor(n / 65536) % 256)
+			if c ~= 61 then block[#block + 1] = string.char(math.floor(n / 256) % 256) end
+			if d ~= 61 then block[#block + 1] = string.char(n % 256) end
+			if #block >= 4096 then out[#out + 1] = table.concat(block); block = {} end
+		end
+		out[#out + 1] = table.concat(block)
+		return table.concat(out)
+	end
+	function __vimp_nui_call(name, body, id, metadata)
 		local cb = nuiCallbacks[name]
 		local eventList = (not cb and nuiCallbackTypes[name]) and handlers['__cfx_nui:' .. name] or nil
+		local raw = nuiRawCallbacks[name]
+		local rawName = name
+		if not cb and not eventList and not raw then
+			rawName = name:match('^[^/]+') or name
+			raw = nuiRawCallbacks[rawName]
+		end
 		local answered = false
 		local function answer(r)
 			if answered then return end
@@ -888,7 +1271,7 @@ if not IS_SERVER then
 			if r == nil then r = {} end
 			host.nui_reply(id, json.encode(r))
 		end
-		if not cb and (not eventList or #eventList == 0) then return answer({}) end
+		if not cb and (not eventList or #eventList == 0) and not raw then return answer({}) end
 		local data = {}
 		if body and body ~= '' then
 			local ok, v = pcall(json.decode, body)
@@ -908,9 +1291,65 @@ if not IS_SERVER then
 		end
 		if cb then
 			invoke(cb)
-		else
+		elseif eventList then
 			for _, h in ipairs({ table.unpack(eventList) }) do
 				invoke(h.fn)
+			end
+		end
+		if raw then
+			local ok, request = pcall(json.decode, metadata or '')
+			if not ok or type(request) ~= 'table' then
+				if host.error then host.error('raw NUI callback requires an updated NUI host') end
+				return
+			end
+			local function rawFailure(err)
+				if host.error then host.error(tostring(err)) end
+				if answered then return end
+				answered = true
+				host.nui_reply(id, 'Internal Server Error',
+					json.encode({ status = 500, headers = { ['content-type'] = 'text/plain' } }))
+			end
+			local valid, rawBody = pcall(decodeNuiBody, request.body64)
+			if not valid then
+				rawFailure(rawBody)
+				return
+			end
+			request.body = rawBody
+			request.body64 = nil
+			request.path = name:sub(#rawName + 1) .. (request.query or '')
+			request.query = nil
+			request.emptyBody = nil
+			local function rawAnswer(response)
+				if answered then return end
+				assert(type(response) == 'table', 'raw NUI response must be a table')
+				local status = response.status == nil and 200 or response.status
+				local headers = response.headers == nil and {} or response.headers
+				local result = response.body == nil and '' or response.body
+				assert(type(status) == 'number' and status % 1 == 0 and status >= 200 and status <= 599
+					and type(headers) == 'table' and type(result) == 'string',
+					'invalid raw NUI response')
+				for key, value in pairs(headers) do
+					assert(type(key) == 'string' and key:match("^[!#$%%&'*+%.%^_`|~%w-]+$"),
+						'invalid raw NUI response header')
+					local values = type(value) == 'table' and value or {value}
+					for _, v in ipairs(values) do
+						assert(type(v) == 'string' and not v:find('[\r\n%z]'), 'invalid raw NUI response header')
+					end
+				end
+				local encoded = json.encode({ status = status, headers = headers })
+				host.nui_reply(id, result, encoded)
+				answered = true
+			end
+			for _, fn in ipairs({ table.unpack(raw) }) do
+				spawn_for(fn, function()
+					local called, err = xpcall(function() fn(request, rawAnswer) end, function(e)
+						if debug and debug.traceback then return debug.traceback(tostring(e), 2) end
+						return tostring(e)
+					end)
+					if not called then
+						rawFailure(err)
+					end
+				end, nil)
 			end
 		end
 	end
@@ -918,6 +1357,9 @@ if not IS_SERVER then
 	function SetNuiFocus(focus, cursor)
 		nuiFocus, nuiCursor = focus and true or false, cursor and true or false
 		if host.nui_focus then host.nui_focus(nuiFocus, nuiCursor) end
+	end
+	if host.nui_zindex then
+		function SetNuiZindex(index) host.nui_zindex(index) end
 	end
 	function SetNuiFocusKeepInput(keep)
 		nuiKeep = keep and true or false
@@ -942,20 +1384,48 @@ if not IS_SERVER then
 
 	-- Entities FiveM makes in one call; GTA VI makes them over a few frames, so these wait (call them from a thread).
 	-- The model is the game's 64-bit key (GET_ENTITY_MODEL of a car shows one), not a GTA V name hash.
-	function CreateVehicle(model, x, y, z, heading)
+	function CreateVehicle(model, x, y, z, heading, plate)
 		requireWaitThread() -- fail before allocating a ticket the caller cannot consume
-		if type(x) == 'table' or type(x) == 'vector3' then x, y, z, heading = x.x, x.y, x.z, y end
-		local ticket = host.spawn_vehicle(tonumber(model) or 0, x + 0.0, y + 0.0, z + 0.0, (heading or 0.0) + 0.0)
+		if type(x) == 'table' or type(x) == 'vector3' then x, y, z, heading, plate = x.x, x.y, x.z, y, z end
+		-- FiveM's isNetwork boolean in the same position is still ignored.
+		if type(plate) == 'boolean' then plate = nil end
+		local ticket = host.spawn_vehicle(tonumber(model) or 0, x + 0.0, y + 0.0, z + 0.0, (heading or 0.0) + 0.0, plate)
 		if not ticket then return 0 end
-		while true do
-			local r = host.spawn_result(ticket)
-			if r ~= nil then return r or 0 end
+		-- While the plate is loading, keep the ticket so a resource stop can reclaim the car.
+		local consume = plate == nil
+		local vehicle = host.spawn_result(ticket, consume)
+		while vehicle == nil do
 			Wait(0)
+			vehicle = host.spawn_result(ticket, consume)
 		end
+		-- The visual can arrive after the vehicle. Return the handle even if this model has no plate.
+		if vehicle and plate then
+			for i = 1, 60 do
+				local ok, pending = host.set_vehicle_plate(vehicle, plate)
+				if ok or not pending then break end
+				Wait(50)
+			end
+			vehicle = host.spawn_result(ticket)
+		end
+		return vehicle or 0
+	end
+	function GetVehicleNumberPlateText(vehicle)
+		return host.vehicle_plate(vehicle)
+	end
+	function SetVehicleNumberPlateText(vehicle, text)
+		local ok = host.set_vehicle_plate(vehicle, text)
+		return ok
+	end
+	-- The number on a police car, on this game only.
+	function GetVehicleSignText(vehicle) return host.vehicle_sign(tonumber(vehicle) or 0) end
+	function SetVehicleSignText(vehicle, text)
+		return host.vehicle_sign(tonumber(vehicle) or 0, type(text) == 'number' and tostring(text) or text or '')
 	end
 	-- A prop, frozen where it is asked unless `dynamic` (FiveM's 7th argument of CreateObject is doorFlag and is
 	-- ignored). The model is the game's 64-bit key, or the model's name ('prop_bench_01a'), turned into its key here.
-	-- Waits as CreateVehicle does; 0 if the game would not make it. Props are local to this game: isNetwork is ignored.
+	-- Waits as CreateVehicle does; 0 if the game would not make it. With isNetwork
+	-- true the other players see it too, where it is and as it moves, until it is deleted or this player leaves (not
+	-- while it is attached to something); otherwise it is in this game only.
 	function GetModelKey(name) return host.model_key(tostring(name)) end
 	local function propKey(model)
 		if type(model) == 'string' and not model:match('^%-?%d+$') and not model:match('^0[xX]%x+$') then
@@ -974,7 +1444,8 @@ if not IS_SERVER then
 			x, y, z, isNetwork, netMissionEntity, dynamic = x.x, x.y, x.z, y, z, isNetwork
 		end
 		if not host.spawn_object then return 0 end
-		local ticket = host.spawn_object(propKey(model), x + 0.0, y + 0.0, z + 0.0, dynamic and true or false)
+		local ticket = host.spawn_object(propKey(model), x + 0.0, y + 0.0, z + 0.0, dynamic and true or false,
+			isNetwork == true or (tonumber(isNetwork) or 0) ~= 0)
 		if not ticket then return 0 end
 		while true do
 			local r = host.object_result(ticket)
@@ -999,7 +1470,8 @@ if not IS_SERVER then
 			Wait(0)
 		end
 	end
-	-- An animation on a ped CreatePed made (no other), on its whole body, once RequestAnimDict has loaded the dictionary.
+	-- An animation on the player's own ped (the other players see it) or on one CreatePed made, no other, on its whole
+	-- body, once RequestAnimDict has loaded the dictionary.
 	-- duration in ms; -1: until ClearPedTasks or StopAnimTask, a clip that does not loop then holding its last frame.
 	-- Blends, flag, rate and locks are not used. True, or false and why.
 	if host.play_ped_anim then
@@ -1020,6 +1492,22 @@ if not IS_SERVER then
 	-- it is in the hand, as any weapon. Returns true, or false and why ("unknown weapon", "refused", "not allowed").
 	function GiveWeaponToPed(ped, weapon, ammo)
 		return host.give_weapon(ped, weapon, math.floor(tonumber(ammo) or 120))
+	end
+	-- Takes every item of `weapon` (as GiveWeaponToPed takes it) out of the player's own ped: it leaves the weapon
+	-- wheel and the hand, and can be given again later. RemoveAllPedWeapons(ped) does it for every weapon but the hands
+	-- (FiveM's second argument is not used). Weapons a resource gave go; the game keeps the ones that came with the
+	-- save: HasPedGotWeapon says which stayed. True once the game was asked, or false
+	-- and why ("not carried", "refused", "not allowed").
+	if host.remove_weapon then
+		function RemoveWeaponFromPed(ped, weapon) return host.remove_weapon(ped, weapon) end
+		function RemoveAllPedWeapons(ped) return host.remove_all_weapons(ped) end
+	end
+	-- Puts a weapon the player's own ped carries in its hand, by the inventory item itself. SetCurrentPedWeapon is the
+	-- first choice; this is for an item that is in the inventory but on no place of the body, for which it does nothing.
+	-- True once the game was asked (read GetCurrentPedWeapon a moment later; each call starts at the next item when there
+	-- are several), or false and why ("not carried", "refused", "not allowed"). Missing in older clients.
+	if host.draw_weapon then
+		function DrawPedWeapon(ped, weapon) return host.draw_weapon(ped, weapon) end
 	end
 	-- World markers: the game's own marker drawn in the world (VI:MP extension, 64 at most, shared with the game's
 	-- races). CreateWorldMarker(type, x, y, z, rotx, roty, rotz, scalex, scaley, scalez, colour, alpha) returns a
@@ -1051,6 +1539,11 @@ if not IS_SERVER then
 			if remove == nil then remove = false end
 			return host.set_outfit_piece(hash, variant, remove)
 		end
+	end
+	-- RebuildPlayerOutfit: what the player wears, built again as a whole, after pieces put on one by one (a hair colour
+	-- on an NPC model). Returns true once the build started, or false and why.
+	if host.rebuild_outfit then
+		function RebuildPlayerOutfit() return host.rebuild_outfit() end
 	end
 	function SetPlayerOutfitItem(hash, variant)
 		if not host.replace_outfit_item then return false, 'not available' end
@@ -1118,7 +1611,7 @@ if not IS_SERVER then
 	function GetEntityModelNameHash(e) return host.entity_model_name_hash(e) end
 	-- The vehicle models loaded now, each once: { { key = <64-bit key>, nameHash = <joaat>, count = n }, ... }.
 	function GetLoadedVehicleModels() return host.loaded_vehicle_models() end
-	-- Petrol is local game state, not a VI:MP network field. Both native outputs must be
+	-- The petrol of a shared vehicle follows its owner's (client/fuel.h). Both native outputs must be
 	-- written: a missing powertrain must not look like a successfully read empty tank.
 	local function fuelState(vehicle)
 		if type(vehicle) ~= 'number' or not math.tointeger(vehicle) or vehicle <= 0
@@ -1148,6 +1641,40 @@ if not IS_SERVER then
 	end
 	function SetVehicleFuelLevel(vehicle, litres) return setFuel(vehicle, litres, true) end
 	function SetVehicleFuelFraction(vehicle, fraction) return setFuel(vehicle, fraction, false) end
+	-- FiveM's readings of the engine and the gearbox, out of GetVehicleDrivetrain (client/drivetrain.h). As FiveM's:
+	-- reverse is gear 0, the rpm is a fraction of the highest, and a vehicle that cannot be read gives 0.
+	local function drivetrain(vehicle)
+		return math.type(vehicle) == 'integer' and GetVehicleDrivetrain(vehicle) or nil
+	end
+	function GetVehicleCurrentGear(vehicle)
+		local d = drivetrain(vehicle)
+		return d and math.max(0, d.gear) or 0
+	end
+	function GetVehicleNextGear(vehicle)
+		local d = drivetrain(vehicle)
+		return d and math.max(0, d.nextGear) or 0
+	end
+	function GetVehicleHighGear(vehicle)
+		local d = drivetrain(vehicle)
+		return d and d.gears or 0
+	end
+	function GetVehicleCurrentRpm(vehicle)
+		local d = drivetrain(vehicle)
+		return d and math.min(1.0, d.rpm / d.maxRpm) or 0.0
+	end
+	function GetVehicleClutch(vehicle)
+		local d = drivetrain(vehicle)
+		return d and d.clutch or 0.0
+	end
+	function GetVehicleEngineTemperature(vehicle)
+		local d = drivetrain(vehicle)
+		return d and d.temperature or 0.0
+	end
+	-- Forward gears only.
+	function GetVehicleGearRatio(vehicle, gear)
+		local d = drivetrain(vehicle)
+		return d and d.ratios[gear] or 0.0
+	end
 	function GetVehiclePedIsIn(ped, last)
 		if last then
 			local f = nat('GetPlayersLastVehicle')
@@ -1165,6 +1692,7 @@ if not IS_SERVER then
 	-- VI:MP: the pad's buttons (XINPUT_GAMEPAD_* bits, A = 0x1000), or nil (no pad, game not in front).
 	-- Works while a page holds the keyboard, when the game's own pad controls are blocked.
 	function GetGamepadButtons() return host.pad_buttons() end
+	GetGamepadAxes = host.pad_axes
 	-- VI:MP: the game reads no mouse while true (the camera does not turn, clicks do not reach it), for a page that
 	-- keeps the game's input (SetNuiFocusKeepInput) or a resource that drags or aims with the mouse itself. A page
 	-- that holds the cursor without SetNuiFocusKeepInput gets this without asking.
@@ -1174,6 +1702,20 @@ if not IS_SERVER then
 		rawKeys[name] = { down = onDown, up = onUp }
 		host.raw_keymap(name, tonumber(vk) or 0)
 	end
+	-- FiveM's raw keys, by Windows virtual key code (0x45 is E): down, just pressed this frame, just let go, up. Only
+	-- while the game has the keyboard. DisableRawKeyThisFrame hides a key from the IsRawKey* functions until the next
+	-- frame (the game still gets it) and says whether it is down; the IsDisabledRawKey* functions still see it.
+	local function rawKey(vk, ask, disabled) return host.raw_key(math.tointeger(tonumber(vk)) or 0, ask, disabled) end
+	function IsRawKeyDown(vk) return rawKey(vk, 0, false) end
+	function IsRawKeyPressed(vk) return rawKey(vk, 1, false) end
+	function IsRawKeyReleased(vk) return rawKey(vk, 2, false) end
+	function IsRawKeyUp(vk) return rawKey(vk, 3, false) end
+	function IsDisabledRawKeyDown(vk) return rawKey(vk, 0, true) end
+	function IsDisabledRawKeyPressed(vk) return rawKey(vk, 1, true) end
+	function IsDisabledRawKeyReleased(vk) return rawKey(vk, 2, true) end
+	function IsDisabledRawKeyUp(vk) return rawKey(vk, 3, true) end
+	function DisableRawKeyThisFrame(vk) return host.raw_key_disable(math.tointeger(tonumber(vk)) or 0) end
+	GetVimpMovementInput = host.movement_input
 	function __vimp_rawkey(name, down)
 		local k = rawKeys[name]
 		local f = k and (down and k.down or k.up)
@@ -1280,6 +1822,10 @@ function GetCurrentResourceName() return RES end
 function IsDuplicityVersion() return IS_SERVER end
 function GetGameName() return host.get_convar('gamename') or 'fivem' end
 function GetGameTimer() return host.now() end
+-- VI:MP extension: the server's clock in ms, the same on the server and in every game connected to it (the clock the
+-- poses are stamped with). On the server it is exact; in a game it is the estimate from the pings (see
+-- docs/CLIENT-API.md), nil until the first answer. Not GetGameTimer: that one is each side's own uptime.
+function GetVimpServerTime() return host.server_time and host.server_time() or nil end
 function LoadResourceFile(res, path) return host.load_file(res, path) end
 
 -- ---- what a resource keeps on the server (vimp.db beside server.cfg; server/src/db.rs) --------------------------
@@ -1343,28 +1889,107 @@ if IS_SERVER then
 		return ok, why
 	end
 
-	local httpDispatch = {}
-	function __vimp_http(token, status, body, headers, errorData)
-		local cb = httpDispatch[token]
-		if not cb then return end
-		httpDispatch[token] = nil
-		spawn(cb, nil, status, body, headers, errorData)
+	-- HTTP requests from scripts. The host answers with the token it gave when the request was made.
+	local waiting = {}
+	function __vimp_http(token, status, body, headers, err)
+		local answer = waiting[token]
+		waiting[token] = nil
+		if answer then spawn(answer, nil, status, body, headers, err) end
 	end
 	function PerformHttpRequest(url, cb, method, data, headers, options)
-		local followLocation = true
-		if type(options) == 'table' and options.followLocation ~= nil then followLocation = options.followLocation and true or false end
-		local id = host.http_request(tostring(url), tostring(method or 'GET'), tostring(data or ''), type(headers) == 'table' and headers or nil, followLocation)
-		if id ~= -1 then
-			httpDispatch[id] = cb
-		elseif cb then
-			cb(0, nil, {}, 'Failure handling HTTP request')
+		local follow = not (type(options) == 'table' and options.followLocation == false)
+		if type(headers) ~= 'table' then headers = nil end
+		local token = host.http_request(tostring(url), tostring(method or 'GET'), tostring(data or ''), headers, follow)
+		if token == -1 then
+			if cb then cb(0, nil, {}, 'Failure handling HTTP request') end
+			return
+		end
+		waiting[token] = cb
+	end
+	-- The same, for a thread: it waits, and returns what the callback would get.
+	function PerformHttpRequestAwait(url, ...)
+		local done = promise.new()
+		local function answered(...) done:resolve(table.pack(...)) end
+		PerformHttpRequest(url, answered, ...)
+		local got = Citizen.Await(done)
+		return table.unpack(got, 1, got.n)
+	end
+
+	local httpHandler, httpOpen = nil, {}
+	local function callable(f)
+		if type(f) == 'function' then return true end
+		local mt = type(f) == 'table' and getmetatable(f)
+		return mt and mt.__call ~= nil or false
+	end
+	local headerCase = {
+		__index = function(t, k)
+			if type(k) ~= 'string' then return nil end
+			local want = k:lower()
+			for name, v in pairs(t) do
+				if type(name) == 'string' and name:lower() == want then return v end
+			end
+		end,
+	}
+	local function httpClose(token)
+		local open = httpOpen[token]
+		if not open then return nil end
+		httpOpen[token] = nil
+		for _, fn in ipairs(open.fns) do unref(fn) end
+		return open
+	end
+	local errorsFrom, errors = nil, 0
+	local function httpRun(token, res, fn, ...)
+		local ok, err = xpcall(fn, debug.traceback, ...)
+		if ok then return end
+		local now = host.now()
+		if not errorsFrom or now - errorsFrom >= 60000 then errorsFrom, errors = now, 0 end
+		errors = errors + 1
+		if errors <= 10 then host.error(tostring(err)) end
+		if errors == 10 then host.error('SetHttpHandler: 10 errors within a minute, the next ones are not shown until it is over') end
+		if httpOpen[token] then
+			res.writeHead(500)
+			res.send()
 		end
 	end
-	function PerformHttpRequestAwait(url, method, data, headers, options)
-		local p = promise.new()
-		PerformHttpRequest(url, function(...) p:resolve(table.pack(...)) end, method, data, headers, options)
-		local r = Citizen.Await(p)
-		return table.unpack(r, 1, r.n)
+	function SetHttpHandler(handler)
+		if handler ~= nil and not callable(handler) then error('SetHttpHandler: a function is needed', 2) end
+		httpHandler = handler
+		host.http_handler(handler ~= nil)
+	end
+	function __vimp_http_in(token, method, path, headers, body, address)
+		local handler = httpHandler
+		if not handler then return false end
+		local open = {}
+		httpOpen[token] = open
+		local res = {}
+		local req = { address = address, method = method, path = path, headers = setmetatable(headers, headerCase) }
+		function req.setDataHandler(cb)
+			if not callable(cb) then return end
+			CreateThread(function() httpRun(token, res, cb, body) end)
+		end
+		function req.setCancelHandler(cb)
+			if callable(cb) then open.cancel = cb end
+		end
+		function res.writeHead(code, hdrs)
+			if not httpOpen[token] then return end
+			local n = tonumber(code)
+			host.http_reply(token, 'head', n and math.tointeger(n) or 200, type(hdrs) == 'table' and hdrs or nil, nil)
+		end
+		function res.write(data)
+			if not httpOpen[token] or data == nil then return end
+			host.http_reply(token, 'write', 0, nil, tostring(data))
+		end
+		function res.send(data)
+			if not httpClose(token) then return end
+			host.http_reply(token, 'end', 0, nil, data ~= nil and tostring(data) or nil)
+		end
+		open.fns = { req.setDataHandler, req.setCancelHandler, res.writeHead, res.write, res.send }
+		spawn(function() httpRun(token, res, handler, req, res) end, nil)
+		return true
+	end
+	function __vimp_http_cancel(token)
+		local open = httpClose(token)
+		if open and open.cancel then spawn(function() httpRun(token, nil, open.cancel) end, nil) end
 	end
 end
 function GetResourceState(res) return host.resource_state(res) end

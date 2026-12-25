@@ -13,6 +13,8 @@
 // it, with BREAK_ALL_OBJECT_FRAGMENT_BONES; again whenever the object is made anew (it streamed out and in).
 #pragma once
 
+namespace movedsync { void answered(const std::vector<uint8_t>& b); }  // movedsync.h, after this
+
 namespace objsync {
 
 constexpr uint8_t KIND_HELLO_OBJECTS = 42, KIND_OBJ_STATE = 43;
@@ -38,6 +40,7 @@ struct State {
     bool active = false, broken = false;
     std::vector<Rec> remote;
     std::unordered_set<uint64_t> sentKeys;
+    moved::Pace pace;  // ours, told no faster than the server takes them
     uint64_t scanAt = 0, applyAt = 0, sumAt = 0;
     uint32_t sent = 0, received = 0, applied = 0, errors = 0;
 } g;
@@ -59,12 +62,13 @@ inline void reset() {
 
 inline void hello() {
     reset();
-    sendBlob(KIND_HELLO_OBJECTS, {OBJECTS_TRUE_BROKEN});
+    sendBlob(KIND_HELLO_OBJECTS, {static_cast<uint8_t>(OBJECTS_TRUE_BROKEN | moved::OBJECTS_MOVES)});  // movedsync.h
 }
 
 inline bool onBlob(uint8_t kind, const std::vector<uint8_t>& b) {
     if (kind == KIND_HELLO_OBJECTS) {
         g.active = true;
+        movedsync::answered(b);
         logf("objects: server shares broken/looted world objects");
         return true;
     }
@@ -99,7 +103,7 @@ inline bool onBlob(uint8_t kind, const std::vector<uint8_t>& b) {
 
 inline bool readBroken(Entity e, bool& out) {
     __try {
-        out = vh::invoke<BOOL>(kHasBeenBroken, e, FALSE) != 0;
+        out = gta::invoke<BOOL>(kHasBeenBroken, e, FALSE) != 0;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
@@ -107,8 +111,8 @@ inline bool readBroken(Entity e, bool& out) {
 // try 1: the fragment the sender broke (by index); try 2: every bone, for an object the first did not break.
 inline bool applyDamage(Entity e, uint8_t fragIdx, int tryNo) {
     __try {
-        if (tryNo <= 1) vh::invoke<void>(kDamageObjFrag, e, static_cast<int>(fragIdx));
-        else vh::invoke<void>(kBreakAllBones, e);
+        if (tryNo <= 1) gta::invoke<void>(kDamageObjFrag, e, static_cast<int>(fragIdx));
+        else gta::invoke<void>(kBreakAllBones, e);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
@@ -177,6 +181,7 @@ inline void step(Ped me, uint64_t now) {
         // Check if this local object was newly broken.
         if (g.sentKeys.count(k)) continue;
         if (isBroken) {
+            if (!g.pace.take(now)) continue;  // at the next look
             g.sentKeys.insert(k);
             std::vector<uint8_t> body(20, 0);
             std::memcpy(body.data(), &model, 4);

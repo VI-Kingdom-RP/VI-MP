@@ -46,10 +46,12 @@
 //! game keeps the foreground the whole time.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex};
 use std::time::Duration;
 
@@ -71,6 +73,10 @@ use cef_input::CefInput;
 mod native_trace;
 #[path = "game_view.rs"]
 mod game_view;
+#[path = "dui.rs"]
+mod dui;
+#[path = "nui_media.rs"]
+mod media;
 
 // Frame kinds (client/nui.cpp has the same).
 const TO_FILE: u8 = 1;
@@ -98,6 +104,22 @@ const TO_SURFACE_OFF: u8 = 16;
 const TO_PROFILE: u8 = 17;
 const FROM_REQUEST_SURFACE_OFF: u8 = 19;
 const FROM_GAME_VIEW: u8 = 18;
+const TO_ZINDEX: u8 = 19;
+const TO_RAW_ROUTE: u8 = 20;
+// CreateDui (cli/src/dui.rs), numbers apart from the pages'.
+const TO_DUI_OPEN: u8 = 50;
+const TO_DUI_CLOSE: u8 = 51;
+const TO_DUI_URL: u8 = 52;
+const TO_DUI_MESSAGE: u8 = 53;
+const TO_DUI_MOUSE: u8 = 54;
+const FROM_DUI_SURFACE: u8 = 55;
+const FROM_DUI_FAILED: u8 = 56;
+// The microphone and the webcam (nui_media.rs). Ask: id, resource, `mic` or `cam`; answer: id, `1`/`0`; live: resource,
+// microphone `1`/`0`, webcam `1`/`0`; revoke: resource, `mic` or `cam`.
+const FROM_MEDIA_ASK: u8 = 40;
+const TO_MEDIA_ANSWER: u8 = 41;
+const FROM_MEDIA_LIVE: u8 = 42;
+const TO_MEDIA_REVOKE: u8 = 43;
 /// In-game mode: how long the capture may run, with a page shown, before its first picture; past it the window
 /// mode takes over (vimp.asi has not heard FROM_SURFACE yet, so it is still in the window mode).
 const FIRST_PICTURE_WAIT: Duration = Duration::from_secs(10);
@@ -358,14 +380,14 @@ fn game_in_use(any_page: bool, game: isize, game_pid: u32) -> (bool, &'static st
 
 /// How good a top-level window of the game's process is as "the game's window": `None` for one that never is,
 /// otherwise higher is better. The game draws in a visible, unowned window that can be activated. Not in
-/// ViceHook's overlay, the console, nor larp's `larp-backdrop`: a monitor-sized popup (no-activate, hidden most
+/// The client's overlay, the console, nor larp's `larp-backdrop`: a monitor-sized popup (no-activate, hidden most
 /// of the time) that used to win as "the largest window", so the pages covered the whole monitor instead of a
 /// windowed game. larp's own window class wins outright; otherwise the largest client area does.
 fn game_window_rank(class: &str, visible: bool, ex_style: i32, owned: bool, area: i64) -> Option<i64> {
     if !visible || owned || area <= 0 || ex_style & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) != 0 {
         return None;
     }
-    if matches!(class, "ViceHookOverlay" | "ConsoleWindowClass" | "larp-backdrop") {
+    if matches!(class, "VimpOverlay" | "ConsoleWindowClass" | "larp-backdrop") {
         return None;
     }
     Some(if class == "sgaWindowClass" { area + (1 << 40) } else { area })
@@ -415,7 +437,7 @@ fn find_game_window(game_pid: u32) -> isize {
 
 /// Another program's window above this one that hides part of it: a topmost window made after it (a scaler's
 /// picture, an overlay). The desktop, the taskbar, cloaked and invisible windows don't count, nor the game's
-/// process (ViceHook's own topmost overlay: raising over it every tick would fight it) or this one.
+/// process (the client's own topmost overlay: raising over it every tick would fight it) or this one.
 fn covered_above(me: isize, game_pid: u32) -> bool {
     unsafe {
         let mut o = Rect::default();
@@ -542,6 +564,12 @@ enum Ev {
     CefFailed,
     CefMessage(String),
     RootReady,
+    /// A DUI's page has loaded: its number, and whether it is the root page (dui.rs).
+    DuiReady(u32, bool),
+    /// What a resource's page says of its tracks: microphone, webcam.
+    Media(String, bool, bool),
+    /// Whether Windows sees a microphone open in WebView2's processes.
+    MicOpen(Option<bool>),
     Tick,
     Quit(String),
 }
@@ -549,6 +577,106 @@ enum Ev {
 /// Pre-prepared, zero-copy file store keyed by lowercased resource name (O(1) case-insensitive lookup).
 type ResourceStore = Arc<Mutex<HashMap<String, HashMap<String, Arc<[u8]>>>>>;
 type PersonalStore = Arc<Mutex<HashMap<String, HashMap<String, Arc<[u8]>>>>>;
+
+struct NativeCall {
+    args: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequestedEventArgs,
+    deferral: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral,
+    env: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,
+    started: std::time::Instant,
+    resource: String,
+}
+
+#[derive(Default)]
+struct NativeCalls {
+    routes: HashMap<String, HashSet<String>>,
+    pending: HashMap<u32, NativeCall>,
+    next: u32,
+}
+
+impl NativeCalls {
+    fn matches(&self, res: &str, path: &str) -> bool {
+        self.routes.get(res).is_some_and(|routes| {
+            routes.contains(path) || routes.contains(path.split('/').next().unwrap_or(""))
+        })
+    }
+
+    fn allocate(&mut self) -> Option<u32> {
+        for _ in 0..=self.pending.len() {
+            self.next = (self.next.wrapping_add(1) & 0x7fff_ffff) | 0x8000_0000;
+            if !self.pending.contains_key(&self.next) {
+                return Some(self.next);
+            }
+        }
+        None
+    }
+
+}
+
+fn finish_native(native: &Rc<RefCell<NativeCalls>>, id: u32, body: &[u8], metadata: Option<&str>, legacy: bool) {
+    let Some(call) = native.borrow_mut().pending.remove(&id) else { return };
+    let (status, headers, body) = match metadata.and_then(parse_raw_response) {
+        Some((status, headers)) => (status, headers, body),
+        None if legacy && metadata.is_none() => (200, "Content-Type: application/json; charset=UTF-8\r\n".to_string(), body),
+        None => (500, "Content-Type: text/plain\r\n".to_string(), b"invalid NUI callback response".as_slice()),
+    };
+    if let Err(e) = complete_native_call(call, status, &headers, body) {
+        eprintln!("vimp nui: could not complete raw callback: {e}");
+    }
+}
+
+fn complete_native_call(call: NativeCall, status: u16, headers: &str, body: &[u8]) -> windows_core::Result<()> {
+    use windows::Win32::UI::Shell::SHCreateMemStream;
+    use windows_core::HSTRING;
+    let result = unsafe {
+        let stream = if body.is_empty() { None } else { SHCreateMemStream(Some(body)) };
+        call.env.CreateWebResourceResponse(stream.as_ref(), status as i32, &HSTRING::from("NUI"), &HSTRING::from(headers))
+            .and_then(|response| call.args.SetResponse(&response))
+    };
+    let completed = unsafe { call.deferral.Complete() };
+    result.and(completed)
+}
+
+fn parse_raw_response(meta: &str) -> Option<(u16, String)> {
+    use wry::http::header::{HeaderName, HeaderValue};
+    let status: u16 = json_string_or_u64_field(meta, "status")?.parse().ok()?;
+    if !(200..=599).contains(&status) { return None; }
+    let raw = find_json_field(meta, "headers")?.trim_start();
+    if raw.starts_with("[]") { return Some((status, String::new())); }
+    let mut rest = raw.strip_prefix('{')?.trim_start();
+    let mut headers = String::new();
+    while !rest.starts_with('}') {
+        let (name, tail) = take_json_str(rest)?;
+        let name = HeaderName::from_bytes(name.as_bytes()).ok()?;
+        rest = tail.trim_start().strip_prefix(':')?.trim_start();
+        let mut values = Vec::new();
+        if let Some(after) = rest.strip_prefix('[') {
+            rest = after.trim_start();
+            while !rest.starts_with(']') {
+                let (value, tail) = take_json_str(rest)?;
+                values.push(value);
+                rest = tail.trim_start();
+                if rest.starts_with(']') { break; }
+                rest = rest.strip_prefix(',')?.trim_start();
+            }
+            rest = rest.strip_prefix(']')?;
+        } else {
+            let (value, tail) = take_json_str(rest)?;
+            values.push(value);
+            rest = tail;
+        }
+        for value in values {
+            HeaderValue::from_str(&value).ok()?;
+            headers.push_str(name.as_str());
+            headers.push_str(": ");
+            headers.push_str(&value);
+            headers.push_str("\r\n");
+        }
+        rest = rest.trim_start();
+        if rest.starts_with('}') { break; }
+        rest = rest.strip_prefix(',')?.trim_start();
+    }
+    Some((status, headers))
+}
 
 fn insert_resource_file(store: &ResourceStore, res: &str, path: &str, bytes: Vec<u8>) {
     let prepared: Arc<[u8]> = prepare_resource_bytes(res, path, bytes).into();
@@ -591,6 +719,11 @@ impl RootMsg {
         Self { primary: json, fallback: None }
     }
 
+    fn zindex(res: &str, value: &str) -> Option<Self> {
+        let index = value.parse::<i32>().ok()?;
+        Some(Self::plain(format!(r#"{{"t":"zindex","res":{},"index":{index}}}"#, js_str(res))))
+    }
+
     fn with_raw_data(kind: &str, key: &str, name: &str, raw_json: &str) -> Self {
         let trimmed = raw_json.trim();
         let data = if trimmed.is_empty() { "null" } else { trimmed };
@@ -623,8 +756,8 @@ impl Browser {
 }
 
 fn post_root_msg(browser: &Browser, msg: &RootMsg) {
-    let webview = match browser {
-        Browser::WebView2(view) => view,
+    match browser {
+        Browser::WebView2(view) => post_webview_msg(view, msg),
         Browser::Cef(host) => {
             if let Some(fallback) = &msg.fallback {
                 host.post_json(&format!(
@@ -634,9 +767,12 @@ fn post_root_msg(browser: &Browser, msg: &RootMsg) {
             } else {
                 host.post_json(&msg.primary);
             }
-            return;
         }
-    };
+    }
+}
+
+/// The same to a WebView2 page (the root, or a DUI's).
+fn post_webview_msg(webview: &wry::WebView, msg: &RootMsg) {
     use windows_core::HSTRING;
     use wry::WebViewExtWindows;
     let Ok(core) = (unsafe { webview.controller().CoreWebView2() }) else {
@@ -775,10 +911,17 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
     let data = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("ViMP").join("nui"));
     let served = files.clone();
     let cfx_files = files.clone();
+    let native = Rc::new(RefCell::new(NativeCalls::default()));
     let calls = writer.clone();
     let call_ids = Arc::new(Mutex::new(CallIds::default()));
     let ids_for_webview = call_ids.clone();
     let ready_proxy = event_loop.create_proxy();
+    // For cli/tests/nui_media.rs and nui_dui.rs. WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS in an
+    // elevated process, which GitHub's runners are.
+    let browser_args = surface_mode.then(|| {
+        let fake = if args.iter().any(|a| a == "--fake-media") { " --use-fake-device-for-media-stream" } else { "" };
+        format!("{SURFACE_BROWSER_ARGS}{fake}")
+    });
     let make_webview = |web: &mut WebContext, off_screen: bool| -> Result<Browser,String> {
     let (served, served_personal, cfx_files, calls, ready_proxy) =
         (served.clone(), served_personal.clone(), cfx_files.clone(), calls.clone(), ready_proxy.clone());
@@ -789,7 +932,7 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
         .with_custom_protocol("nui".into(), move |_id, req| serve(&served, req))
         .with_custom_protocol("personal".into(), move |_id, req| serve_personal(&served_personal, req))
         .with_ipc_handler(move |req: Request<String>| {
-            handle_ipc(&calls, &ready_proxy, &web_ids, req.body());
+            handle_ipc(&calls, &ready_proxy, Some(&web_ids), req.body());
         })
         .with_new_window_req_handler(|url, _features| {
             // Never WebView2's own popup window: the address, if allowed, goes to Windows.
@@ -807,21 +950,17 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
         .with_devtools(std::env::var_os("VIMP_NUI_DEVTOOLS").is_some())
         .with_url("http://nui.localhost/");
     // In-game mode: the window is off-screen, so Chromium must not count it as hidden (it would stop drawing and
-    // slow the pages' timers). wry's own defaults are kept.
-    let builder = if off_screen {
+    // slow the pages' timers).
+    let builder = if let Some(args) = browser_args.clone().filter(|_| off_screen) {
         use wry::WebViewBuilderExtWindows;
-        builder.with_additional_browser_args(
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
-             --disable-backgrounding-occluded-windows --disable-renderer-backgrounding \
-             --disable-background-timer-throttling",
-        )
+        builder.with_additional_browser_args(args)
     } else {
         builder
     };
     let webview = builder
         .build(&window)
         .map_err(|e| format!("nui: cannot start WebView2 (is the WebView2 runtime installed?): {e}"))?;
-    install_cfx_nui_protocol(&webview, cfx_files);
+    install_cfx_nui_protocol(&webview, cfx_files, native.clone(), writer.clone());
     if std::env::var_os("VIMP_NUI_DEVTOOLS").is_none() {
         game_like(&webview);
     }
@@ -870,6 +1009,14 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
             Browser::Cef(host) => { host.hidden(true); }
         }
     }
+    let mut duis = dui::Duis::new(files.clone(), native.clone(), writer.clone(), event_loop.create_proxy(), browser_args.clone());
+    duis.pictures = !args.iter().any(|a| a == "--no-dui-pictures");
+    // The microphone and the webcam: WebView2's permission prompt (nui_media.rs). Pages in CEF get neither.
+    let mut media = match &webview {
+        Browser::WebView2(view) => media::install(view, writer.clone()),
+        Browser::Cef(_) => media::none(writer.clone()),
+    };
+    let media_proxy = event_loop.create_proxy();
     if let Browser::WebView2(view) = &webview {
         game_view::install(view, writer.clone(), views.clone());
     }
@@ -1023,7 +1170,7 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
         }
     }
 
-    let code = event_loop.run_return(|event, _, flow| {
+    let code = event_loop.run_return(|event, target, flow| {
         *flow = ControlFlow::Wait;
         let ev = match event {
             Event::UserEvent(ev) => ev,
@@ -1089,7 +1236,7 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
                                 queue_full_logged = false;
                             }
                         }
-                        _ => handle_ipc(&writer, &cef_events, &call_ids, &msg),
+                        _ => handle_ipc(&writer, &cef_events, Some(&call_ids), &msg),
                     }
                 }
             }
@@ -1106,6 +1253,13 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
                     queue_full_logged = false;
                 }
             }
+            Ev::DuiReady(id, root) => duis.ready(id, root),
+            Ev::Media(res, mic, cam) => media.report(&res, mic, cam),
+            Ev::MicOpen(open) => {
+                for m in media.opened(open) {
+                    post_root_msg(&webview, &m);
+                }
+            }
             Ev::Tick => {
                 if profile.as_ref().is_some_and(native_trace::TraceRecorder::expired) {
                     finish_profile(&writer, profile.take());
@@ -1119,6 +1273,17 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
                     }
                     seen_frames = frames;
                 }
+                duis.tick();
+                let expired: Vec<u32> = native.borrow().pending.iter()
+                    .filter(|(_, c)| c.started.elapsed() >= Duration::from_secs(30))
+                    .map(|(id, _)| *id).collect();
+                for id in expired { finish_native(&native, id, b"", None, false); }
+                media.tick(|pids| {
+                    let proxy = media_proxy.clone();
+                    std::thread::spawn(move || {
+                        let _ = proxy.send_event(Ev::MicOpen(media::mic_open(&pids)));
+                    });
+                });
                 // Which window is the game's is asked again once a second (or right away if the current
                 // handle disappeared, e.g. fullscreen/borderless toggle): the one vimp.asi passed can be
                 // another window of the game (larp's monitor-sized backdrop), or the game can remake its own.
@@ -1190,6 +1355,7 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
                         if let Browser::WebView2(view) = &webview {
                             if was_cef {
                                 game_view::install(view, writer.clone(), views.clone());
+                                media = media::install(view, writer.clone());
                             }
                             if !try_wgc { views.lock().unwrap().disable(); }
                             if try_wgc { cdp(view, "Emulation.setFocusEmulationEnabled", r#"{"enabled":true}"#); }
@@ -1286,6 +1452,7 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
                             me,
                             format!("Local\\vimp-nui-surface-{me_pid}"),
                             frame_event.clone().expect("made with surface_mode"),
+                            crate::nui_surface::MIN_PICTURE_INTERVAL_100NS,
                             announce,
                             log,
                         ) {
@@ -1386,7 +1553,12 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
                     }
                     TO_DROP => {
                         let res = s(0);
+                        let expired: Vec<u32> = native.borrow().pending.iter()
+                            .filter(|(_, c)| c.resource.eq_ignore_ascii_case(&res))
+                            .map(|(id, _)| *id).collect();
+                        for id in expired { finish_native(&native, id, b"", None, false); }
                         pages.remove(&res);
+                        media.drop_page(&res);
                         views.lock().unwrap().drop_page(&res);
                         files.lock().unwrap().remove(&res.to_ascii_lowercase());
                         if let Some(eff) = focus.drop_resource(&res) {
@@ -1401,6 +1573,17 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
                     }
                     TO_MESSAGE => {
                         emit(RootMsg::with_raw_data("msg", "res", &s(0), &s(1)));
+                    }
+                    TO_MEDIA_ANSWER => media.answer(s(0).parse().unwrap_or(0), s(1) == "1"),
+                    TO_MEDIA_REVOKE => {
+                        if let Some(msg) = media::Kind::parse(&s(1)).and_then(|kind| media.revoke(&s(0), kind)) {
+                            emit(msg);
+                        }
+                    }
+                    TO_ZINDEX => {
+                        if let Some(msg) = RootMsg::zindex(&s(0), &s(1)) {
+                            emit(msg);
+                        }
                     }
                     TO_FOCUS => {
                         let (res, kb, cursor) = (s(0), s(1) == "1", s(2) == "1");
@@ -1454,17 +1637,26 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
                     }
                     TO_REPLY => {
                         let wire_id = s(0).parse::<u32>().unwrap_or(0);
-                        if let Some((id, start)) = call_ids.lock().unwrap().pending.remove(&wire_id) {
-                            if let Some(trace) = &mut profile {
-                                let duration = start.elapsed();
-                                if duration <= trace.elapsed() {
-                                    trace.record(native_trace::Event::CallbackRoundTrip { duration });
+                        if wire_id & 0x8000_0000 != 0 {
+                            let meta = f.get(2).and_then(|b| std::str::from_utf8(b).ok());
+                            finish_native(&native, wire_id, f.get(1).map_or(&[], Vec::as_slice), meta, f.get(2).is_none());
+                            return;
+                        }
+                        let raw = f.get(2).is_some();
+                        let text = if raw { base64(f.get(1).map_or(&[], Vec::as_slice)) } else { s(1) };
+                        let metadata = f.get(2).map(|_| format!(r#","metadata":{},"binary":true"#, js_str(&s(2)))).unwrap_or_default();
+                        let reply = |id: &str| format!(r#"{{"t":"reply","id":{id},"text":{}{metadata}}}"#, js_str(&text));
+                        if !duis.reply(wire_id, reply) {
+                            // The page's own number: a late reply after a browser replacement completes nothing.
+                            if let Some((id, start)) = call_ids.lock().unwrap().pending.remove(&wire_id) {
+                                if let Some(trace) = &mut profile {
+                                    let duration = start.elapsed();
+                                    if duration <= trace.elapsed() {
+                                        trace.record(native_trace::Event::CallbackRoundTrip { duration });
+                                    }
                                 }
+                                emit(RootMsg::plain(reply(&id.to_string())));
                             }
-                            emit(RootMsg::plain(format!(
-                                r#"{{"t":"reply","id":{id},"text":{}}}"#,
-                                js_str(&s(1))
-                            )));
                         }
                     }
                     TO_DEVTOOLS => {
@@ -1500,6 +1692,29 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
                             fall_back = Some(("vimp.asi cannot show the pictures (vimp.log says why)".into(), false));
                         }
                     }
+                    TO_RAW_ROUTE => {
+                        let (res, name) = (s(0).to_ascii_lowercase(), s(1));
+                        if !valid_resource_name(&res) || name.is_empty() { return; }
+                        let mut native = native.borrow_mut();
+                        if s(2) == "1" {
+                            native.routes.entry(res.clone()).or_default().insert(name.clone());
+                        } else if let Some(routes) = native.routes.get_mut(&res) {
+                            routes.remove(&name);
+                            if routes.is_empty() { native.routes.remove(&res); }
+                        }
+                        drop(native);
+                        let json = raw_route_json(&res, &name, s(2) == "1");
+                        duis.raw_route(&json);
+                        emit(RootMsg::plain(json));
+                    }
+                    TO_DUI_OPEN => {
+                        let n = |i: usize| s(i).parse::<u32>().unwrap_or(0);
+                        duis.create(target, &mut web, n(0), &s(1), n(2), n(3));
+                    }
+                    TO_DUI_CLOSE => duis.destroy(s(0).parse().unwrap_or(0)),
+                    TO_DUI_URL => duis.navigate(s(0).parse().unwrap_or(0), &s(1)),
+                    TO_DUI_MESSAGE => duis.message(s(0).parse().unwrap_or(0), &s(1)),
+                    TO_DUI_MOUSE => duis.mouse(s(0).parse().unwrap_or(0), &s(1), &s(2), &s(3)),
                     _ => {}
                 }
             }
@@ -1507,6 +1722,10 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
     });
     finish_profile(&writer, profile.take());
     if code == 0 { Ok(()) } else { Err(format!("NUI event loop returned {code}")) }
+}
+
+fn raw_route_json(res: &str, name: &str, enabled: bool) -> String {
+    format!(r#"{{"t":"rawroute","res":{},"name":{},"enabled":{enabled}}}"#, js_str(res), js_str(name))
 }
 
 /// Intercepts `https://cfx-nui-<resource>/<path>` inside WebView2 so every resource runs in its own isolated
@@ -1696,7 +1915,7 @@ fn shell_open_url(url: &str) -> bool {
     unsafe { ShellExecuteW(std::ptr::null_mut(), wide("open").as_ptr(), wide(url).as_ptr(), std::ptr::null(), std::ptr::null(), 1) as isize > 32 }
 }
 
-fn install_cfx_nui_protocol(webview: &wry::WebView, files: ResourceStore) {
+fn install_cfx_nui_protocol(webview: &wry::WebView, files: ResourceStore, native: Rc<RefCell<NativeCalls>>, writer: Arc<Mutex<TcpStream>>) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2_2, ICoreWebView2_22, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
         COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
@@ -1747,6 +1966,66 @@ fn install_cfx_nui_protocol(webview: &wry::WebView, files: ResourceStore) {
                 };
                 let origin = get_header("Origin");
                 let range = get_header("Range");
+                let (res, name) = parse_cfx_url(&uri).unwrap();
+                if !origin_is_personal(origin.as_deref()) && native.borrow().matches(&res, &name) {
+                    let mut raw_headers = Vec::new();
+                    let mut all_headers: HashMap<String, String> = HashMap::new();
+                    let iter = headers.GetIterator()?;
+                    let mut has = windows_core::BOOL::default();
+                    iter.HasCurrentHeader(&mut has)?;
+                    while has.as_bool() {
+                        let (mut k, mut v) = (PWSTR::null(), PWSTR::null());
+                        iter.GetCurrentHeader(&mut k, &mut v)?;
+                        let (k, v) = (take_pwstr(k).to_ascii_lowercase(), take_pwstr(v));
+                        all_headers.entry(k.clone()).and_modify(|s| { s.push_str(", "); s.push_str(&v); }).or_insert_with(|| v.clone());
+                        raw_headers.push(format!(r#"{{"key":{},"value":{}}}"#, js_str(&k), js_str(&v)));
+                        iter.MoveNext(&mut has)?;
+                    }
+                    let header_json = all_headers.iter().map(|(k, v)| format!("{}:{}", js_str(k), js_str(v))).collect::<Vec<_>>().join(",");
+                    let query = uri.split_once('?').map(|(_, q)| format!("?{}", q.split('#').next().unwrap_or(""))).unwrap_or_default();
+                    let source = origin.as_deref().and_then(parse_cfx_url)
+                        .or_else(|| get_header("Referer").and_then(|r| parse_cfx_url(&r)))
+                        .map(|(r, _)| r);
+                    let source_field = source.map(|r| format!(r#","resource":{}"#, js_str(&r))).unwrap_or_default();
+                    let mut body = Vec::new();
+                    if let Ok(stream) = req.Content() {
+                        loop {
+                            let mut buffer = [0u8; 16384];
+                            let mut read = 0u32;
+                            stream.Read(buffer.as_mut_ptr().cast(), buffer.len() as u32, Some(&mut read)).ok()?;
+                            if read == 0 { break; }
+                            body.extend_from_slice(&buffer[..read as usize]);
+                            if body.len() > MAX_FRAME_BYTES / 2 {
+                                eprintln!("vimp nui: raw callback request exceeds the frame limit");
+                                return Err(windows_core::Error::from_hresult(windows_core::HRESULT(0x8007000eu32 as i32)));
+                            }
+                        }
+                    }
+                    let metadata = format!(r#"{{"method":{},"query":{},"headers":{{{}}},"rawHeaders":[{}],"body64":{}{} }}"#,
+                        js_str(&method), js_str(&query), header_json, raw_headers.join(","), js_str(&base64(&body)), source_field);
+                    let text = if body.is_empty() { "{}".to_string() } else { String::from_utf8_lossy(&body).to_string() };
+                    let mut calls = native.borrow_mut();
+                    let Some(id) = calls.allocate() else { return Ok(()) };
+                    let id_text = id.to_string();
+                    let fields = [res.as_bytes(), name.as_bytes(), text.as_bytes(), id_text.as_bytes(), metadata.as_bytes()];
+                    if 1 + fields.iter().map(|f| f.len() + 4).sum::<usize>() > MAX_FRAME_BYTES {
+                        eprintln!("vimp nui: raw callback request exceeds the frame limit");
+                        return Err(windows_core::Error::from_hresult(windows_core::HRESULT(0x8007000eu32 as i32)));
+                    }
+                    let deferral = args.GetDeferral()?;
+                    calls.pending.insert(id, NativeCall { args: args.clone(), deferral, env: env.clone(), started: std::time::Instant::now(), resource: res.clone() });
+                    drop(calls);
+                    if let Err(e) = send_checked(&writer, FROM_CALL, &fields) {
+                        eprintln!("vimp nui: could not send raw callback: {e}");
+                        let call = native.borrow_mut().pending.remove(&id);
+                        if let Some(call) = call {
+                            if let Err(e) = complete_native_call(call, 503, "Content-Type: text/plain\r\n", b"NUI callback unavailable") {
+                                eprintln!("vimp nui: could not complete raw callback: {e}");
+                            }
+                        }
+                    }
+                    return Ok(());
+                }
                 let resp = serve_cfx_parts(&files, &method, &uri, origin.as_deref(), range.as_deref());
                 let mut hdr_text = String::with_capacity(192);
                 for (name, value) in &resp.headers {
@@ -1944,23 +2223,28 @@ impl CallIds {
     }
 }
 
+/// `ids`: the root's own numbering of its callbacks (None for a DUI, which numbers its own).
 fn handle_ipc(
     calls: &Arc<Mutex<TcpStream>>, proxy: &tao::event_loop::EventLoopProxy<Ev>,
-    ids: &Arc<Mutex<CallIds>>, raw: &str,
+    ids: Option<&Arc<Mutex<CallIds>>>, raw: &str,
 ) {
     match parse_ipc(raw) {
         Some(IpcMsg::RootReady) => {
             let _ = proxy.send_event(Ev::RootReady);
         }
-        Some(IpcMsg::Call { id, res, name, body }) => {
+        Some(IpcMsg::Call { id, res, name, body, metadata }) => {
             if !valid_resource_name(&res) {
                 return;
             }
             let Ok(browser_id) = id.parse::<u32>() else { return };
             // Do not reuse browser-local IDs after a renderer replacement. A late reply
             // from the game must never complete a new backend's callback.
-            if let Some(wire_id) = ids.lock().unwrap().register(browser_id) {
-                send(calls, FROM_CALL, &[res.as_bytes(), name.as_bytes(), body.as_bytes(), wire_id.to_string().as_bytes()]);
+            let wire_id = match ids { Some(ids) => ids.lock().unwrap().register(browser_id), None => Some(browser_id) };
+            if let Some(wire_id) = wire_id {
+                let wire = wire_id.to_string();
+                let mut fields = vec![res.as_bytes(), name.as_bytes(), body.as_bytes(), wire.as_bytes()];
+                if let Some(ref metadata) = metadata { fields.push(metadata.as_bytes()); }
+                send(calls, FROM_CALL, &fields);
             }
         }
         Some(IpcMsg::Say { res, level, msg }) => {
@@ -1972,6 +2256,9 @@ fn handle_ipc(
         }
         Some(IpcMsg::OpenUrl { url }) => {
             open_external(&url);
+        }
+        Some(IpcMsg::Media { res, mic, cam }) => {
+            let _ = proxy.send_event(Ev::Media(res, mic, cam));
         }
         Some(IpcMsg::Log { res, msg, stack }) => {
             if !valid_resource_name(&res) {
@@ -1994,8 +2281,9 @@ fn handle_ipc(
 enum IpcMsg {
     RootReady,
     Say { res: String, level: String, msg: String },
-    Call { id: String, res: String, name: String, body: String },
+    Call { id: String, res: String, name: String, body: String, metadata: Option<String> },
     OpenUrl { url: String },
+    Media { res: String, mic: bool, cam: bool },
     Log { res: String, msg: String, stack: Option<String> },
 }
 
@@ -2014,6 +2302,12 @@ fn parse_ipc(raw: &str) -> Option<IpcMsg> {
             res: json_string_field(raw, "res")?,
             name: json_string_field(raw, "name")?,
             body: json_string_field(raw, "body").unwrap_or_else(|| "{}".to_string()),
+            metadata: json_string_field(raw, "metadata"),
+        }),
+        "media" => Some(IpcMsg::Media {
+            res: json_string_field(raw, "res")?,
+            mic: json_string_or_u64_field(raw, "mic")? == "1",
+            cam: json_string_or_u64_field(raw, "cam")? == "1",
         }),
         "open_url" => Some(IpcMsg::OpenUrl { url: json_string_field(raw, "url")? }),
         "log" => Some(IpcMsg::Log {
@@ -2232,6 +2526,12 @@ fn open_external(url: &str) {
 }
 
 fn send(w: &Arc<Mutex<TcpStream>>, kind: u8, fields: &[&[u8]]) {
+    if let Err(e) = send_checked(w, kind, fields) {
+        eprintln!("vimp nui: could not send frame {kind}: {e}");
+    }
+}
+
+fn send_checked(w: &Arc<Mutex<TcpStream>>, kind: u8, fields: &[&[u8]]) -> std::io::Result<()> {
     let mut body = vec![kind];
     for f in fields {
         body.extend_from_slice(&(f.len() as u32).to_le_bytes());
@@ -2239,7 +2539,64 @@ fn send(w: &Arc<Mutex<TcpStream>>, kind: u8, fields: &[&[u8]]) {
     }
     let mut out = (body.len() as u32).to_le_bytes().to_vec();
     out.extend_from_slice(&body);
-    let _ = w.lock().unwrap().write_all(&out);
+    w.lock().unwrap().write_all(&out)
+}
+
+#[cfg(test)]
+#[test]
+fn send_checked_reports_a_closed_socket() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let _peer = listener.accept().unwrap();
+    socket.shutdown(std::net::Shutdown::Write).unwrap();
+    let writer = Arc::new(Mutex::new(socket));
+    assert!(send_checked(&writer, FROM_CALL, &[b"request"]).is_err());
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let a = chunk[0];
+        let b = chunk.get(1).copied().unwrap_or(0);
+        let c = chunk.get(2).copied().unwrap_or(0);
+        out.push(DIGITS[(a >> 2) as usize] as char);
+        out.push(DIGITS[(((a & 3) << 4) | (b >> 4)) as usize] as char);
+        out.push(if chunk.len() > 1 { DIGITS[(((b & 15) << 2) | (c >> 6)) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { DIGITS[(c & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+#[cfg(test)]
+#[test]
+fn base64_raw_nui_bytes() {
+    assert_eq!(base64(&[]), "");
+    assert_eq!(base64(b"a"), "YQ==");
+    assert_eq!(base64(b"ab"), "YWI=");
+    assert_eq!(base64(b"abc"), "YWJj");
+    assert_eq!(base64(&[0, 255, 128, 65]), "AP+AQQ==");
+}
+
+#[cfg(test)]
+#[test]
+fn raw_nui_route_and_response_validation() {
+    let mut native = NativeCalls::default();
+    native.routes.entry("shop".into()).or_default().insert("api".into());
+    assert!(native.matches("shop", "api/item"));
+    assert!(native.matches("shop", "api"));
+    assert!(!native.matches("shop", "apix/item"));
+    assert!(!native.matches("other", "api"));
+    assert_eq!(native.allocate(), Some(0x8000_0001));
+    native.next = u32::MAX;
+    assert_eq!(native.allocate(), Some(0x8000_0000));
+    let (status, headers) = parse_raw_response(r#"{"status":201,"headers":{"x-one":"a","x-multi":["b","c"]}}"#).unwrap();
+    assert_eq!(status, 201);
+    assert!(headers.contains("x-one: a\r\n"));
+    assert!(headers.contains("x-multi: b\r\nx-multi: c\r\n"));
+    assert!(parse_raw_response(r#"{"status":99,"headers":{}}"#).is_none());
+    assert!(parse_raw_response(r#"{"status":200,"headers":{"x-ok":"a\r\nbad: b"}}"#).is_none());
+    assert_eq!(parse_raw_response(r#"{"status":200,"headers":[]}"#), Some((200, String::new())));
 }
 
 /// A resource name the game may send: 1 to 64 of A-Z a-z 0-9 _ - (client/script_guard.h).
@@ -2405,9 +2762,11 @@ fn prepare_resource_bytes(res: &str, file: &str, bytes: Vec<u8>) -> Vec<u8> {
         let raw = String::from_utf8_lossy(&bytes);
         let rewritten = rewrite_nui_urls(&raw);
         let shim = format!(
-            "<script>{}\n{}</script>",
+            "<script>{}\n{}\n{}\n{}</script>",
             include_str!("game_view.js"), // first: it keeps the browser's own fetch
-            SHIM.replace("__RES__", &js_str(res))
+            SHIM.replace("__RES__", &js_str(res)),
+            include_str!("nui_widgets.js"),
+            include_str!("nui_media.js")
         );
         let at = find_html_inject_offset(&rewritten);
         let mut out = String::with_capacity(rewritten.len() + shim.len());
@@ -2730,31 +3089,40 @@ iframe.focus{pointer-events:auto;z-index:1000000}
 iframe.inspect{pointer-events:auto}
 iframe.personal{z-index:0;pointer-events:none}iframe.personal.hide{visibility:hidden}
 </style></head><body><script>
-const frames={},calls=new Map(),CALL_TIMEOUT=30000;let next=1,order=0,focusState={res:'',kb:false,cursor:false};
+const frames={},calls=new Map(),rawRoutes=new Map(),CALL_TIMEOUT=30000;let next=1,order=0,focusState={res:'',kb:false,cursor:false};
 const callLimitPerFrame=128,totalCallLimit=2048;
 const deliver=(fr,d)=>{try{fr.el.contentWindow.postMessage(d,fr.origin)}catch(e){}};
 const forgetCall=id=>{const c=calls.get(id);if(!c)return;
  calls.delete(id);c.frame.pending.delete(c.key);clearTimeout(c.timer);return c};
-const replyCall=(id,text,error)=>{const c=forgetCall(id);if(!c||frames[c.frame.res]!==c.frame)return;
- deliver(c.frame,{__vimpReply:1,id:c.localId,gen:c.gen,text:text==null||text===''?'{}':String(text),error})};
+const replyCall=(id,text,error,metadata,binary)=>{const c=forgetCall(id);if(!c||frames[c.frame.res]!==c.frame)return;
+ deliver(c.frame,{__vimpReply:1,id:c.localId,gen:c.gen,text:metadata!==undefined?String(text==null?'':text):text==null||text===''?'{}':String(text),error,metadata,binary})};
+const layerFrames=()=>{const list=Object.values(frames),explicit=list.some(fr=>fr.explicit);
+ if(explicit){list.sort((a,b)=>a.z-b.z||a.order-b.order);
+  list.forEach((fr,i)=>{fr.el.style.zIndex=String(i+1)})}
+ else for(const fr of list){const on=fr.res===focusState.res&&(focusState.kb||focusState.cursor);
+  fr.el.style.zIndex=on?'1000000':String(fr.order)}};
 const applyFrameFocus=fr=>{const on=fr.res===focusState.res&&(focusState.kb||focusState.cursor);
- fr.el.classList.toggle('focus',on&&focusState.cursor);fr.el.style.zIndex=on?'1000000':String(fr.z);
+ fr.el.classList.toggle('focus',on&&focusState.cursor);
  if(on&&focusState.kb&&fr.ready){fr.el.focus();try{fr.el.contentWindow.focus()}catch(e){}}};
 const markReady=fr=>{if(fr.ready)return;fr.ready=true;for(const m of fr.q)deliver(fr,m);fr.q.length=0;applyFrameFocus(fr)};
 window.__vimpPage=(res,url,origin)=>{__vimpDrop(res);const el=document.createElement('iframe');
- el.setAttribute('allowtransparency','true');el.setAttribute('allow','clipboard-read; clipboard-write; autoplay');
- const fr={res,el,origin:origin||new URL(url,location.href).origin,ready:false,q:[],pending:new Map(),z:++order};
- frames[res]=fr;el.style.zIndex=String(fr.z);
+ el.setAttribute('allowtransparency','true');el.setAttribute('allow','clipboard-read; clipboard-write; autoplay; microphone; camera');
+ el.name='vimp-res:'+res;
+ const fr={res,el,url,origin:origin||new URL(url,location.href).origin,ready:false,q:[],pending:new Map(),z:0,order:++order,explicit:false};
+ frames[res]=fr;layerFrames();
  el.onload=()=>markReady(fr);
  el.src=url;document.body.appendChild(el)};
 window.__vimpDrop=res=>{const fr=frames[res];if(fr){
  for(const id of fr.pending.values())forgetCall(id);
  fr.el.remove();delete frames[res]}
- if(focusState.res===res)focusState={res:'',kb:false,cursor:false}};
+ if(focusState.res===res)focusState={res:'',kb:false,cursor:false};layerFrames()};
+window.__vimpReload=res=>{const fr=frames[res];if(!fr)return;const focus=focusState;
+ __vimpPage(res,fr.url,fr.origin);const now=frames[res];now.z=fr.z;now.order=fr.order;now.explicit=fr.explicit;
+ __vimpFocus(focus.res,focus.kb,focus.cursor)};
 window.__vimpMsg=(res,data)=>{const fr=frames[res];if(!fr)return;
  if(fr.ready)deliver(fr,data);else{if(fr.q.length>=256)fr.q.shift();fr.q.push(data)}};
 window.__vimpFocus=(res,kb,cursor)=>{focusState={res:kb||cursor?res:'',kb:!!kb,cursor:!!cursor};
- for(const k in frames){if(frames[k])applyFrameFocus(frames[k])}};
+ for(const k in frames){if(frames[k])applyFrameFocus(frames[k])}layerFrames()};
 // DevTools' element picker over the game (CEF, inspect_pointer.h): the page under the mouse takes it although it has no
 // focus. Pages lie over each other, all as big as the window, so each says how small its smallest visible element at
 // that point is, and the smallest wins. x and y: 0 to 1; negative when it ends.
@@ -2764,7 +3132,12 @@ window.__vimpInspect=(x,y)=>{if(x<0||focusState.cursor){pickRound++;pickBest=nul
  const now=performance.now();if(now-pickTime<50)return;pickTime=now;
  if(pickRound)setPick(pickBest&&frames[pickBest.fr.res]===pickBest.fr?pickBest.fr:null);
  pickBest=null;pickRound++;for(const k in frames){if(frames[k].ready)deliver(frames[k],{__vimpAt:pickRound,x,y})}};
-window.__vimpReply=(id,text)=>replyCall(id,text);
+window.__vimpZindex=(res,index)=>{const fr=frames[res];if(!fr||!Number.isInteger(index)||index< -2147483648||index>2147483647)return;
+ fr.z=index;fr.explicit=true;layerFrames()};
+window.__vimpReply=(id,text,metadata,binary)=>replyCall(id,text,undefined,metadata,binary);
+window.__vimpRawRoute=(res,name,enabled)=>{res=res.toLowerCase();let routes=rawRoutes.get(res);
+ if(enabled){if(!routes){routes=new Set();rawRoutes.set(res,routes)}routes.add(name)}
+ else if(routes){routes.delete(name);if(!routes.size)rawRoutes.delete(res)}};
 window.addEventListener('message',e=>{const d=e.data;if(!d||typeof d!=='object')return;
  let owner=null;for(const k in frames){const f=frames[k];if(f&&f.el.contentWindow===e.source&&e.origin===f.origin){owner=f;break}}
  if(!owner)return;
@@ -2772,7 +3145,10 @@ window.addEventListener('message',e=>{const d=e.data;if(!d||typeof d!=='object')
  }else if(typeof d.__vimpArea==='number'){
   if(d.n===pickRound&&(!pickBest||d.__vimpArea<pickBest.area||(d.__vimpArea===pickBest.area&&owner.z>pickBest.fr.z)))
    pickBest={fr:owner,area:d.__vimpArea};
-
+ }else if(d.__vimpRouteQuery===1){
+  if(!Number.isSafeInteger(d.id)||d.id<1||typeof d.gen!=='string'||!/^[0-9a-f]{32}$/.test(d.gen)||typeof d.res!=='string'||typeof d.name!=='string')return;
+  const routes=rawRoutes.get(d.res.toLowerCase()),first=d.name.split('/')[0];
+  deliver(owner,{__vimpRouteReply:1,id:d.id,gen:d.gen,raw:!!routes&&(routes.has(d.name)||routes.has(first))});
  }else if(d.__vimpCall===1||d.__vimpCancel===1){
   const localId=d.id,gen=d.gen;
   if(!Number.isSafeInteger(localId)||localId<1||typeof gen!=='string'||!/^[0-9a-f]{32}$/.test(gen))return;
@@ -2781,17 +3157,24 @@ window.addEventListener('message',e=>{const d=e.data;if(!d||typeof d!=='object')
   if(d.__vimpCancel===1){if(previous!==undefined)forgetCall(previous);return}
   if(previous!==undefined)return;
   if(owner.pending.size>=callLimitPerFrame||calls.size>=totalCallLimit){deliver(owner,{__vimpReply:1,id:localId,gen,text:'{}'});return}
-  const ipcId=next++;
+  while(calls.has(next)){next=next===0x7fffffff?1:next+1}
+  const ipcId=next;next=next===0x7fffffff?1:next+1;
   const timer=setTimeout(()=>replyCall(ipcId,'','timeout'),CALL_TIMEOUT);
   owner.pending.set(key,ipcId);
   calls.set(ipcId,{frame:owner,key,localId,gen,timer});
   const target=typeof d.res==='string'&&d.res?d.res:owner.res;
   const name=typeof d.name==='string'?d.name:'';
   const body=d.body==null?'{}':String(d.body);
-  try{window.ipc.postMessage(JSON.stringify({t:'call',id:ipcId,res:target,name,body}))}
+  const m={t:'call',id:ipcId,res:target,name,body};
+  if(d.metadata&&typeof d.metadata==='object'){m.metadata=JSON.stringify({...d.metadata,resource:owner.res})}
+  const enc=new TextEncoder(),size=21+[target,name,body,String(ipcId),m.metadata||''].reduce((n,s)=>n+enc.encode(s).length,0);
+  if(size>64*1024*1024){replyCall(ipcId,'','network');return}
+  try{window.ipc.postMessage(JSON.stringify(m))}
   catch(e){replyCall(ipcId,'','network')}
  }else if(d.__vimpSay===1&&typeof d.msg==='string'){
   window.ipc.postMessage(JSON.stringify({t:'say',res:owner.res,level:String(d.level),msg:d.msg.slice(0,16384)}));
+ }else if(d.__vimpMedia===1){
+  window.ipc.postMessage(JSON.stringify({t:'media',res:owner.res,mic:d.mic===true?1:0,cam:d.cam===true?1:0}));
  }else if(d.__vimpOpenUrl===1&&typeof d.url==='string'){
   window.ipc.postMessage(JSON.stringify({t:'open_url',url:d.url}));
  }else if(d.__vimpLog===1&&typeof d.msg==='string'){
@@ -2813,7 +3196,11 @@ if(window.chrome&&window.chrome.webview){window.chrome.webview.addEventListener(
   case'drop':__vimpDrop(m.res);break;
   case'msg':__vimpMsg(m.res,m.data);break;
   case'focus':__vimpFocus(m.res,m.kb,m.cursor);break;
-  case'reply':__vimpReply(m.id,m.text);break;
+  case'zindex':__vimpZindex(m.res,m.index);break;
+  case'reload':__vimpReload(m.res);break;
+  case'mediastop':if(frames[m.res])deliver(frames[m.res],{__vimpMediaStop:1});break;
+  case'reply':__vimpReply(m.id,m.text,m.metadata,m.binary);break;
+  case'rawroute':__vimpRawRoute(m.res,m.name,m.enabled);break;
   case'ppage':__vimpPPage(m.name,m.url);break;
   case'pdrop':__vimpPDrop(m.name);break;
   case'pmsg':__vimpPMsg(m.name,m.data);break;
@@ -2832,6 +3219,8 @@ window.GetParentResourceName=function(){return R};
 window.invokeNative=function(t,a){if(t==='openUrl'&&typeof a==='string')P.postMessage({__vimpOpenUrl:1,url:a},RO)};
 window.addEventListener('message',function(e){
  if(e.origin==='null'||e.origin==='http://personal.localhost'){e.stopImmediatePropagation();return}
+ if(e.source===P&&e.origin===RO&&e.data&&e.data.__vimpRouteReply===1){
+  var d=e.data,p=d.gen===generation&&pend.get(d.id);if(p)p.route(!!d.raw);e.stopImmediatePropagation();return}
  if(e.source===P&&e.origin===RO&&e.data&&e.data.__vimpReply===1){
   var d=e.data,p=d.gen===generation&&pend.get(d.id);if(p)p.reply(d);e.stopImmediatePropagation();return}
  if(e.source===P&&e.origin===RO&&e.data&&e.data.__vimpAt){e.stopImmediatePropagation();
@@ -2846,9 +3235,10 @@ function sigReady(){setTimeout(function(){try{P.postMessage({__vimpFrameReady:1}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',sigReady,{once:true});else sigReady();
 function aborted(){return new DOMException('The operation was aborted.','AbortError')}
 function timedOut(){return new DOMException('The NUI callback did not reply before the deadline.','TimeoutError')}
-function request(route,body,signal,ms){
- var id=seq++,sent=false,done=false,timer,resolve,reject,listen=false;
+function request(route,body,signal,ms,metadata,rawBody){
+ var id=seq++,sent=false,done=false,timer,resolve,reject,listen=false,resolveRoute;
  var promise=new Promise(function(ok,fail){resolve=ok;reject=fail});
+ var routePromise=new Promise(function(ok){resolveRoute=ok});
  function finish(ok,value,notify){
   if(done)return;done=true;pend.delete(id);clearTimeout(timer);
   if(listen)try{signal.removeEventListener('abort',onAbort)}catch(e){}
@@ -2858,9 +3248,9 @@ function request(route,body,signal,ms){
  }
  function cancel(reason){finish(false,reason,true)}
  function onAbort(){if(signal.aborted)cancel(signal.reason===undefined?aborted():signal.reason)}
- var pending={promise:promise,cancel:cancel,reply:function(d){
+ var pending={promise:promise,cancel:cancel,route:function(raw){resolveRoute(raw)},reply:function(d){
   if(d.error)finish(false,d.error==='timeout'?timedOut():new TypeError('The NUI callback could not be sent.'),false);
-  else finish(true,d.text,false)}};
+  else finish(true,{text:d.text,metadata:d.metadata,binary:d.binary},false)}};
  if(signal!=null){
   if(typeof signal.addEventListener!=='function'||typeof signal.removeEventListener!=='function'){
    cancel(new TypeError('Invalid AbortSignal'));return pending}
@@ -2869,9 +3259,17 @@ function request(route,body,signal,ms){
  }
  if(pend.size>=localCallLimit){finish(true,'{}',false);return pending}
  pend.set(id,pending);timer=setTimeout(function(){cancel(timedOut())},ms);
- Promise.resolve().then(function(){if(!done)return body()}).then(function(value){
+ try{P.postMessage({__vimpRouteQuery:1,id:id,gen:generation,res:route[0],name:route[1]},RO)}catch(e){cancel(e)}
+ routePromise.then(function(raw){if(!done)return Promise.all([body(),raw?rawBody():null]).then(function(v){return [v,raw]})}).then(function(result){
+  if(done)return;
+  var values=result[0],isRaw=result[1];
   if(done)return;sent=true;
-  P.postMessage({__vimpCall:1,id:id,gen:generation,res:route[0],name:route[1],body:value==null?'{}':String(value)},RO)
+  var value=values[0],raw=values[1],message={__vimpCall:1,id:id,gen:generation,res:route[0],name:route[1],body:value==null?'{}':String(value)};
+  if(isRaw){metadata.body64=raw.data;
+   if(raw.contentType&&!metadata.headers['content-type']){
+    metadata.headers['content-type']=raw.contentType;metadata.rawHeaders.push({key:'content-type',value:raw.contentType})}
+   message.metadata=metadata}
+  P.postMessage(message,RO)
  }).catch(cancel);
  return pending;
 }
@@ -2928,7 +3326,7 @@ function cb(u,m){try{u=rw(String(u));var x=new URL(u,location.href);var h=x.host
  if(cfx){if(meth==='GET'||meth==='HEAD'||meth==='OPTIONS')return null;h=h.slice(8)}
  else if(h.indexOf('.')>=0||h==='localhost')return null;
  var name=decodeURIComponent(x.pathname.replace(/^\//,''));if(!name)return null;
- return[h===RL?R:h,name]}catch(e){}return null}
+ return[h===RL?R:h,name,x.search]}catch(e){}return null}
 function readBody(b){if(b==null)return Promise.resolve('{}');
  if(typeof b==='string')return Promise.resolve(b);
  if(typeof URLSearchParams!=='undefined'&&b instanceof URLSearchParams)return Promise.resolve(b.toString());
@@ -2936,7 +3334,23 @@ function readBody(b){if(b==null)return Promise.resolve('{}');
  if(typeof Blob!=='undefined'&&b instanceof Blob)return b.text();
  if(typeof ArrayBuffer!=='undefined'&&(b instanceof ArrayBuffer||ArrayBuffer.isView(b))){try{return Promise.resolve(new TextDecoder().decode(b))}catch(e){}}
  return Promise.resolve(String(b))}
-function resp(t){if(t==null||t==='')t='{}';return new Response(t,{status:200,headers:{'Content-Type':'application/json; charset=UTF-8'}})}
+function bytes64(b){var a=new Uint8Array(b),parts=[];
+ for(var i=0;i<a.length;i+=8192)parts.push(String.fromCharCode.apply(null,a.subarray(i,i+8192)));
+ return btoa(parts.join(''))}
+function readRaw(b){if(b==null)return Promise.resolve({data:''});
+ var req=new Request('https://nui.invalid/',{method:'POST',body:b});
+ return req.arrayBuffer().then(function(bytes){return {data:bytes64(bytes),contentType:req.headers.get('content-type')}})}
+function responseInfo(r){
+ if(r.metadata===undefined)return {text:r.text==null||r.text===''?'{}':r.text,status:200,headers:new Headers({'Content-Type':'application/json; charset=UTF-8'}),legacy:true};
+ var m=JSON.parse(r.metadata),bytes=null,text=r.text==null?'':r.text;
+ if(r.binary){var s=atob(text);bytes=new Uint8Array(s.length);for(var i=0;i<s.length;i++)bytes[i]=s.charCodeAt(i);text=new TextDecoder().decode(bytes)}
+ return {text:text,bytes:bytes,status:m.status,headers:new Headers(m.headers),legacy:false};
+}
+function resp(r){var a=responseInfo(r);return new Response([204,205,304].indexOf(a.status)>=0?null:a.bytes||a.text,{status:a.status,headers:a.headers})}
+function reqInfo(method,query,headers,empty,raw){
+ var all=[],one={};headers.forEach(function(value,key){all.push({key:key,value:value});one[key]=value});
+ return {method:String(method).toUpperCase(),query:query,headers:one,rawHeaders:raw||all,emptyBody:empty};
+}
 var F=window.fetch;window.fetch=function(u,o){
  var isReq=u&&typeof u==='object'&&typeof u.url==='string';
  var url=rw(isReq?u.url:typeof u==='string'?u:String(u));
@@ -2945,27 +3359,33 @@ var F=window.fetch;window.fetch=function(u,o){
  if(!c){if(isReq){if(url!==u.url)return F.call(this,new Request(url,u),o);return F.apply(this,arguments)}
   return F.call(this,url,o)}
  var sig=o&&o.signal!==undefined?o.signal:isReq?u.signal:null;
+ var headers=new Headers(o&&o.headers!==undefined?o.headers:isReq?u.headers:undefined);
+ var empty=!(o&&o.body!=null)&&(!isReq||u.body==null);
  return request(c,function(){
   if(o&&o.body!=null)return readBody(o.body);
   return isReq&&meth.toUpperCase()!=='GET'&&meth.toUpperCase()!=='HEAD'?u.clone().text().then(function(t){return t||'{}'}):'{}';
- },sig,DEADLINE).promise.then(resp)};
+ },sig,DEADLINE,reqInfo(meth,c[2],headers,empty),function(){
+  if(o&&o.body!=null)return readRaw(o.body);
+  if(isReq&&u.body!=null)return u.clone().arrayBuffer().then(function(b){return {data:bytes64(b)}});
+  return readRaw(null);
+ }).promise.then(resp)};
 var X=window.XMLHttpRequest.prototype,O=X.open,S=X.send,H=X.setRequestHeader,A=X.abort,xhrs=new WeakMap();
 var xhrFields=['readyState','status','statusText','response','responseURL','responseText','getResponseHeader','getAllResponseHeaders'];
 function xhrPut(t,k,v){Object.defineProperty(t,k,{value:v,configurable:true})}
 function xhrFinish(t,state,r,event){
  if(xhrs.get(t)!==state||!state.call)return;
+ var load=event==='load',rt=t.responseType||'',info=load?responseInfo(r):null,text=load?info.text:'',rv=load?text:null;
  state.call=null;state.opened=false;
- var load=event==='load',rt=t.responseType||'',rv=load?r:null;
  if(load){
-  if(rt==='json'){try{rv=JSON.parse(r)}catch(e){rv=null}}
-  else if(rt==='arraybuffer'){try{rv=new TextEncoder().encode(r).buffer}catch(e){}}
-  else if(rt==='blob'){rv=new Blob([r],{type:'application/json; charset=UTF-8'})}
+  if(rt==='json'){try{rv=JSON.parse(text)}catch(e){rv=null}}
+  else if(rt==='arraybuffer'){rv=info.bytes?info.bytes.buffer:new TextEncoder().encode(text).buffer}
+  else if(rt==='blob'){rv=new Blob([info.bytes||text],{type:info.headers.get('content-type')||''})}
  }
- xhrPut(t,'readyState',4);xhrPut(t,'status',load?200:0);xhrPut(t,'statusText',load?'OK':'');
+ xhrPut(t,'readyState',4);xhrPut(t,'status',load?info.status:0);xhrPut(t,'statusText',load&&info.legacy?'OK':'');
  xhrPut(t,'response',!load&&(rt===''||rt==='text')?'':rv);xhrPut(t,'responseURL',load?state.url:'');
- if(rt===''||rt==='text')xhrPut(t,'responseText',load?r:'');
- xhrPut(t,'getResponseHeader',function(k){return load&&String(k).toLowerCase()==='content-type'?'application/json; charset=UTF-8':null});
- xhrPut(t,'getAllResponseHeaders',function(){return load?'content-type: application/json; charset=UTF-8\r\n':''});
+ if(rt===''||rt==='text')xhrPut(t,'responseText',text);
+ xhrPut(t,'getResponseHeader',function(k){return load?info.headers.get(k):null});
+ xhrPut(t,'getAllResponseHeaders',function(){if(!load)return '';var h='';info.headers.forEach(function(v,k){h+=k+': '+v+'\r\n'});return h});
  ['readystatechange',event,'loadend'].forEach(function(ev){
   if(xhrs.get(t)===state)t.dispatchEvent(ev==='readystatechange'?new Event(ev):new ProgressEvent(ev))});
  if(event==='abort'&&xhrs.get(t)===state)xhrPut(t,'readyState',0);
@@ -2979,18 +3399,21 @@ X.open=function(m,u){
  var a=Array.prototype.slice.call(arguments),ru=rw(typeof u==='string'?u:String(u));a[1]=ru;
  var c=cb(ru,m||'GET');if(!c)return O.apply(t,a);
  if(a[2]===false)throw new DOMException('NUI callbacks require an asynchronous request.','InvalidAccessError');
- var state={route:c,url:ru,call:null,opened:true};
+ var state={route:c,url:ru,method:m||'GET',headers:new Headers(),rawHeaders:[],call:null,opened:true};
  xhrs.set(t,state);
  // Native open initializes readyState/responseType/timeout without sending a network request.
  try{return O.apply(t,a)}catch(e){if(xhrs.get(t)===state)xhrs.delete(t);throw e}
 };
-X.setRequestHeader=function(){if(!xhrs.has(this))return H.apply(this,arguments)};
+X.setRequestHeader=function(k,v){var state=xhrs.get(this);if(!state)return H.apply(this,arguments);
+ if(!state.opened||state.call)throw new DOMException('The request is not open for headers.','InvalidStateError');
+ state.headers.append(k,v);state.rawHeaders.push({key:String(k).toLowerCase(),value:String(v).trim()})};
 X.send=function(b){
  var t=this,state=xhrs.get(t);if(!state)return S.apply(t,arguments);
  if(!state.opened||state.call)throw new DOMException('The request is not open for sending.','InvalidStateError');
- var call=request(state.route,function(){return readBody(b)},null,t.timeout>0?Math.min(t.timeout,DEADLINE):DEADLINE);
+ var call=request(state.route,function(){return readBody(b)},null,t.timeout>0?Math.min(t.timeout,DEADLINE):DEADLINE,
+  reqInfo(state.method,state.route[2],state.headers,b==null,state.rawHeaders),function(){return readRaw(b)});
  state.call=call;
- call.promise.then(function(r){xhrFinish(t,state,r,'load')},function(e){
+ call.promise.then(function(r){try{xhrFinish(t,state,r,'load')}catch(e){xhrFinish(t,state,null,'error')}},function(e){
   xhrFinish(t,state,null,e&&e.name==='TimeoutError'?'timeout':e&&e.name==='AbortError'?'abort':'error')});
 };
 X.abort=function(){
@@ -3010,10 +3433,21 @@ var SA=Element.prototype.setAttribute;Element.prototype.setAttribute=function(k,
 if(window.CSSStyleDeclaration){
  if(CSSStyleDeclaration.prototype.setProperty){var SP=CSSStyleDeclaration.prototype.setProperty;
   CSSStyleDeclaration.prototype.setProperty=function(p,v,pr){return SP.call(this,p,rwCss(v),pr)}}
- wrapProp(CSSStyleDeclaration,'backgroundImage',rwCss);
- wrapProp(CSSStyleDeclaration,'background',rwCss);
 }
+// Chromium has no accessors for CSS properties on CSSStyleDeclaration.prototype, so `style.backgroundImage = ...` (React's
+// inline styles) cannot be wrapped: the style attribute is watched instead, before the next paint.
+function fixStyle(e){var s=e.getAttribute('style'),n=s&&rwCss(s);if(n&&n!==s&&e.style)e.style.cssText=n}
+if(window.MutationObserver)new MutationObserver(function(ms){ms.forEach(function(m){
+ if(m.type==='attributes')return fixStyle(m.target);
+ m.addedNodes.forEach(function(x){if(x.nodeType===1){fixStyle(x);x.querySelectorAll('[style*="nui:" i]').forEach(fixStyle)}})})})
+ .observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['style']});
 })();"#;
+
+/// Chromium's arguments in in-game mode. Giving any replaces wry's own, so these are wry's (`--disable-features=...`
+/// and `--autoplay-policy`, without which a page has no sound until the player clicks on one) and ours.
+const SURFACE_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
+     --autoplay-policy=no-user-gesture-required \
+     --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling";
 
 #[cfg(test)]
 mod tests {
@@ -3041,6 +3475,15 @@ mod tests {
         assert_eq!(devtools_counter(r#"{"usedSize":4000.0}"#, "usedSize"), Some(4000));
         assert_eq!(devtools_counter(r#"{"usedSize":4e3}"#, "usedSize"), Some(4000));
         assert_eq!(devtools_counter(r#"{"usedSize":1e200}"#, "usedSize"), None);
+    }
+
+    #[test]
+    fn in_game_pages_keep_what_wry_would_have_passed() {
+        // wry 0.58 webview2/mod.rs: its defaults, which with_additional_browser_args replaces.
+        for arg in ["msWebOOUI", "msPdfOOUI", "msSmartScreenProtection", "--autoplay-policy=no-user-gesture-required"] {
+            assert!(SURFACE_BROWSER_ARGS.contains(arg), "{arg}");
+        }
+        assert_eq!(SURFACE_BROWSER_ARGS.matches("--disable-features=").count(), 1, "Chromium reads only one");
     }
 
     #[test]
@@ -3161,6 +3604,15 @@ mod tests {
     }
 
     #[test]
+    fn zindex_messages_accept_only_signed_32_bit_layers() {
+        assert_eq!(RootMsg::zindex("hud", "-2147483648").unwrap().primary, r#"{"t":"zindex","res":"hud","index":-2147483648}"#);
+        assert_eq!(RootMsg::zindex("hud", "2147483647").unwrap().primary, r#"{"t":"zindex","res":"hud","index":2147483647}"#);
+        for invalid in ["", "2147483648", "-2147483649", "1.5", "1\n"] {
+            assert!(RootMsg::zindex("hud", invalid).is_none());
+        }
+    }
+
+    #[test]
     fn ipc_json_messages_are_parsed_safely() {
         assert_eq!(
             parse_ipc(r#"{"t":"call","id":7,"res":"my-menu","name":"a\nb","body":"{\"k\":\"v\"}"}"#),
@@ -3169,6 +3621,14 @@ mod tests {
                 res: "my-menu".into(),
                 name: "a\nb".into(),
                 body: r#"{"k":"v"}"#.into(),
+                metadata: None,
+            })
+        );
+        assert_eq!(
+            parse_ipc(r#"{"t":"call","id":8,"res":"shop","name":"raw","body":"x","metadata":"{\"method\":\"PUT\"}"}"#),
+            Some(IpcMsg::Call {
+                id: "8".into(), res: "shop".into(), name: "raw".into(), body: "x".into(),
+                metadata: Some(r#"{"method":"PUT"}"#.into()),
             })
         );
         assert_eq!(
@@ -3193,13 +3653,23 @@ mod tests {
     }
 
     #[test]
+    fn a_page_reports_its_microphone_and_webcam() {
+        assert_eq!(
+            parse_ipc(r#"{"t":"media","res":"phone","mic":1,"cam":0}"#),
+            Some(IpcMsg::Media { res: "phone".into(), mic: true, cam: false })
+        );
+        assert_eq!(parse_ipc(r#"{"t":"media","res":"phone"}"#), None);
+        assert!(ROOT.contains(&format!("el.name='{}'+res", media::FRAME_NAME)));
+    }
+
+    #[test]
     fn the_game_window_is_not_the_backdrop_nor_an_overlay() {
         let full = 2560 * 1080;
         let windowed = 1818 * 993;
         // larp's backdrop: monitor-sized, no-activate (and hidden most of the time).
         assert_eq!(game_window_rank("larp-backdrop", true, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, false, full), None);
         assert_eq!(game_window_rank("larp-backdrop", true, 0, false, full), None);
-        assert_eq!(game_window_rank("ViceHookOverlay", true, 0, true, windowed), None);
+        assert_eq!(game_window_rank("VimpOverlay", true, 0, true, windowed), None);
         assert_eq!(game_window_rank("ConsoleWindowClass", true, 0, false, full), None);
         // Hidden, owned, no-activate or empty windows never are the game.
         assert_eq!(game_window_rank("sgaWindowClass", false, 0, false, windowed), None);

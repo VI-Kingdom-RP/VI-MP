@@ -192,7 +192,9 @@ ditto "$root/assets/fonts" "$ui/assets/fonts"
 if [[ -n "$client" ]]; then
   play="$app/Contents/Resources/PlayClient"
   mkdir -p "$play"
-  parts=(ViceHook.dll vimp.asi vimp.exe)
+  parts=(vimp.asi vimp.exe)
+  # Clients up to 0.3.x need it; later zips carry one for older launchers, which only loads vimp.asi.
+  if unzip -l "$client" "$prefix/ViceHook.dll" > /dev/null 2>&1; then parts+=(ViceHook.dll); fi
   if [[ "$play_client_version" == 0.3.5-beta.9 ]]; then parts+=(vimp_stream.dll); fi
   for part in "${parts[@]}"; do
     unzip -j -q "$client" "$prefix/$part" -d "$play"
@@ -204,9 +206,6 @@ if [[ -n "$client" ]]; then
       fi
     fi
   done
-  mkdir -p "$tmp/base"
-  unzip -q "$client" "$prefix/base-save/*" -d "$tmp/base"
-  ditto "$tmp/base/$prefix/base-save" "$app/Contents/Resources/PlayBaseSave"
   mkdir -p "$app/Contents/Resources/PlayLicenses"
   unzip -j -q "$client" "$prefix/licenses/*.*" -d "$app/Contents/Resources/PlayLicenses"
 fi

@@ -15,9 +15,9 @@
 //   everyone else sees it go. Ours: given to our ped with the inventory's own add (as GiveWeaponToPed does), and the
 //   game's give-weapon steps as a second way (weaponsync.h's giveInternal).
 //
-// What the game does not let us do (logged once): a weapon given away on death stays in our own inventory too (no
-// native or function is known that takes one weapon out of it), so a death drop is a copy of it, and the weapon is not
-// taken back when it respawns. MAKE_PED_DROP_WEAPON is RDR2's signature, called under a guard: if it faults or the
+// What this does not do yet (logged once): a weapon given away on death stays in our own inventory too, so a death drop
+// is a copy of it (weaponsync.h's removeWeaponItems, which RemoveWeaponFromPed uses, could take it out; not tried on
+// death yet). MAKE_PED_DROP_WEAPON is RDR2's signature, called under a guard: if it faults or the
 // weapon stays, weapon_drop_key does nothing and says so.
 //
 // Included by vimp.cpp inside its namespace, after ui.h. Log lines start "drops:". VI:MP's own.
@@ -80,7 +80,7 @@ void sendDrop(uint64_t weapon, uint16_t ammo, const Vector3& at, const char* why
 
 // Our ped gets the weapon: the inventory's own add (what GiveWeaponToPed uses), then the game's give steps.
 void give(const Ground& g) {
-    Ped me = PLAYER::PLAYER_PED_ID();
+    Ped me = pedread::local_ped();
     uint32_t item = static_cast<uint32_t>(g.weapon);
     uint32_t ammo = g.ammo ? g.ammo : arm::kAmmo;
     bool ok = false;
@@ -145,14 +145,14 @@ bool onBlob(uint8_t kind, const std::vector<uint8_t>& b, uint64_t now) {
 
 bool guardedDropWeapon(Ped me, Entity& out) {
     __try {
-        out = vh::invoke<Entity>(kMakePedDropWeapon, me, FALSE, 0, TRUE, TRUE);  // MAKE_PED_DROP_WEAPON
+        out = gta::invoke<Entity>(kMakePedDropWeapon, me, FALSE, 0, TRUE, TRUE);  // MAKE_PED_DROP_WEAPON
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
 bool guardedHasWeapon(Ped me, uint32_t item, bool& out) {
     __try {
-        out = vh::invoke<BOOL>(kHasPedGotWeapon, me, item, 0, FALSE) != 0;  // HAS_PED_GOT_WEAPON
+        out = gta::invoke<BOOL>(kHasPedGotWeapon, me, item, 0, FALSE) != 0;  // HAS_PED_GOT_WEAPON
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
@@ -162,7 +162,7 @@ void deleteObject(Entity e) {
     ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, TRUE, TRUE);
     Entity ref = e;
     __try {
-        vh::invoke<void>(kDeleteEntity, reinterpret_cast<Any>(&ref));  // DELETE_ENTITY
+        gta::invoke<void>(kDeleteEntity, reinterpret_cast<Any>(&ref));  // DELETE_ENTITY
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
 }
 
@@ -174,7 +174,7 @@ void dropHeld(Ped me) {
         return;
     }
     if (g_dropNative < 0) {
-        g_dropNative = nativeExists(kMakePedDropWeapon) && nativeExists(kHasPedGotWeapon) ? 1 : 0;
+        g_dropNative = vimp::gamehost::has_native({kMakePedDropWeapon}) && vimp::gamehost::has_native({kHasPedGotWeapon}) ? 1 : 0;
         if (!g_dropNative) logf("drops: MAKE_PED_DROP_WEAPON or HAS_PED_GOT_WEAPON is not in this game: weapon_drop_key does nothing");
     }
     if (g_dropNative != 1) return;
@@ -213,7 +213,7 @@ void step(Ped me, uint64_t now) {
         if (g_held) {
             if (!said) {
                 said = true;
-                logf("drops: a weapon dropped on death stays in our own inventory too (no way known to take it out)");
+                logf("drops: a weapon dropped on death stays in our own inventory too (not taken out on death yet)");
             }
             sendDrop(g_held, 0, ENTITY::GET_ENTITY_COORDS(me, FALSE), "we died");
         }
@@ -221,7 +221,7 @@ void step(Ped me, uint64_t now) {
     }
     g_wasDead = dead;
     if (dead) return;
-    bool mayKey = gameInFront() && !ui::g_typing && !ui::g_menuOpen && !PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE);
+    bool mayKey = gameInFront() && !ui::g_typing && !ui::g_menuOpen && !pedread::read(me, pedread::State::in_any_vehicle);
     if (g_cfg.weaponDropKey) {
         bool down = mayKey && (GetAsyncKeyState(g_cfg.weaponDropKey) & 0x8000);
         if (down && !g_dropKeyDown) dropHeld(me);

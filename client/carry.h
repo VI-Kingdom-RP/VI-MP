@@ -64,7 +64,7 @@ int g_attaches = 0, g_attachFails = 0;
 
 bool guardedFirst(Ped me, Entity& out) {
     __try {
-        out = vh::invoke<Entity>(kFirstCarried, me);
+        out = gta::invoke<Entity>(kFirstCarried, me);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
@@ -90,7 +90,7 @@ uint16_t carried(Ped me) {
     Vector3 at = ENTITY::GET_ENTITY_COORDS(me, FALSE);
     auto attachedToMe = [&](Entity p) {
         Vector3 c = ENTITY::GET_ENTITY_COORDS(p, FALSE);
-        return std::hypot(c.x - at.x, c.y - at.y) < 3.0f && vh::invoke<BOOL>(kAttachedTo, p, me);
+        return std::hypot(c.x - at.x, c.y - at.y) < 3.0f && gta::invoke<BOOL>(kAttachedTo, p, me);
     };
     for (auto& [n, rm] : g_remotes)
         if (rm.kind == ENTITY_PED && rm.spawned && ENTITY::DOES_ENTITY_EXIST(rm.ped) && attachedToMe(rm.ped)) return n;
@@ -102,7 +102,7 @@ uint16_t carried(Ped me) {
 void stepOurs(Ped me, uint64_t now) {
     if (now - g.lastCheck < 100) return;
     g.lastCheck = now;
-    uint16_t n = me.valid() && !ENTITY::IS_ENTITY_DEAD(me) && !PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) ? carried(me) : 0;
+    uint16_t n = me.valid() && !ENTITY::IS_ENTITY_DEAD(me) && !pedread::read(me, pedread::State::in_any_vehicle) ? carried(me) : 0;
     if (n != g.seen) {
         g.seen = n;
         g.since = now;
@@ -115,8 +115,8 @@ void stepOurs(Ped me, uint64_t now) {
         Entity p = npcsync::personOf(g.seen);
         if (!p.valid()) return;
         Vector3 c = ENTITY::GET_ENTITY_COORDS(p, FALSE);
-        Vector3 o = vh::invoke<Vector3>(0xD3651963B68394E5ull, me, c);  // GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS
-        Vector3 rp = vh::invoke<Vector3>(kRotation, p, 2), rm = vh::invoke<Vector3>(kRotation, me, 2);
+        Vector3 o = gta::invoke<Vector3>(0xD3651963B68394E5ull, me, c);  // GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS
+        Vector3 rp = gta::invoke<Vector3>(kRotation, p, 2), rm = gta::invoke<Vector3>(kRotation, me, 2);
         node.off[0] = o.x, node.off[1] = o.y, node.off[2] = o.z;
         node.rot[0] = rp.x - rm.x, node.rot[1] = rp.y - rm.y;
         node.rot[2] = std::remainder(rp.z - rm.z, 6.2831853f);
@@ -130,38 +130,55 @@ void stepOurs(Ped me, uint64_t now) {
     g.sent = g.seen;
 }
 
-// A CARRY node from a player.
+// Clear only the attachment we actually established. A surviving person may already
+// be attached to a different carrier by the time the old copy leaves scope.
+void releaseCopy(Held& h) {
+    if (h.attached && ENTITY::DOES_ENTITY_EXIST(h.person) && ENTITY::DOES_ENTITY_EXIST(h.to) &&
+        gta::invoke<BOOL>(kAttachedTo, h.person, h.to))
+        gta::invoke<void>(kDetach, h.person, TRUE, TRUE);
+    h.attached = false;
+    h.person = {};
+    h.to = {};
+    h.triedAt = 0;
+}
+
+void forgetCarrier(uint16_t carrier) {
+    auto it = g_held.find(carrier);
+    if (it == g_held.end()) return;
+    releaseCopy(it->second);
+    g_held.erase(it);
+}
+
+// A CARRY node from a player. A drop or GONE cancels an unfulfilled pickup.
 void onNode(uint16_t carrier, const std::vector<uint8_t>& d) {
     Node n;
     if (!read(d, n)) return;
+    const auto copy = g_remotes.find(carrier);
+    if (!n.net || copy == g_remotes.end() || copy->second.kind != ENTITY_PLAYER || copy->second.left) {
+        forgetCarrier(carrier);
+        return;
+    }
     Held& h = g_held[carrier];
     bool other = n.net != h.n.net;
-    if (other && h.attached) {
-        if (ENTITY::DOES_ENTITY_EXIST(h.person)) vh::invoke<void>(kDetach, h.person, TRUE, TRUE);
-        logf("carry: player %u lets person %u go here", carrier, h.n.net);
-        h.attached = false;
-    }
+    if (other) releaseCopy(h);
     h.n = n;
     h.missed = false;
-    if (n.net && other) logf("carry: player %u carries person %u", carrier, n.net);
+    if (other) logf("carry: player %u carries person %u", carrier, n.net);
 }
 
 void stepTheirs(uint64_t now) {
     for (auto it = g_held.begin(); it != g_held.end();) {
         Held& h = it->second;
         auto c = g_remotes.find(it->first);
-        bool carrierHere = c != g_remotes.end() && c->second.kind == ENTITY_PLAYER && c->second.spawned &&
-                           ENTITY::DOES_ENTITY_EXIST(c->second.ped);
-        if (!carrierHere || !h.n.net) {
-            if (h.attached && ENTITY::DOES_ENTITY_EXIST(h.person)) {
-                vh::invoke<void>(kDetach, h.person, TRUE, TRUE);
-                logf("carry: person %u let go here (%s)", h.n.net, carrierHere ? "its carrier put it down" : "its carrier is gone");
-            }
-            if (!carrierHere) {
-                it = g_held.erase(it);
-                continue;
-            }
-            h.attached = false;
+        if (c == g_remotes.end() || c->second.kind != ENTITY_PLAYER || c->second.left) {
+            releaseCopy(h);
+            it = g_held.erase(it);
+            continue;
+        }
+        // The reliable baseline sends CARRY before the local carrier body is ready.
+        // Keep its latest intention for this scope; the sender reports changes, not a heartbeat.
+        if (c->second.stale || !c->second.spawned || !ENTITY::DOES_ENTITY_EXIST(c->second.ped)) {
+            releaseCopy(h);
             ++it;
             continue;
         }
@@ -171,7 +188,7 @@ void stepTheirs(uint64_t now) {
             ++it;
             continue;
         }
-        if (!p.valid() || p == PLAYER::PLAYER_PED_ID()) {
+        if (!p.valid() || p == pedread::local_ped()) {
             if (!h.missed) {
                 h.missed = true;
                 logf("carry: player %u carries person %u, not seen here", it->first, h.n.net);
@@ -180,15 +197,15 @@ void stepTheirs(uint64_t now) {
             ++it;
             continue;
         }
-        if (now - h.triedAt < 1000) {
+        if (h.triedAt && now - h.triedAt < 1000) {
             ++it;
             continue;
         }
-        vh::invoke<void>(kAttach, p, to, 0, vec(h.n.off[0], h.n.off[1], h.n.off[2]), vec(h.n.rot[0], h.n.rot[1], h.n.rot[2]), FALSE,
+        gta::invoke<void>(kAttach, p, to, 0, vec(h.n.off[0], h.n.off[1], h.n.off[2]), vec(h.n.rot[0], h.n.rot[1], h.n.rot[2]), FALSE,
                          FALSE, FALSE, TRUE, 2);
         h.person = p;
         h.to = to;
-        h.attached = vh::invoke<BOOL>(kAttachedTo, p, to) != 0;
+        h.attached = gta::invoke<BOOL>(kAttachedTo, p, to) != 0;
         if (h.attached) {
             if (csync::often(++g_attaches)) logf("carry: person %u put on player %u's copy here (%d so far)", h.n.net, it->first, g_attaches);
         } else if (h.triedAt = now, csync::often(++g_attachFails)) {
@@ -206,7 +223,7 @@ void step(Ped me, uint64_t now) {
 
 // A person held on a carrier here (or carried by us): not placed at its pose meanwhile.
 bool held(Entity p) {
-    return g_cfg.carrySync && p.valid() && vh::invoke<BOOL>(0x40A63F48119529C5ull, p) != 0;  // IS_ENTITY_ATTACHED
+    return g_cfg.carrySync && p.valid() && gta::invoke<BOOL>(0x40A63F48119529C5ull, p) != 0;  // IS_ENTITY_ATTACHED
 }
 
 // After WELCOME: nothing is carried in the new session.

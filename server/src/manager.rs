@@ -165,6 +165,9 @@ struct Watch {
 
 /// The name of the file that says a resource's `ui_page` to the client (client/nui.cpp).
 pub const UI_PAGE_FILE: &str = "__vimp_ui_page";
+/// The name of the file that says a resource is the server's loading screen (FiveM's `loadscreen`): its page's path,
+/// and a second line `manual` with `loadscreen_manual_shutdown 'yes'` (client/loadscreen.h).
+pub const LOADSCREEN_FILE: &str = "__vimp_loadscreen";
 /// The name of the file that lists a resource's `map` files to the client, one path a line (client/mapper.h).
 pub const MAPS_FILE: &str = "__vimp_maps";
 
@@ -191,6 +194,14 @@ fn client_resource_with_files(r: &Resource, mut files: Vec<crate::ClientFile>, s
     // UI_PAGE_FILE, holding the page's path. An older client keeps it as a file no script asks for.
     if let Some(page) = r.manifest.first("ui_page") {
         files.push((r.name.clone(), UI_PAGE_FILE.to_string(), page.into_bytes().into()));
+    }
+    // Its `loadscreen` page: the client shows it from the start of the join (the launcher brings its files ahead,
+    // `/vimp/loadscreen.json`) until the game is in, or the resource's script closes it. An older client keeps the
+    // file unread and never shows a page that only a loading screen's functions would close.
+    if let Some(page) = r.manifest.first("loadscreen") {
+        let manual = r.manifest.first("loadscreen_manual_shutdown").is_some_and(|v| v.eq_ignore_ascii_case("yes"));
+        let body = if manual { format!("{page}\nmanual") } else { page };
+        files.push((r.name.clone(), LOADSCREEN_FILE.to_string(), body.into_bytes().into()));
     }
     // Its `map` files go as files; this one says which they are. An older client keeps it as a file nobody reads.
     let maps = r.map_files();
@@ -589,6 +600,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[test]
+    fn loadscreen_goes_to_the_client_as_a_file() {
+        let d = tmp("loadscreen");
+        write(
+            &d,
+            "ls/fxmanifest.lua",
+            "fx_version 'cerulean'\nclient_script 'cl.lua'\nloadscreen 'html/index.html'\nloadscreen_manual_shutdown 'yes'\nfiles { 'html/app.js' }\n",
+        );
+        write(&d, "ls/cl.lua", "print('hi')");
+        write(&d, "ls/html/index.html", "<p>loading</p>");
+        write(&d, "ls/html/app.js", "1");
+        write(&d, "auto/fxmanifest.lua", "fx_version 'cerulean'\nloadscreen 'index.html'\n");
+        write(&d, "auto/index.html", "<p>auto</p>");
+        let mut log = Vec::new();
+        let cr = client_resource(&crate::resources::Resource::load("ls", &d.join("ls")).unwrap(), &mut log);
+        assert!(log.is_empty(), "{log:?}");
+        let ls = cr.files.iter().find(|(_, p, _)| p == LOADSCREEN_FILE).expect("the loadscreen file");
+        assert_eq!(ls.2.as_slice(), b"html/index.html\nmanual");
+        // The page goes even though `files` does not name it; it is no ui_page (an older client must not open it).
+        assert!(cr.files.iter().any(|(_, p, _)| p == "html/index.html"));
+        assert!(!cr.files.iter().any(|(_, p, _)| p == UI_PAGE_FILE));
+        let cr = client_resource(&crate::resources::Resource::load("auto", &d.join("auto")).unwrap(), &mut log);
+        let ls = cr.files.iter().find(|(_, p, _)| p == LOADSCREEN_FILE).expect("the loadscreen file");
+        assert_eq!(ls.2.as_slice(), b"index.html");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     fn prints(rt: &mut Runtime) -> Vec<String> {
         rt.take_out().into_iter().filter_map(|o| if let Out::Print(s) = o { Some(s) } else { None }).collect()
     }
@@ -738,6 +776,51 @@ mod tests {
     }
 
     #[test]
+    fn start_and_stop_resource_say_whether_it_will_be_done() {
+        let root = tmp("startstop");
+        write(&root, "boss/fxmanifest.lua", "fx_version 'cerulean'\nserver_script 's.lua'\n");
+        write(
+            &root,
+            "boss/s.lua",
+            "RegisterCommand('go', function(_, a) print(a[1] .. ' ' .. a[2] .. ': ' .. tostring(_G[a[1]](a[2]))) end, false)\n",
+        );
+        write(&root, "late/fxmanifest.lua", "fx_version 'cerulean'\nserver_script 's.lua'\n");
+        write(&root, "late/s.lua", "print('late up')\n");
+        let mut rt = Runtime::new(HashMap::new());
+        let mut core = Core::new(Config::default());
+        let mut m = Manager::new(root.clone(), Vec::new());
+        m.run(&mut rt, &mut core, "refresh", None);
+        m.run(&mut rt, &mut core, "start", Some("boss"));
+        prints(&mut rt);
+        let go = |m: &mut Manager, rt: &mut Runtime, core: &mut Core, line: &str| {
+            assert!(rt.command(&format!("go {line}"), 0));
+            pump(m, rt, core)
+        };
+        // Without `add_ace resource.boss command.start allow` it may not.
+        let (p, log) = go(&mut m, &mut rt, &mut core, "StartResource late");
+        assert!(p.iter().any(|s| s == "[boss] StartResource late: false") && p.iter().any(|s| s == "boss: Access denied for command start."), "{p:#?}");
+        assert!(log.is_empty());
+        assert!(rt.command("add_ace resource.boss command.start allow", 0));
+        let (p, log) = go(&mut m, &mut rt, &mut core, "StartResource late");
+        assert!(p.iter().any(|s| s == "[boss] StartResource late: true"), "{p:#?}");
+        assert!(log.iter().any(|l| l.starts_with("started late")) && p.iter().any(|s| s == "[late] late up"), "{p:#?} {log:#?}");
+        // Already started: true, and nothing to do.
+        let (p, log) = go(&mut m, &mut rt, &mut core, "StartResource late");
+        assert!(p.iter().any(|s| s == "[boss] StartResource late: true") && log.is_empty(), "{p:#?} {log:#?}");
+        let (p, log) = go(&mut m, &mut rt, &mut core, "StartResource nope");
+        assert!(p.iter().any(|s| s == "[boss] StartResource nope: false") && log.is_empty(), "{p:#?} {log:#?}");
+        // Stopping needs its own right.
+        let (p, log) = go(&mut m, &mut rt, &mut core, "StopResource late");
+        assert!(p.iter().any(|s| s == "[boss] StopResource late: false") && log.is_empty(), "{p:#?}");
+        assert!(rt.command("add_ace resource.boss command.stop allow", 0));
+        let (p, log) = go(&mut m, &mut rt, &mut core, "StopResource late");
+        assert!(p.iter().any(|s| s == "[boss] StopResource late: true") && log.iter().any(|l| l == "stopped late"), "{p:#?} {log:#?}");
+        let (p, log) = go(&mut m, &mut rt, &mut core, "StopResource late");
+        assert!(p.iter().any(|s| s == "[boss] StopResource late: false") && log.is_empty(), "{p:#?} {log:#?}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn a_resource_may_restart_itself_and_needs_the_right_to() {
         let root = tmp("self");
         write(&root, "me/fxmanifest.lua", "fx_version 'cerulean'\nserver_script 's.lua'\n");
@@ -794,7 +877,9 @@ server_script 's.lua'", "print('candidate ran')", "circular"),
             ("fx_version 'cerulean'
 server_script 'absent.lua'", "print('candidate ran')", "absent.lua"),
             ("fx_version 'cerulean'\nclient_script '@provider/lib.lua'", "print('candidate ran')", "external client scripts"),
-            ("fx_version 'cerulean'\nshared_script '@provider/lib.lua'", "print('candidate ran')", "external client scripts"),
+            // client_script and shared_script have the same length. Give the watcher a distinct
+            // file size even when both writes get the same modification time.
+            ("fx_version 'cerulean'\nshared_script '@provider/lib.lua'\n", "print('candidate ran')", "external client scripts"),
             (good, "SetConvar('bad_candidate', 'ran')
 local =", "s.lua"),
         ] {

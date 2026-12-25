@@ -140,6 +140,17 @@ int main() {
         check(route(WM_MOUSEWHEEL, 0, both, false) == Route::Take, "and the wheel");
         check(route(WM_XBUTTONUP, 0, cursor, false) == Route::Take, "and the side buttons");
         check(route(WM_TIMER, 0, both, false) == Route::Pass, "other messages are never touched");
+        FrameLoop fl;
+        check(!fl.owns(WM_LBUTTONDOWN, MK_LBUTTON, false) && !fl.owns(WM_LBUTTONUP, 0, false), "a click inside is the page's");
+        check(fl.owns(WM_NCLBUTTONDOWN, HTCAPTION, false) && fl.owns(WM_MOUSEMOVE, MK_LBUTTON, false) &&
+                  fl.owns(WM_LBUTTONUP, 0, false),
+              "title bar: the drag and its release stay Windows'");
+        check(!fl.owns(WM_LBUTTONUP, 0, false) && !fl.owns(WM_MOUSEMOVE, 0, false), "after it the mouse is the page's again");
+        check(fl.owns(WM_LBUTTONUP, 0, true) && fl.owns(WM_KEYDOWN, VK_ESCAPE, true), "in Windows' loop nothing is taken");
+        fl.owns(WM_NCLBUTTONDOWN, HTCAPTION, false);
+        check(!fl.owns(WM_MOUSEMOVE, 0, false) && !fl.owns(WM_LBUTTONUP, 0, false), "a release that never came is forgotten");
+        fl.owns(WM_NCLBUTTONDOWN, HTCAPTION, false);
+        check(!fl.owns(WM_LBUTTONDOWN, MK_LBUTTON, false), "the next press inside is the page's");
         check(takeRaw(true, cursor) && !takeRaw(true, Focus{false, true, true}), "raw mouse: held back unless keepInput");
         check(takeRaw(false, kb) && !takeRaw(false, kbKeep) && !takeRaw(false, cursor), "raw keyboard: only with the keyboard");
     }
@@ -147,6 +158,11 @@ int main() {
         // WM_KEYDOWN's lParam: repeat count 1, scan 0x1E, extended, previous state down.
         const LPARAM lp = 1 | (0x1E << 16) | (1 << 24) | (1 << 30);
         check(keyBits('A', lp) == (0x41u | 0x1Eu << 8 | 1u << 16 | 1u << 17), "vk, scan, extended and repeat");
+        check(!keyLost(true, true) && keyLost(true, false) && !keyLost(false, false), "a key held for the page is let go when the game is left");
+        check(!buttonLost(true, true, false, true), "a button released over the game: its message comes");
+        check(buttonLost(true, true, false, false) && !buttonLost(true, true, true, false), "a drag out of the window ends with the release");
+        check(buttonLost(true, false, false, true) && !buttonLost(true, false, true, true) && !buttonLost(false, false, false, false),
+              "a button released in another program");
         check(buttonOf(WM_RBUTTONDBLCLK, 0) == 1 && buttonOf(WM_MBUTTONUP, 0) == 2, "right and middle");
         check(buttonOf(WM_XBUTTONDOWN, MAKEWPARAM(0, XBUTTON2)) == 4 && buttonOf(WM_XBUTTONDOWN, MAKEWPARAM(0, XBUTTON1)) == 3,
               "back and forward");
@@ -217,6 +233,25 @@ int main() {
         check(odd.pitch == 5632 && odd.bytes == 5464, "upload: 1366 wide pads to 5632");
         check(uploadFor(Rect{5, 5, 5, 9}, 64).empty() && uploadFor(Rect{}, 64).empty(), "upload: nothing for an empty rectangle");
         check(alignUp(0, 512) == 0 && alignUp(1, 512) == 512 && alignUp(512, 512) == 512 && alignUp(513, 512) == 1024, "alignUp");
+
+        // Waiting for the GPU: the event may still be signalled for an older wait that ran out.
+        {
+            uint64_t clock = 1000, finished = 1008;
+            int waits = 0;
+            bool stale = true;
+            const auto done = [&] { return clock >= finished; };
+            const auto now = [&] { return clock; };
+            const auto wait = [&](uint32_t left) {
+                ++waits;
+                if (stale) stale = false;  // returns at once
+                else clock = std::min(clock + left, finished);
+            };
+            check(waitDone(100, done, wait, now) && waits == 2, "a stale signal does not end the wait");
+            check(waitDone(100, done, wait, now) && waits == 2, "no wait when it is done already");
+            finished = 5000;
+            check(!waitDone(100, done, wait, now) && clock == 1108, "a wait that runs out takes its whole time, once");
+            check(!waitDone(0, done, wait, now) && waits == 3, "no time: only a look");
+        }
 
         // copyRows: only the rectangle, at the pitch.
         const uint32_t W = 70, H = 9, stride = W * 4;

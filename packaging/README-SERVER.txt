@@ -19,7 +19,7 @@ What is in it
   server/             server.cfg and the default resources (chat, player list and names, blips, voice, pvp,
                       admin...), plus two optional ones, off in server.cfg (a speedometer, and hello, an example)
   server.cfg.example  every setting with its default, commented
-  cs/                 the C# host, for resources with server C# (vimp_csharp 1, needs the .NET runtime)
+  cs/                 the C# host, for resources with server C# (needs the .NET runtime)
   licenses/, LICENSE, THIRD_PARTY.md   licences
 
 Start it
@@ -66,14 +66,14 @@ systemctl enable --now vimp-server. Its console: journalctl -u vimp-server -f.
 Update
 ------
 Stop the server and unpack the new release beside this folder. Copy your server folder (server.cfg,
-resources, vimp.db, bans.json...) into the new one, over its example, and start the new one. Updating only
+resources, vimp.db, bans.json, player-ids.txt...) into the new one, over its example, and start the new one. Updating only
 vimp-server and cs/ in place works too. A server and its players should be on the same version: each
 player's launcher updates by itself on its channel.
 
 JavaScript and C# resources
 ---------------------------
-Off by default. vimp_js 1 runs the resources' server JavaScript in Node.js (18 or newer): put it in a
+The resources' server JavaScript runs in Node.js (18 or newer): put it in a
 node folder beside vimp-server (Windows: node\node.exe; Linux: Node.js's own tarball unpacked as node, so
-node/bin/node), or have node on the PATH. vimp_csharp 1 runs server C# in .NET 10: a dotnet folder beside
+node/bin/node), or have node on the PATH. Server C# runs in .NET 10: a dotnet folder beside
 vimp-server (dotnet\dotnet.exe, or dotnet/dotnet on Linux), or dotnet on the PATH. On Windows the release's
 VI-MP-runtimes zip has both: unpack it into this folder.

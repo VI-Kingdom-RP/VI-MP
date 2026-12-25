@@ -22,6 +22,7 @@ use tao::window::{Icon, WindowBuilder};
 use wry::http::{header::CONTENT_TYPE, Request, Response};
 use wry::{WebContext, WebViewBuilder};
 
+use crate::diag;
 use crate::discord;
 use crate::hostcfg::{self, HostCfg};
 use crate::hub;
@@ -591,7 +592,7 @@ fn manual_addr(host: &str, port: &str) -> Result<String, String> {
 ///
 /// The masterlist's servers are only listed (and asked) while the Public tab is open (`public_open`); else
 /// only how many there were last time is sent, for the tab.
-/// One of the client's files (vimp.asi, ViceHook, its loader) in a word, as client_state says it: ready, missing
+/// One of the client's files (vimp.asi, its loader) in a word, as client_state says it: ready, missing
 /// (Connect installs it), other (Connect updates it), changed (not from this release) or absent (not beside
 /// vimp.exe either, so Connect cannot install it).
 fn client_part(word: &str, fixable: bool) -> &'static str {
@@ -763,7 +764,7 @@ fn state_json(ctx: &Ctx, hosting: &str, public: &masterlist::Public, public_open
                 }
                 // Not answering: what the masterlist says of it, if it is there.
                 None => match pl {
-                    Some(l) => (l.name.clone(), if pending { l.players } else { 0 }, l.max, "null".into(), String::new()),
+                    Some(l) => (l.name.clone(), l.players, l.max, "null".into(), String::new()),
                     None => (r.label.clone().unwrap_or_else(|| r.addr.clone()), 0, 0, "null".into(), String::new()),
                 },
             };
@@ -826,9 +827,10 @@ fn state_json(ctx: &Ctx, hosting: &str, public: &masterlist::Public, public_open
         .collect();
     // How the masterlist went, for the Public tab's empty state.
     let public_json = format!(
-        "{{\"open\":{public_open},\"tried\":{},\"count\":{},\"error\":{}}}",
+        "{{\"open\":{public_open},\"tried\":{},\"count\":{},\"online\":{},\"error\":{}}}",
         public.at.is_some(),
         public.servers.len(),
+        public.online.map_or("null".into(), |n| n.to_string()),
         public.error.as_deref().map(jstr).unwrap_or_else(|| "null".into())
     );
 
@@ -842,12 +844,12 @@ fn state_json(ctx: &Ctx, hosting: &str, public: &masterlist::Public, public_open
         Err(_) => None,
     };
     // The client in the layer's mods, as Connect will find it. clientParts says it in a word per file for the
-    // footer's one short line (client_part); client and vicehook keep the long English, for its tooltip.
+    // footer's one short line (client_part); client keeps the long English, for its tooltip.
     let mut parts: Vec<String> = Vec::new();
-    let (client, vicehook) = match &rt {
+    let client = match &rt {
         Ok(rt) => {
             let st = crate::client_state(ctx, rt);
-            for (i, label) in ["ViceHook", "vimp.asi", "loader"].iter().enumerate().take(st.len()) {
+            for (i, label) in ["vimp.asi", "loader"].iter().enumerate().take(st.len()) {
                 let (_, w, fixable) = st[i];
                 parts.push(format!("{{\"name\":{},\"state\":{}}}", jstr(label), jstr(client_part(w, fixable))));
             }
@@ -861,22 +863,21 @@ fn state_json(ctx: &Ctx, hosting: &str, public: &masterlist::Public, public_open
                     (w, _) => w.into(),
                 }
             };
-            // ViceHook's loader, when the layer needs one, is part of ViceHook's line.
-            let vh = if st.len() > 2 { format!("{} · loader {}", word(0), word(2)) } else { word(0) };
-            (Some(format!("vimp.asi {}", word(1))), Some(vh))
+            // The loader, when the layer needs one, is part of the same line.
+            let loader = if rt.loader { format!(" · loader {}", word(1)) } else { String::new() };
+            Some(format!("vimp.asi {}{loader}", word(0)))
         }
-        Err(_) => (None, None),
+        Err(_) => None,
     };
     let opt = |o: Option<String>| o.map(|s| jstr(&s)).unwrap_or_else(|| "null".into());
     format!(
-        "{{\"profile\":{},\"profiles\":[{}],\"settings\":{},\"host\":{},\"hosting\":{hosting},\"game\":{},\"client\":{},\"vicehook\":{},\"clientParts\":[{}],\"publicList\":{public_json},\"clientVersion\":{},\"setup\":{},\"servers\":[{}]}}",
+        "{{\"profile\":{},\"profiles\":[{}],\"settings\":{},\"host\":{},\"hosting\":{hosting},\"game\":{},\"client\":{},\"clientParts\":[{}],\"publicList\":{public_json},\"clientVersion\":{},\"setup\":{},\"servers\":[{}]}}",
         jstr(&profile),
         profiles(ctx).iter().map(|p| jstr(p)).collect::<Vec<_>>().join(","),
         settings_json(ctx),
         host_json(ctx),
         opt(game),
         opt(client),
-        opt(vicehook),
         parts.join(","),
         jstr(&update::current()),
         needs_setup(ctx, rt.is_ok()),
@@ -998,10 +999,16 @@ fn host_cfg_from(msg: &str, base: HostCfg) -> (HostCfg, Vec<String>) {
 
 /// The keys of config.ini the Settings screen edits. Graphics, controls and intro movies are not among them:
 /// the game takes those from the layer's own settings (its F10 menu, settings.ini...), as when the layer starts it.
-const SETTINGS: [&str; 11] = ["language", "name", "larp", "runtime", "console", "game", "base_save", "auto_update", "update_channel", "news", "discord"];
+const SETTINGS: [&str; 10] = ["language", "name", "larp", "runtime", "console", "game", "auto_update", "update_channel", "news", "discord"];
 /// Keys older launchers wrote to config.ini (Settings > Graphics and controls). Nothing reads them now; saving
 /// the settings takes them out.
-const OLD_SETTINGS: [&str; 6] = ["resolution", "upscaler", "quality", "fg", "controls", "skip_intro"];
+const OLD_SETTINGS: [&str; 7] = ["resolution", "upscaler", "quality", "fg", "controls", "skip_intro", "base_save"];
+
+/// One in-game setting as the page shows it: the client's vimp.ini, else its default. A `big_map_key=none` is what every
+/// vimp.ini had before the map key was on by default: the client takes it as M (client/mapkey.h), so M is shown.
+fn game_setting(ini: &Ini, key: &str, default: &str) -> String {
+    ini.get("vimp", key).filter(|v| key != "big_map_key" || !v.trim().eq_ignore_ascii_case("none")).unwrap_or_else(|| default.to_string())
+}
 
 fn settings_json(ctx: &Ctx) -> String {
     let mut fields: Vec<String> = SETTINGS.iter().map(|k| format!("{}:{}", jstr(k), jstr(&ctx.get(k).unwrap_or_default()))).collect();
@@ -1009,7 +1016,7 @@ fn settings_json(ctx: &Ctx) -> String {
     match game_ini(ctx) {
         Some(path) => {
             let ini = Ini::load(&path);
-            let g: Vec<String> = GAME_SETTINGS.iter().map(|(k, d)| format!("{}:{}", jstr(k), jstr(&ini.get("vimp", k).unwrap_or_else(|| d.to_string())))).collect();
+            let g: Vec<String> = GAME_SETTINGS.iter().map(|(k, d)| format!("{}:{}", jstr(k), jstr(&game_setting(&ini, k, d)))).collect();
             fields.push(format!("\"ingame\":{{{}}}", g.join(",")));
         }
         None => fields.push("\"ingame\":null".into()),
@@ -1041,7 +1048,7 @@ const GAME_SETTINGS: [(&str, &str); 35] = [
     ("debug_key", "F11"),
     ("scoreboard_key", "F4"),
     ("map_key", "DOWN"),
-    ("big_map_key", "none"),
+    ("big_map_key", "M"),
     ("weapon_pickup_key", "E"),
     ("weapon_drop_key", "none"),
     ("passenger_key", "G"),
@@ -1055,7 +1062,7 @@ const GAME_SETTINGS: [(&str, &str); 35] = [
     ("trace_legacy_log", "1"),
     ("trace_csv", ""),
     // Advanced: the most car copies of other players made at once (client/vimp.cpp).
-    ("car_copies_max", "96"),
+    ("car_copies_max", "256"),
     // Advanced: tuning of how the copies of other players are ordered and told apart (client/vimp.cpp).
     ("stand_heading_deg", "6"),
     ("jump_turn_pause_ms", "300"),
@@ -1110,7 +1117,7 @@ fn check_game_setting(key: &str, value: &str) -> Result<String, String> {
         "chat_lines_typing" => Err(format!("chat_lines_typing: {v} is not a number from 1 to 40")),
         k if k.ends_with("_key") && GAME_SETTINGS.iter().any(|(g, _)| *g == k) => {
             // Only these may be none (no key): the others must have one.
-            let none_ok = matches!(k, "scoreboard_key" | "map_key" | "big_map_key" | "weapon_pickup_key" | "weapon_drop_key" | "passenger_key" | "point_key");
+            let none_ok = matches!(k, "scoreboard_key" | "map_key" | "weapon_pickup_key" | "weapon_drop_key" | "passenger_key" | "point_key");
             key_name(v, none_ok).ok_or_else(|| format!("{key}: {v} is not a key (a letter, a digit, F1-F24, Enter, an arrow, CAPSLOCK or LALT)"))
         }
         _ => Err(format!("unknown setting {key}")),
@@ -1158,7 +1165,7 @@ fn check_setting(key: &str, value: &str) -> Result<Option<String>, String> {
         "language" => crate::locales::check(v).map(Some),
         "name" => Ok(Some(clean_name(v)).filter(|n| !n.is_empty())),
         "larp" if crate::is_layer(std::path::Path::new(v)) => Ok(Some(v.to_string())),
-        "larp" => Err(format!("{v} is not a game folder VI:MP knows: no larp (or a fork of it), VIctory, VIctory Bogdy or Darner in it")),
+        "larp" => Err(format!("{v} is not a game folder VI:MP knows: no larp (or a fork of it), VIctory, VIctory Bogdy, VIctory Suspect or Darner in it")),
         "runtime" => crate::Family::parse(v).map(|f| f.map(|f| f.word().to_string())),
         "console" if v.eq_ignore_ascii_case("auto") => Ok(None),
         "console" => match v.to_ascii_lowercase().as_str() {
@@ -1168,9 +1175,6 @@ fn check_setting(key: &str, value: &str) -> Result<Option<String>, String> {
         },
         "game" if std::path::Path::new(v).is_file() => Ok(Some(v.to_string())),
         "game" => Err(format!("{v} is not a file")),
-        // Freeroam from VI:MP's base save instead of a new game (main.rs play): off is the default: no key.
-        "base_save" if v == "off" => Ok(None),
-        "base_save" => one_of(&["on"]),
         // auto is the default: no key.
         "auto_update" if v == "auto" => Ok(None),
         "auto_update" => one_of(&["notify", "off"]),
@@ -1337,6 +1341,11 @@ fn find_layers() -> Vec<crate::runtime::Runtime> {
         }
         known.insert(0, vb);
     }
+    if let Some(home) = crate::runtime::Runtime::suspect_home() {
+        known.extend(crate::runtime::Runtime::suspect_versions(&home));
+    }
+    // LarpCity / CNF builds that AmericasLauncher installed under %LOCALAPPDATA%.
+    known.extend(crate::runtime::americas_launcher_layers());
     let first = std::env::var_os("VIMP_LARP").map(PathBuf::from);
     crate::runtime::scan(first.as_deref(), &known, &dirs)
 }
@@ -1424,6 +1433,8 @@ struct Host {
     stage: AtomicU8,
     /// Counts the games started: a newer one takes the page's session line from the watch of an older one.
     session_gen: AtomicU64,
+    /// This window's id among the people online (online.rs).
+    online_id: String,
     /// The page's session as last sent (`window.vimp.session`), again when the page loads anew.
     session: Mutex<String>,
 }
@@ -1446,7 +1457,7 @@ const STAGE_STARTING: u8 = 2;
 /// The game's process runs (the guard holds the client for it): the page says "in game".
 const STAGE_INGAME: u8 = 3;
 
-/// How long the game is taken to run whatever the guard says (as the presence does).
+/// How long to wait for the game's process to first hold the client.
 const START_GRACE: Duration = Duration::from_secs(120);
 
 /// What the watch of a started game does next, from what it sees. `running`: the game's process holds the
@@ -1475,12 +1486,24 @@ type Asked = (Instant, String, Option<(u32, u32)>, Option<String>);
 /// A game the window started: on which server, and since when.
 #[derive(Clone)]
 struct Playing {
+    mailbox: Option<discord::Mailbox>,
     addr: String,
     /// The server's name as the list showed it.
     name: Option<String>,
     /// Unix seconds.
     since: u64,
     started: Instant,
+}
+
+// Drop the closed game's activity immediately, even during START_GRACE. Check the generation
+// while holding the same lock used to install a new session's mailbox.
+fn finish_playing(playing: &Mutex<Option<Playing>>, generation: &AtomicU64, observed: u64) -> bool {
+    let mut current = playing.lock().unwrap_or_else(|e| e.into_inner());
+    if generation.load(Ordering::SeqCst) != observed {
+        return false;
+    }
+    *current = None;
+    true
 }
 
 /// What the window knows of VI:MP's news (news.rs): the last list it got, and how the last try went.
@@ -1520,7 +1543,21 @@ impl Host {
     }
 
     fn notice(&self, kind: &str, text: &str) {
+        diag::log(&format!("notice ({kind}): {text}"));
         self.eval(format!("window.vimp.notice&&window.vimp.notice({{kind:{},text:{}}})", jstr(kind), jstr(text)));
+    }
+
+    /// A notice the page words itself: `key` in launcher/locales with `vars` filled in, `text` (English) when the
+    /// page does not know the key.
+    fn notice_key(&self, kind: &str, key: &str, vars: &[(&str, &str)], text: &str) {
+        diag::log(&format!("notice ({kind}, {key}): {text}"));
+        let vars = vars.iter().map(|(k, v)| format!("{}:{}", jstr(k), jstr(v))).collect::<Vec<_>>().join(",");
+        self.eval(format!(
+            "window.vimp.notice&&window.vimp.notice({{kind:{},key:{},vars:{{{vars}}},text:{}}})",
+            jstr(kind),
+            jstr(key),
+            jstr(text)
+        ));
     }
 
     /// Downloads the server's resources into the cache (rescache) before the game starts, with the progress in the
@@ -1695,10 +1732,38 @@ impl Host {
                     self.notice("bad", &format!("Could not open {url}"));
                 }
             }
+            "diag" => {
+                let me = self.clone();
+                std::thread::spawn(move || me.save_diagnostics());
+            }
+            "logs_open" => {
+                if !show_in_explorer(&diag::dir(), false) {
+                    self.notice("bad", &format!("Could not open {}", diag::dir().display()));
+                }
+            }
             "copy" => {
                 if let Some(t) = field(msg, "text") {
                     if clipboard(&t) {
                         self.notice("ok", &format!("{t} copied"));
+                    }
+                }
+            }
+            // The invite link of a server (vimp.app/join/<addr>, the page Discord's Join button opens too): only for an
+            // address someone else can reach, the same rule as Discord's (discord::join_url).
+            "copy_invite" => {
+                if let Some(addr) = field(msg, "addr") {
+                    match crate::discord::join_url(&addr) {
+                        Some(url) => {
+                            if clipboard(&url) {
+                                self.notice_key("ok", "toast.invite", &[("link", &url)], &format!("Invite link copied: {url}"));
+                            }
+                        }
+                        None => self.notice_key(
+                            "info",
+                            "toast.invite.local",
+                            &[],
+                            "This address only works on your own PC or network, so it has no invite link.",
+                        ),
                     }
                 }
             }
@@ -1919,11 +1984,12 @@ impl Host {
                         "Pick larp.exe (in larp's bin folder) or your fork's program (vodka.exe, minixs.exe...)",
                     ),
                     Some("victory") => ("VIctory or a fork (victory.exe)\0victory.exe\0\0", "Pick victory.exe (VIctory, or a fork such as Raptor)"),
+                    Some("suspect") => ("VIctory Suspect (victory-suspect.exe)\0victory-suspect.exe\0\0", "Pick victory-suspect.exe (VIctory Suspect)"),
                     Some("bogdy") => ("VIctory Bogdy (victory-amd.exe, bogdy.exe)\0victory-amd.exe;bogdy.exe\0All programs\0*.exe\0\0", "Pick victory-amd.exe (VIctory Bogdy)"),
                     Some("darner") => ("Darner (darner.exe)\0darner.exe\0\0", "Pick darner.exe (in Darner's bin folder)"),
                     _ => (
-                        "Game layer (larp and its forks, VIctory, VIctory Bogdy, Darner)\0*.exe\0\0",
-                        "Pick the game layer's program: larp.exe or a fork's (vodka.exe, minixs.exe...), victory.exe, victory-amd.exe or darner.exe",
+                        "Game layer (larp and its forks, VIctory, VIctory Bogdy, VIctory Suspect, Darner)\0*.exe\0\0",
+                        "Pick the game layer's program: larp.exe or a fork's (vodka.exe, minixs.exe...), victory.exe, victory-amd.exe, victory-suspect.exe or darner.exe",
                     ),
                 };
                 let picked = match what.as_str() {
@@ -2626,11 +2692,15 @@ impl Host {
             if let Ok(mut p) = me.public.lock() {
                 p.at = Some(Instant::now());
                 match got {
-                    Ok(list) => {
+                    Ok((list, online)) => {
                         p.servers = list;
+                        p.online = online;
                         p.error = None;
                     }
-                    Err(e) => p.error = Some(e),
+                    Err(e) => {
+                        p.online = None;
+                        p.error = Some(e);
+                    }
                 }
             }
             me.public_busy.store(false, Ordering::SeqCst);
@@ -2662,13 +2732,19 @@ impl Host {
             let label = server_label.as_deref().unwrap_or(&addr);
             let my_gen = me.session_gen.fetch_add(1, Ordering::SeqCst) + 1;
             let mut log = vec![format!("Connecting to {addr}"), format!("Profile: {name}")];
+            diag::log(&format!("Connect: {label} ({addr}) as {name}"));
             me.join_progress("Preparing client", "Checking client files beside vimp.exe…", 0.06, &log);
             me.prefetch(&addr, password.as_deref(), &mut log);
             me.notice("info", &format!("Starting the game on {addr} as {name}..."));
             log.push("Starting vimp play…".into());
             me.join_progress("Installing mods", &format!("Joining {label}"), 0.86, &log);
+            // Inherited by the game via "vimp play". Each launch has its own local section.
+            let section = format!(r"Local\vimp-presence-{}-{my_gen}-{}", std::process::id(), now_ms());
+            let mailbox = discord::Mailbox::create(&section);
             let child = Command::new(std::env::current_exe().unwrap_or_else(|_| exe_dir().join("vimp.exe")))
                 .args(["play", &addr, "--name", &name])
+                .env("VIMP_PRESENCE", if mailbox.is_some() { section.as_str() } else { "" })
+                .env(crate::online::ENV, &me.online_id)
                 .env("VIMP_WINDOW_LANGUAGE", language.unwrap_or_default())
                 .args(password.iter().flat_map(|p| ["--password".to_string(), p.clone()]))
                 .args(known.then_some("--known-server"))
@@ -2680,9 +2756,10 @@ impl Host {
             let out = child.map_err(|e| e.to_string()).and_then(|c| me.follow_play(c, label, &mut log));
             match out {
                 Ok(o) if o.success => {
+                    diag::log("vimp play ended well: waiting for the game's process");
                     log.push("Game process started".into());
                     *me.playing.lock().unwrap_or_else(|e| e.into_inner()) =
-                        Some(Playing { addr: addr.clone(), name: server_label.clone(), since: now_ms() / 1000, started: Instant::now() });
+                        Some(Playing { mailbox, addr: addr.clone(), name: server_label.clone(), since: now_ms() / 1000, started: Instant::now() });
                     me.join_progress("Starting game", "The in-game load screen takes over from here.", 0.96, &log);
                     me.stage.store(STAGE_STARTING, Ordering::SeqCst);
                     me.set_session(STAGE_STARTING, &addr, label);
@@ -2693,8 +2770,13 @@ impl Host {
                     return;
                 }
                 Ok(o) => {
+                    diag::log(&format!("vimp play failed: {}", o.stderr.trim()));
                     let err = o.stderr.trim().trim_start_matches("vimp: ");
-                    me.notice("bad", if err.is_empty() { "vimp play failed" } else { err });
+                    match err.split_once(crate::NO_GAME_DATA) {
+                        // The game was never opened with this build: what to do, in the player's language.
+                        Some((build, _)) => me.notice_key("bad", "join.err.nodata", &[("build", build)], err),
+                        None => me.notice("bad", if err.is_empty() { "vimp play failed" } else { err }),
+                    }
                 }
                 Err(e) => me.notice("bad", &format!("cannot run vimp play: {e}")),
             }
@@ -2749,7 +2831,7 @@ impl Host {
                     success: false,
                     stderr: format!(
                         "vimp play said nothing for {} s and was stopped. Last: {}. Try again; if it stops at the same place, \
-                         send vimp-launcher.log and the vimp-play log from the game layer's folder.",
+                         send the file that Settings > Save diagnostics makes.",
                         PLAY_STALL.as_secs(),
                         if said.is_empty() { "nothing yet" } else { said.as_str() }
                     ),
@@ -2771,6 +2853,7 @@ impl Host {
             return;
         }
         *said = line.to_string();
+        diag::log(&format!("vimp play: {line}"));
         log.push(line.to_string());
         if log.len() > 40 {
             log.drain(..log.len() - 40);
@@ -2806,6 +2889,7 @@ impl Host {
             match watch_step(stage, started.elapsed(), running, held) {
                 Watch::Stay => continue,
                 Watch::To(next) => {
+                    diag::log(&format!("the game's process is running ({} s after vimp play)", started.elapsed().as_secs()));
                     stage = next;
                     // Not over a newer Connect that is on its way (it waits for nothing of ours).
                     if self.stage.compare_exchange(STAGE_STARTING, next, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
@@ -2813,14 +2897,110 @@ impl Host {
                     }
                 }
                 Watch::Closed => {
-                    if self.session_gen.load(Ordering::SeqCst) != my_gen {
+                    if !finish_playing(&self.playing, &self.session_gen, my_gen) {
                         return;
+                    }
+                    if held {
+                        diag::log(&format!("the game closed ({} s after vimp play)", started.elapsed().as_secs()));
+                    } else {
+                        // Connect comes back with nothing said: say why, and where to look.
+                        self.notice(
+                            "bad",
+                            &format!(
+                                "The game did not open within {} s. Settings > Save diagnostics makes a .zip with the logs to send.",
+                                START_GRACE.as_secs()
+                            ),
+                        );
                     }
                     let _ = self.stage.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |s| (s != STAGE_LAUNCHING).then_some(STAGE_NONE));
                     self.set_session(STAGE_NONE, "", "");
                     let _ = self.refresh.send(());
                     return;
                 }
+            }
+        }
+    }
+
+    /// Settings > Save diagnostics: VI:MP's logs and a summary of this setup in one .zip beside config.ini
+    /// (diag.rs), shown in Explorer, to send to whoever helps.
+    fn save_diagnostics(&self) {
+        self.notice("info", "Saving diagnostics...");
+        let ctx = Ctx::load();
+        let dir = diag::dir();
+        let mut parts = vec![
+            diag::Part::new("vimp-launcher.log", diag::launcher_log()),
+            diag::Part::new("vimp-launcher.old.log", dir.join("vimp-launcher.old.log")),
+            diag::Part::new("mods-guard.log", dir.join("mods-guard.log")),
+            diag::Part::new("mods-installed.txt", dir.join("mods-installed.txt")),
+            diag::Part { name: "config.ini".into(), path: ctx.cfg_path.clone(), redact: true },
+        ];
+        let mut summary = format!(
+            "VI:MP diagnostics, {} UTC\nVI:MP {} ({})\nWindows: {}\nconfig.ini: {}\n",
+            diag::stamp(now_ms()),
+            update::current(),
+            std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default(),
+            windows_version(),
+            ctx.cfg_path.display()
+        );
+        let stage = match self.stage.load(Ordering::SeqCst) {
+            STAGE_STARTING => "starting (vimp play is done, the game's process was not seen yet)",
+            STAGE_INGAME => "in game (the game's process runs)",
+            STAGE_LAUNCHING => "launching (vimp play runs)",
+            _ => "none",
+        };
+        summary.push_str(&format!("Launcher's game: {stage}; a VI:MP game runs: {}\n", crate::game_running()));
+        let mut names = vec!["game_scarlett_master.exe".to_string()];
+        match ctx.runtime(None, None) {
+            Ok(rt) => {
+                summary.push_str(&format!(
+                    "Build: {}\nGame folder: {}\nProgram: {}\nMods: {}\nGame: {}\n",
+                    rt.label(),
+                    rt.root.display(),
+                    rt.exe.display(),
+                    rt.mods.display(),
+                    ctx.get("game").unwrap_or_else(|| "(the build's own)".into())
+                ));
+                if let Some(n) = rt.exe.file_name() {
+                    names.push(n.to_string_lossy().to_string());
+                }
+                for p in diag::newest(&rt.root, "vimp-play-", ".log", 3) {
+                    let n = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    parts.push(diag::Part::new(n, p));
+                }
+                for p in diag::newest(&rt.mods, "", ".log", 6) {
+                    let n = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    parts.push(diag::Part::new(format!("mods-{n}"), p));
+                }
+                parts.push(diag::Part::new("mods-vimp.ini", rt.mods.join("vimp.ini")));
+                // The client's log of the last start (vimp.log, or vimp-<name>.log), for why a player saw the prologue.
+                let client = diag::newest(&rt.mods, "vimp", ".log", 8)
+                    .into_iter()
+                    .find(|p| {
+                        let n = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+                        n == "vimp.log" || (n.starts_with("vimp-") && n != "vimp-switch.log")
+                    })
+                    .and_then(|p| std::fs::read(p).ok())
+                    .map(|b| String::from_utf8_lossy(&b).into_owned());
+                let launcher = std::fs::read(diag::launcher_log()).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+                summary.push_str(&format!("\n{}", diag::start_report(client.as_deref(), launcher.as_deref())));
+            }
+            Err(e) => summary.push_str(&format!("Build: none ({e})\n")),
+        }
+        summary.push_str(&format!("\nvimp status\n{}\n", own_output(&["status"])));
+        summary.push_str(&format!("Running now\n{}\n", running_programs(&names)));
+        let out = dir.join("diagnostics").join(format!("vimp-diagnostics-{}", diag::stamp(now_ms()).replace([' ', ':'], "-")));
+        if let Err(e) = diag::gather(&out, &summary, &parts) {
+            self.notice("bad", &format!("Could not save diagnostics: {e}"));
+            return;
+        }
+        match diag::zip(&out) {
+            Ok(zip) => {
+                show_in_explorer(&zip, true);
+                self.notice("ok", &format!("Diagnostics saved: {}. Send that file to whoever helps you.", zip.display()));
+            }
+            Err(e) => {
+                show_in_explorer(&out, false);
+                self.notice("info", &format!("Diagnostics saved in {} (no .zip: {e}). Send that folder.", out.display()));
             }
         }
     }
@@ -2869,6 +3049,7 @@ impl Host {
         let opened = now_ms() / 1000;
         let mut client: Option<discord::Client> = None;
         let mut shown: Option<String> = None;
+        let mut connected_app = String::new();
         let mut retry_at = Instant::now();
         // The played server's players and name, asked every 30 seconds.
         let mut asked: Option<Asked> = None;
@@ -2881,7 +3062,16 @@ impl Host {
                 shown = None;
                 continue;
             }
-            let json = discord::activity_json(&self.presence(opened, mode == discord::Mode::Private, &mut asked));
+            let (presence, custom) = self.presence(opened, mode == discord::Mode::Private, &mut asked);
+            let default = ctx.get("discord_app").filter(|a| !a.is_empty() && a.bytes().all(|b| b.is_ascii_digit()));
+            let (app, json) = discord::select(&presence, custom.as_ref(), default.as_deref().unwrap_or(discord::APP_ID));
+            // The application is negotiated at handshake, not in SET_ACTIVITY.
+            if app != connected_app {
+                client = None;
+                shown = None;
+                connected_app = app;
+                retry_at = Instant::now();
+            }
             if client.is_some() && shown.as_deref() == Some(json.as_str()) {
                 continue;
             }
@@ -2889,8 +3079,7 @@ impl Host {
                 if Instant::now() < retry_at {
                     continue;
                 }
-                let app = ctx.get("discord_app").filter(|a| !a.is_empty() && a.bytes().all(|b| b.is_ascii_digit()));
-                match discord::Client::connect(app.as_deref().unwrap_or(discord::APP_ID)) {
+                match discord::Client::connect(&connected_app) {
                     Ok(c) => client = Some(c),
                     Err(_) => {
                         retry_at = Instant::now() + Duration::from_secs(30);
@@ -2910,12 +3099,11 @@ impl Host {
     }
 
     /// What the presence says now: playing (while the game this window started runs), hosting, or the launcher.
-    fn presence(&self, opened: u64, private: bool, asked: &mut Option<Asked>) -> discord::Presence {
+    fn presence(&self, opened: u64, private: bool, asked: &mut Option<Asked>) -> (discord::Presence, Option<discord::ScriptActivity>) {
         let playing = {
             let mut g = self.playing.lock().unwrap_or_else(|e| e.into_inner());
-            // `vimp play` hands the game to its guard before it returns, so a game that runs holds the client;
-            // the first two minutes count as playing whatever the guard says.
-            if g.as_ref().is_some_and(|p| p.started.elapsed() > Duration::from_secs(120) && !crate::game_running()) {
+            // The watcher handles observed exits. Keep a fallback when a newer Connect superseded it.
+            if g.as_ref().is_some_and(|p| p.started.elapsed() > START_GRACE && !crate::game_running()) {
                 *g = None;
             }
             g.clone()
@@ -2934,15 +3122,17 @@ impl Host {
                 Some((_, _, players, name)) => (*players, p.name.clone().or_else(|| name.clone())),
                 None => (None, p.name.clone()),
             };
-            return discord::Presence::Playing { addr: p.addr, name, players, since: p.since, hide_server: private };
+            let custom = if private { None } else { p.mailbox.as_ref().and_then(discord::Mailbox::read) };
+            return (discord::Presence::Playing { addr: p.addr, name, players, since: p.since, hide_server: private }, custom);
         }
+        *asked = None;
         if let Some(h) = self.hosted.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             if h.exit.is_none() && matches!(h.child.try_wait(), Ok(None)) {
                 let since = (now_ms() / 1000).saturating_sub(h.started.elapsed().as_secs());
-                return discord::Presence::Hosting { name: h.name.clone(), since, hide_server: private };
+                return (discord::Presence::Hosting { name: h.name.clone(), since, hide_server: private }, None);
             }
         }
-        discord::Presence::Launcher { since: opened }
+        (discord::Presence::Launcher { since: opened }, None)
     }
 
     fn hosting_json(&self) -> String {
@@ -3032,6 +3222,60 @@ fn relaunch(exe: &Path) -> Result<(), String> {
         Ok(_) => Ok(()),
         Err(e2) => Err(format!("{e1}; through Explorer: {e2}")),
     }
+}
+
+/// Opens a folder in Explorer, or (select) the folder that holds a file, with the file picked.
+fn show_in_explorer(path: &Path, select: bool) -> bool {
+    let explorer = std::env::var_os("SystemRoot")
+        .map(|r| PathBuf::from(r).join("explorer.exe"))
+        .unwrap_or_else(|| PathBuf::from("explorer.exe"));
+    let _ = std::fs::create_dir_all(if select { path.parent().unwrap_or(path) } else { path });
+    let mut c = Command::new(explorer);
+    // A Windows path has no quote in it: `/select,"C:\a b\c.zip"` as Explorer reads it.
+    if select {
+        c.raw_arg(format!("/select,\"{}\"", path.display()));
+    } else {
+        c.raw_arg(format!("\"{}\"", path.display()));
+    }
+    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
+}
+
+/// What this vimp.exe says for `args` (vimp status), for the diagnostics.
+fn own_output(args: &[&str]) -> String {
+    let exe = std::env::current_exe().unwrap_or_else(|_| exe_dir().join("vimp.exe"));
+    match Command::new(exe).args(args).stdin(Stdio::null()).creation_flags(CREATE_NO_WINDOW).output() {
+        Ok(o) => format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)).trim_end().to_string(),
+        Err(e) => format!("(cannot run: {e})"),
+    }
+}
+
+/// The lines of `tasklist` for these programs (the game, the build's program, vimp): which of them run now.
+fn running_programs(names: &[String]) -> String {
+    let mut c = Command::new("tasklist");
+    c.args(["/FO", "CSV", "/NH"]).stdin(Stdio::null()).creation_flags(CREATE_NO_WINDOW);
+    let Ok(o) = c.output() else { return "(tasklist did not run)".into() };
+    let mut want: Vec<String> = names.iter().map(|n| n.to_ascii_lowercase()).collect();
+    want.extend(["vimp.exe".into(), "vimp-server.exe".into()]);
+    let lines: Vec<String> = String::from_utf8_lossy(&o.stdout)
+        .lines()
+        .filter(|l| {
+            let first = l.split(',').next().unwrap_or("").trim_matches('"').to_ascii_lowercase();
+            want.contains(&first)
+        })
+        .map(str::to_string)
+        .collect();
+    if lines.is_empty() { format!("(none of {})", want.join(", ")) } else { lines.join("\n") }
+}
+
+/// `ver`'s line: Windows' version.
+fn windows_version() -> String {
+    Command::new("cmd")
+        .args(["/C", "ver"])
+        .stdin(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
 }
 
 fn wait_for_old(pid: u32) {
@@ -3236,6 +3480,12 @@ pub fn run(from_explorer: bool, link: Option<String>) -> Result<(), String> {
     let updated_from = std::env::var("VIMP_UPDATED_FROM").ok();
     std::env::remove_var("VIMP_UPDATED_FROM");
     std::env::remove_var("VIMP_WAIT_PID");
+    diag::rotate(&diag::launcher_log());
+    diag::log(&format!(
+        "VI:MP {} opened: {}",
+        update::current(),
+        std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()
+    ));
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
@@ -3248,6 +3498,8 @@ pub fn run(from_explorer: bool, link: Option<String>) -> Result<(), String> {
         .build(&event_loop)
         .map_err(|e| format!("cannot open the window: {e}"))?;
 
+    let online_id = crate::online::id();
+    crate::online::start(online_id.clone(), || Ctx::load().get("masterlist"));
     let (refresh, wake) = channel::<()>();
     let host = Arc::new(Host {
         proxy: proxy.clone(),
@@ -3270,6 +3522,7 @@ pub fn run(from_explorer: bool, link: Option<String>) -> Result<(), String> {
         playing: Mutex::new(None),
         stage: AtomicU8::new(STAGE_NONE),
         session_gen: AtomicU64::new(0),
+        online_id: online_id.clone(),
         session: Mutex::new(String::new()),
     });
 
@@ -3399,6 +3652,19 @@ pub fn run(from_explorer: bool, link: Option<String>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn early_game_exit_releases_only_its_own_presence() {
+        let playing = Mutex::new(Some(Playing {
+            mailbox: None, addr: "127.0.0.1:7788".into(), name: None, since: 0, started: Instant::now(),
+        }));
+        let generation = AtomicU64::new(2);
+        assert_eq!(watch_step(STAGE_INGAME, Duration::from_secs(66), false, true), Watch::Closed);
+        assert!(!finish_playing(&playing, &generation, 1));
+        assert!(playing.lock().unwrap().is_some());
+        assert!(finish_playing(&playing, &generation, 2));
+        assert!(playing.lock().unwrap().is_none());
+    }
 
     #[test]
     fn a_started_game_is_in_game_once_its_process_runs() {
@@ -3695,6 +3961,15 @@ mod tests {
         assert_eq!(check_game_setting("voice_key", "CapsLock"), Ok("CAPSLOCK".into()));
         assert_eq!(check_game_setting("map_key", "none"), Ok("none".into()));
         assert_eq!(check_game_setting("map_key", "down"), Ok("DOWN".into()));
+        assert!(check_game_setting("big_map_key", "none").is_err(), "a server decides whether M is free");
+        let mut ini = Ini::default();
+        assert_eq!(game_setting(&ini, "big_map_key", "M"), "M");
+        ini.set("vimp", "big_map_key", "none");
+        assert_eq!(game_setting(&ini, "big_map_key", "M"), "M");
+        ini.set("vimp", "big_map_key", "K");
+        assert_eq!(game_setting(&ini, "big_map_key", "M"), "K");
+        ini.set("vimp", "map_key", "none");
+        assert_eq!(game_setting(&ini, "map_key", "DOWN"), "none");
         assert!(check_game_setting("point_key", "Space").is_err());
         assert!(check_game_setting("phone_key", "T").is_err(), "not a setting the launcher has");
     }

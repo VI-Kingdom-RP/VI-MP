@@ -28,7 +28,7 @@ Use a working Apple Silicon VODKA cross-architecture setup and your existing cop
 GTA VI 1.0.2.1. On first Play, select the VODKA checkout and game directory if they are
 not already found. This preview uses windowed 30 FPS, no frame generation and a
 conservative HDR/shadow profile. MetalFX is optional in Settings; the default uses game rendering without MetalFX. It copies the current VODKA data into a per-launch
-session, can seed it with the bundled post-prologue base save through Settings → Start from, does not save over the original, and marks the session in-game only after
+session, does not save over the original, and marks the session in-game only after
 the client logs a server welcome. A compatible server must advertise a valid spawn for
 freeroam to start at the intended location.
 
@@ -113,8 +113,14 @@ does not replace running the GUI on an Intel Mac.
 
 ## Public distribution
 
-The preview workflow does not publish or notarize builds. Do not distribute its ad-hoc artifacts
-as a public release. A release maintainer can explicitly provide a Developer ID Application identity
+The separate preview workflow does not publish or notarize builds. The release workflow can publish the
+clearly labelled, ad-hoc-signed universal launcher ZIP on exact `-beta.N` versions; Stable
+and other prereleases are unchanged. It includes VI:MP's source-built native NUI helpers, but no Windows
+client, VODKA, game or save. Experimental Play on Apple silicon requires a compatible external VODKA
+installation and the official Windows client downloaded separately; Intel is browse-only.
+The Mac ZIP gets a separate row in the release's existing SHA256SUMS.txt and a build provenance attestation.
+This is an experimental, non-notarized Mac distribution, not certification of in-game compatibility. For a signed production
+package, a release maintainer can explicitly provide a Developer ID Application identity
 and a local notarytool profile through `VIMP_MACOS_SIGN_IDENTITY` and `VIMP_MACOS_NOTARY_PROFILE`
 to invoke the existing signed/notarized ZIP path. Neither is used by the preview checks, and the
 script never publishes a release. The optional development DMG is not a public distribution format.
@@ -131,7 +137,7 @@ with MetalSharp Wine, client 0.3.5-beta.9 against a loopback server:
 - Resource pages are drawn over the game and take the mouse and the keyboard (the Derby HUD and a
   test page with a text box).
 - VI:MP's own chat and status bar are not drawn: under Wine the plugin logs
-  `overlay: no Direct2D DC target`. That needs a change in ViceHook, not in the launcher.
+  `overlay: no Direct2D DC target`. That needs a change in the client's overlay (`client/host/overlay.cpp`), not in the launcher.
 - Two faults were in VODKA, not here, and need changes there. Its own tags set as private data on
   D3D12 resources end the game about one launch in four (`signal 11` in a thread Wine did not
   create, when D3DMetal frees a resource on Metal's completion thread). And with `-skipToIIS` the

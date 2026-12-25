@@ -127,12 +127,23 @@ manifest and files, then verify mounting and spawning on a test server.
 arguments, from a client script's thread: they wait while the game makes the prop, as `CreateVehicle` does, and
 return its handle (`0` if the game would not make it). `model` is a 64-bit key, or a name such as
 `'prop_bench_01a'`; `GetModelKey(name)` gives the key of a name. The prop is frozen unless `dynamic` is true.
-`isNetwork` is ignored: the prop is local to this game. `DeleteObject(obj)` removes it.
+`DeleteObject(obj)` removes it.
+
+With `isNetwork` true the other players near it (the server's `vimp_range`) see the prop too, also those who come
+later: solid, where it is, and moving when it moves. Make it in one player's game only, as in FiveM: a script that
+makes the same shared prop in every game puts as many there as there are players. It goes when it is deleted, or when
+that player leaves. Up to 64 a player. Attached with `AttachEntityToEntity` to a player, a person or a vehicle the
+others see (a phone in the hand, a box on a pickup), it is attached there in their games too, the same way, but not
+solid; attached to anything else only its own game shows it. Without `isNetwork`, or when the server or the other player's game is older, the prop is in this game only.
 
 ## Streamed files
 
 Put the files in the resource's `stream/` folder (subfolders are fine; each file's name is what the game sees, so
-two resources cannot stream a file of the same name). A file named as extraction tools name it for no platform
+two resources cannot stream a file of the same name). A model with a name of its own goes in a folder named `addon`
+(`stream/addon/my_bench.zdr`): what is there is given to the game before it reads its archetype files. Anywhere else it
+is only registered once the world is up, too late for the game to make it. Its archetype has to be in a file the game
+reads: tried in game with the archetype added to a copy of one of the game's own (`stream/am_machinery.ztyp`, outside
+`addon`), the model is made; with the archetype in a `ztyp` of a new name in `addon`, the game did not know it. A file named as extraction tools name it for no platform
 (`bench.#dr`, `props.#typ`) goes out under the game's name (`bench.zdr`, `props.ztyp`).
 
 What is taken is every file type GTA VI has a store for, by the extension its own tables give (`proto/src/streamfile.rs`):
@@ -165,7 +176,7 @@ New models are only read while the game starts, so the files go before it opens:
 1. The server lists the files of its started resources at `/vimp/stream.json` (TCP, the game's port) and serves
    each by its SHA-256 at `/vimp/stream/<sha256>`. Files that are not models (`.md`, `.txt`, `.ini`) are left out.
 2. The launcher downloads what it does not have into `%LOCALAPPDATA%\ViMP\cache\stream`, checks every hash, lays out
-   the server's set flat (one folder, each file under its own name), and starts the game with `VIMP_STREAM_DIR` (that set) and `VIMP_STREAM_REV` (its revision).
+   the server's set flat (one folder, each file under its own name; `addon/` is kept), and starts the game with `VIMP_STREAM_DIR` (that set) and `VIMP_STREAM_REV` (its revision).
 3. `vimp_stream.dll`, which the launcher puts in the game layer's `mods` folder, hooks the game's streaming file
    registration (game build 1.0.2.1 only; it checks the code before it changes it) and adds the files. Its log is
    `vimp_stream.log` in the cache folder.

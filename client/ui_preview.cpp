@@ -2,13 +2,15 @@
 //
 //   ui_preview <background.jpg> <out.png> [width height] [scene]
 //
-// It stands in for ViceHook's overlay: rectangles, Segoe UI text and images, painted with GDI+ in the same
+// It stands in for the host's overlay: rectangles, Segoe UI text and images, painted with GDI+ in the same
 // order. Scenes: 0 everything (every part with sample players), 1 joining, 2 no answer, 4 the settings menu,
 // 5 voice (we talk, two others talk), 6 the menu's voice rows, 7 voice problems (no reply, silent microphone),
 // 8 waiting on playerConnecting, 9 refused with a long reason, 10 the menu's debug page (more rows than fit: scrolled),
 // 11 voice as the corner loudspeaker (we talk, two others talk), 12 the loudspeaker quiet, 15 the connection-lost box
 // (counting down), 16 the same once disconnected, 17 the F8 console, 18 the same with a filter, 19 with a line picked,
-// 20 with an object open, 21 and 22 the performance overlay (connected and offline).
+// 20 with an object open, 21 downloading, 22 refused, 23 refused with a long reason and session history,
+// 24 a page asks for the microphone and the webcam while another uses the microphone, 25 the menu's row for it,
+// 26 and 27 the performance overlay (connected and offline).
 //
 // VIMP_PREVIEW_THEME=<theme.json> draws it in a player's theme (personal.h), as the game would.
 #include <windows.h>
@@ -20,10 +22,7 @@
 #include <string>
 #include <vector>
 
-void drawRect(float x, float y, float w, float h, uint32_t rgba);
-void drawText(const char* utf8, float x, float y, float size, uint32_t rgba, int align);
-int createTexture(const char* utf8Path);
-void drawImage(int texture, float x, float y, float w, float h, float opacity);
+#include "gamehost/renderer.h"
 
 #include "ui_kit.h"
 #include "perfdraw.h"
@@ -37,12 +36,12 @@ std::vector<Gdiplus::Bitmap*> g_tex;
 Gdiplus::Color colour(uint32_t c) { return Gdiplus::Color(c & 0xFF, (c >> 24) & 0xFF, (c >> 16) & 0xFF, (c >> 8) & 0xFF); }
 }  // namespace
 
-void drawRect(float x, float y, float w, float h, uint32_t rgba) {
+void vimp::gamehost::GameRenderer::rect(float x, float y, float w, float h, uint32_t rgba) {
     Gdiplus::SolidBrush b(colour(rgba));
     g_out->FillRectangle(&b, x * g_w, y * g_h, w * g_w, h * g_h);
 }
-void drawText(const char* utf8, float x, float y, float size, uint32_t rgba, int) {
-    // ViceHook's face is Segoe UI SemiBold (kit::plainMeasure measures with it), drawn as typographic text.
+void vimp::gamehost::GameRenderer::text(const char* utf8, float x, float y, float size, uint32_t rgba, int) {
+    // the host's face is Segoe UI SemiBold (kit::plainMeasure measures with it), drawn as typographic text.
     Gdiplus::FontFamily fam(L"Segoe UI Semibold");
     Gdiplus::Font f(fam.IsAvailable() ? &fam : Gdiplus::FontFamily::GenericSansSerif(), size * g_h, Gdiplus::FontStyleRegular,
                     Gdiplus::UnitPixel);
@@ -51,11 +50,11 @@ void drawText(const char* utf8, float x, float y, float size, uint32_t rgba, int
     Gdiplus::StringFormat fmt(Gdiplus::StringFormat::GenericTypographic());
     g_out->DrawString(w.c_str(), -1, &f, Gdiplus::PointF(x * g_w, y * g_h), &fmt, &b);
 }
-int createTexture(const char* utf8Path) {
+int vimp::gamehost::GameRenderer::loadTexture(const char* utf8Path) {
     g_tex.push_back(Gdiplus::Bitmap::FromFile(kit::wide(utf8Path).c_str()));
     return static_cast<int>(g_tex.size()) - 1;
 }
-void drawImage(int t, float x, float y, float w, float h, float opacity) {
+void vimp::gamehost::GameRenderer::image(int t, float x, float y, float w, float h, float opacity) {
     if (t < 0 || t >= static_cast<int>(g_tex.size())) return;
     Gdiplus::ColorMatrix m = {{{1, 0, 0, 0, 0}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0}, {0, 0, 0, opacity, 0}, {0, 0, 0, 0, 1}}};
     Gdiplus::ImageAttributes at;
@@ -108,6 +107,7 @@ int wmain(int argc, wchar_t** argv) {
             TagView c{"Sofia", "down", kDanger, true, 0, 62, 1240 * sx, 545 * sy, 0.78f, 0.85f};
             TagView a{"Lucia", "", kSand, false, 0.82f, 4, 606 * sx, 262 * sy, 1, 1};
             TagView b{"Mateo", "armed", kSunset, false, 0.46f, 5, 700 * sx, 156 * sy, 1, 1};
+            a.typing = true;  // Lucia has the chat open (typing.h)
             tag(c); tag(a); tag(b);
             std::vector<RowView> rows = {
                 {"Alex", "you", kSun, false, true, 1.0f, -1}, {"Lucia", "", kOk, false, false, 0.82f, 4},
@@ -269,7 +269,15 @@ int wmain(int argc, wchar_t** argv) {
             }
             chatBox(v);
             if (scene == 14) fpsBadge(61);
-        } else if (scene == 11) {
+        } else if (scene == 22 || scene == 23) {
+            JoinScreenView v{5, "192.0.2.1:7788", "Alex", "CONNECTION REFUSED", "[QBCORE] - Duplicate Rockstar License Found", 1.f, 0, {}};
+            if (scene == 23) {
+                v.detail = "Your application is still under review. Please check your email for an invitation before joining again.\n"
+                           "Reference: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+                v.log = {"Connecting to 192.0.2.1:7788", "Sending handshake...", "Checking application status..."};
+            }
+            joinScreen(v);
+        } else if (scene == 21) {
             joinScreen({2, "Leonida Roleplay · 190.12.44.7:7788", "Alex", "DOWNLOADING RESOURCES", "sessionmanager/shared.lua", 0.54f, 3,
                         {"Connecting to 190.12.44.7:7788", "Sending handshake...", "Requesting resources...", "Downloading sessionmanager/fxmanifest.lua",
                          "Downloading sessionmanager/shared.lua", "Downloading hardcap/server.lua"}});
@@ -281,8 +289,8 @@ int wmain(int argc, wchar_t** argv) {
             lv.frac = 0.12f;
             lv.dropped = scene == 16;
             kit::lostBox(lv);
-        } else if (scene == 21 || scene == 22) {
-            const bool on = scene == 21;  // no server: nothing of the network but what goes out
+        } else if (scene == 26 || scene == 27) {
+            const bool on = scene == 26;  // no server: nothing of the network but what goes out
             static perfstats::Series s[10];
             if (s[0].v.empty())
                 for (int i = 0; i < 90; ++i) {
@@ -348,6 +356,22 @@ int wmain(int argc, wchar_t** argv) {
                 v.fit = {"resmon"};
             }
             consoleview::draw(v, g_now);
+        } else if (scene == 24 || scene == 25) {
+            badge({1, "Leonida Roleplay", "Alex", "", 38});
+            mediaLive({{"MICROPHONE", "radio"}});
+            if (scene == 24) mediaAsk({"smartphone", "your microphone and webcam", "F2", 0.7f});
+            else {
+                MenuView v;
+                v.keyName = "F2";
+                v.pages = "TAB DEBUG · TESTS";
+                v.sel = 3;
+                const char* hint = "Right allows it, left blocks it. Kept for this server and resource.";
+                v.rows = {{"Interface", "Interface size", "100%", "", -1, 0.4f}, {"Voice", "Voice chat", "", "", 1},
+                          {"Resource: radio", "Microphone", "Allowed", ""},      {"Resource: smartphone", "Microphone", "Asks now", hint},
+                          {"Resource: smartphone", "Webcam", "Asks now", hint},  {"Resource: billboard", "Webcam", "Blocked", ""}};
+                for (size_t i = 2; i < v.rows.size(); ++i) v.rows[i].plain = true;
+                menu(v);
+            }
         } else if (scene == 8) {
             badge({0, "Leonida Roleplay", "Alex", "queue: You are number 3 of 12 in the queue.\nallowlist: Checking your account...", 0});
         } else if (scene == 9) {

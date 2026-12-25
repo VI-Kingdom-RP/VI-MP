@@ -83,6 +83,7 @@ typed.
 | `filter [errors \| warnings] [text]` | only the lines with these words; alone, every line (see above) |
 | `resmon [0 \| 1]` | shows or hides what each resource takes (see below) |
 | `profiler record <frames>` | records what each resource's scripts run, frame by frame; `profiler view` opens it (see below) |
+| `nui_status` | shows local helper state, registered page counts, shared-surface announcement and in-frame submission count; does not measure visible pixels |
 | `nui_devtools` | opens the active Chromium backend's DevTools for resource pages (NUI). On a server with `setr vimp_nui_devtools off`, only for a player its access lists allow `vimp.nui_devtools` |
 | `nui_profile` | starts or stops a 15-second native NUI timing trace, saved locally to `%LOCALAPPDATA%\ViMP\nui-traces`; unavailable when the server disables NUI diagnostics |
 | `settings` | the settings you can change here, with their values |
@@ -177,18 +178,20 @@ JavaScript's `setTick` callbacks also show individual scopes labeled by the ID r
 times, including calls into the server, not CPU samples; they are not placed on the frame timeline. Collection starts
 when Node receives the start request after a recorded frame begins (or on a later frame if Node starts later) and ends
 when Node receives the stop request. It is limited to 1,024 resource/type groups; the viewer reports omitted callbacks.
-Timers registered through Node modules, promises and async continuations are not covered. Callbacks still executing
-when Node processes a stop are omitted. This detail is collected only while recording.
+Timers registered through Node modules, promises and async continuations are not included in the timer totals.
+Callbacks still executing when Node processes a stop are omitted. This detail is collected only while recording.
 `resmon` also counts timer callbacks. A recording ends by itself at 300,000 calls. It holds resource, file, event and
 command names, never what was sent.
 
-Server JavaScript promise continuations remain unprofiled. Resources share the Node process and can pass function
-references across resource boundaries: an async context can identify the registering caller rather than the resource
-whose callback runs. Enabling Node's async hooks only for a recording also misses initialization of continuations
-registered before it began. Attributing those callbacks by inherited context or promise ancestry could therefore
-charge one resource for another's work. A future implementation needs reliable ownership across resource calls,
-bounded tracking and explicit handling of unknown ownership and recording boundaries, without changing promise
-ordering or exposing another resource's data.
+On the server, `profiler record` also reports an **unattributed Node-wide** count and elapsed time for promise
+continuations in the viewer and `otherData.jsPromises`. This includes Node's own work, not just resources; durations
+are inclusive and may overlap with other measurements. It is not a CPU sample or part of the frame timeline. Only
+promises created after Node receives the recording start are tracked; work still running at stop is omitted. At most
+8,192 promises are tracked at once, and `omitted` counts promise resources not tracked when that limit is reached,
+not necessarily executed callbacks. Even settled promises can occupy slots until Node reports their destruction.
+No names or values are recorded. The hooks are disabled outside recording.
+`profiler resource` does not collect these totals: resources share Node and pass functions across boundaries, so
+attributing a continuation to its registering resource could charge the wrong one.
 
 ## Local read-only health
 

@@ -26,6 +26,7 @@
 #include <string>
 
 #include "nui_surface_generation.h"
+#include "keyheld.h"
 
 namespace nuisurf {
 
@@ -122,9 +123,35 @@ inline bool isMouseMsg(UINT m) {
            (m >= WM_XBUTTONDOWN && m <= WM_XBUTTONDBLCLK);
 }
 
+// The window's own frame. A press on the title bar, a border or a frame button makes Windows run a message loop of its
+// own on the window's thread (move, size, menu) that ends with the button's release. A message hook sees that release
+// too: taken for a page, the loop never ends and the game stands still until its window loses the focus.
+struct FrameLoop {
+    bool pressed = false;  // a button went down on the frame and has not come up yet
+
+    // Whether this message is Windows' and no page may take it. `modal`: the thread is in such a loop now.
+    bool owns(UINT m, WPARAM wp, bool modal) {
+        if (m == WM_NCLBUTTONDOWN || m == WM_NCLBUTTONDBLCLK || m == WM_NCRBUTTONDOWN) {
+            pressed = true;
+            return true;
+        }
+        if (isKeyMsg(m) || isCharMsg(m)) return modal;
+        if (!isMouseMsg(m)) return false;
+        const bool mine = pressed || modal;
+        if (m == WM_LBUTTONUP || m == WM_RBUTTONUP) {
+            pressed = false;
+            return mine;
+        }
+        // The release never came here (the focus went away meanwhile): the next move without a button says so.
+        const bool down = m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN;
+        if (down || (m == WM_MOUSEMOVE && !(wp & (MK_LBUTTON | MK_RBUTTON)))) pressed = false;
+        return pressed || modal;
+    }
+};
+
 // The routing of one message. `held`: the key (vk) went to the page down and has not come up yet, so its up goes
 // to the page too, whatever the focus is now. The game reads its keyboard with GetAsyncKeyState, not with these
-// messages (phone.h), so taking them only keeps them from ViceHook's key handlers (chat, console, F-keys), as in
+// messages (phone.h), so taking them only keeps them from the host's key handlers (chat, console, F-keys), as in
 // the window mode where the game's window got no key while a page had the keyboard; blockGameInput keeps the keys
 // from the game itself (scripts.cpp). keepInput changes that block, not this.
 inline Route route(UINT msg, WPARAM wp, const Focus& f, bool held) {
@@ -169,6 +196,13 @@ inline bool isButtonDown(UINT m) {
            m == WM_LBUTTONDBLCLK || m == WM_RBUTTONDBLCLK || m == WM_MBUTTONDBLCLK || m == WM_XBUTTONDBLCLK;
 }
 inline bool isButtonUp(UINT m) { return m == WM_LBUTTONUP || m == WM_RBUTTONUP || m == WM_MBUTTONUP || m == WM_XBUTTONUP; }
+
+// A key or button that went down to the page, and whose release will not come through the game's queue: Windows gives it
+// to the program in front after an Alt+Tab, or to the window under the mouse when an item is dragged out of a windowed
+// game. The page would go on as if it were still down. `front`: the game is the program in use. `down`: it is down on
+// the mouse itself. `over`: the mouse is over the game's window. A release still on its way there is not doubled.
+inline bool keyLost(bool held, bool front) { return held && !front; }
+inline bool buttonLost(bool held, bool front, bool down, bool over) { return held && !down && !(front && over); }
 
 // The key part of a key event: vk | scan << 8 | extended << 16 | repeat << 17 (from WM_KEYDOWN's lParam).
 inline uint32_t keyBits(WPARAM wp, LPARAM lp) {
@@ -338,11 +372,17 @@ inline void drawArrow(uint32_t* px, int w, int h) {
 }
 
 // ---- the running part (nui_surface.cpp) -------------------------------------------------------------------
-// Called by nui.cpp on the script thread, except stop() (DllMain) and the three for nui_frame.cpp below.
+// Called on the script thread, except stop() (DllMain) and the three for nui_frame.cpp below.
 
 // true (frame, the default) draws the pages into the game's frame, false (overlay) in the layered
 // window. Before the first open().
 void setDrawInFrame(bool frame);
+
+// On the script thread, when a resource asks for a game frame. The same Present hook can run before
+// the first page opens, without starting a browser, a surface thread or an input hook.
+bool ensureFrame(std::string& why);
+// An input event straight into the page ring (tests: no real mouse or keyboard).
+void injectForTest(const Event& e);
 
 // FROM_SURFACE: the helper made a picture section (a new one for each size). The first call starts the thread
 // that shows it and the hook that takes the game's input.
@@ -351,6 +391,7 @@ void open(const char* section, uint32_t w, uint32_t h, const char* frameEvent, c
 // The same thread without a page yet: the interface is drawn in the game's frame by it too (nui_frame.h). Once.
 void start();
 void setFocus(const Focus& f, const std::string& page = {});
+keyheld::MotionFrame sampleMovement(unsigned bindings);
 // The cursor: 0 auto (Windows' cursor while the game shows it, else ours on the raw mouse), 1 always
 // Windows' cursor, 2 always ours.
 void setCursorMode(int mode);
