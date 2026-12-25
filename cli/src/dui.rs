@@ -414,7 +414,8 @@ impl Duis {
         }
         if root {
             d.root_ready = true;
-            for (res, names) in &self.native.borrow().routes {
+            let routes = self.native.borrow().routes.clone();
+            for (res, names) in routes.lock().unwrap().iter() {
                 for name in names {
                     post_webview_msg(&d.webview, &RootMsg::plain(raw_route_json(res, name, true)));
                 }

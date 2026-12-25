@@ -29,6 +29,7 @@
 #include "include/cef_client.h"
 #include "include/cef_context_menu_handler.h"
 #include "include/cef_parser.h"
+#include "include/cef_permission_handler.h"
 #include "include/cef_render_handler.h"
 #include "include/cef_request_handler.h"
 #include "include/cef_resource_handler.h"
@@ -124,6 +125,11 @@ private:
 class App final : public CefApp, public CefRenderProcessHandler {
 public:
     CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return this; }
+    void OnBeforeCommandLineProcessing(const CefString& type, CefRefPtr<CefCommandLine> line) override {
+        // Chromium's fake microphone and webcam for cli/tests/nui_media.rs (`vimp nui ... --fake-media`).
+        if (type.empty() && std::wstring(GetCommandLineW()).find(L" --fake-media") != std::wstring::npos)
+            line->AppendSwitch("use-fake-device-for-media-stream");
+    }
     void OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame,
                           CefRefPtr<CefV8Context> context) override {
         if (!trusted(frame)) return;
@@ -217,7 +223,7 @@ struct Runtime {
 class Resource final : public CefResourceHandler {
 public:
     explicit Resource(std::shared_ptr<Runtime> r) : runtime_(std::move(r)) {}
-    bool Open(CefRefPtr<CefRequest> req, bool& immediate, CefRefPtr<CefCallback>) override {
+    bool Open(CefRefPtr<CefRequest> req, bool& immediate, CefRefPtr<CefCallback> callback) override {
         immediate = true;
         std::vector<uint8_t> incoming;
         if (auto post = req->GetPostData()) {
@@ -238,13 +244,34 @@ public:
         const auto method = req->GetMethod().ToString();
         const auto origin = req->GetHeaderByName("Origin").ToString();
         const auto range = req->GetHeaderByName("Range").ToString();
-        const auto& cb = runtime_->opt.callbacks;
-        std::shared_lock<std::shared_mutex> lock(runtime_->callback_mu);
-        if (runtime_->active_locked() && cb.request && own_url(req->GetURL())) {
-            cb.request(cb.user, url.c_str(), method.c_str(), origin.c_str(), range.c_str(),
-                       incoming.data(), incoming.size(), &Reply, this);
+        std::string all_headers;
+        CefRequest::HeaderMap map;
+        req->GetHeaderMap(map);
+        for (const auto& [name, value] : map) {
+            const auto line = name.ToString() + ": " + value.ToString();
+            if (line.find_first_of("\r\n") == std::string::npos && all_headers.size() + line.size() < 64u * 1024u)
+                all_headers += line + "\r\n";
         }
+        {
+            std::lock_guard<std::mutex> l(mu_);
+            callback_ = callback;
+            keep_ = this;  // Rust may answer later, from another thread (a raw NUI callback): until then
+        }
+        const auto& cb = runtime_->opt.callbacks;
+        {
+            std::shared_lock<std::shared_mutex> lock(runtime_->callback_mu);
+            if (runtime_->active_locked() && cb.request && own_url(req->GetURL())) {
+                cb.request(cb.user, url.c_str(), method.c_str(), origin.c_str(), range.c_str(),
+                           incoming.data(), incoming.size(), all_headers.c_str(), &Reply, this);
+            } else {
+                Reply(this, 404, "Not Found", "", nullptr, 0);
+            }
+        }
+        std::lock_guard<std::mutex> l(mu_);
         if (url == kRoot) headers_.emplace("Content-Security-Policy", "frame-ancestors 'none'");
+        if (replied_) return true;
+        deferred_ = true;
+        immediate = false;  // CEF waits for callback_->Continue() (Reply)
         return true;
     }
     void GetResponseHeaders(CefRefPtr<CefResponse> res, int64_t& len, CefString&) override {
@@ -283,13 +310,30 @@ public:
         skipped = amount;
         return true;
     }
-    void Cancel() override {}
+    void Cancel() override {
+        std::lock_guard<std::mutex> l(mu_);
+        canceled_ = true;
+    }
 private:
+    // Exactly once per Open, on any thread: during the request call, or later for a deferred one.
     static void Reply(void* context, int status, const char* reason, const char* headers,
                       const uint8_t* data, size_t size) {
         auto& r = *static_cast<Resource*>(context);
-        if (r.replied_) return;
-        r.replied_ = true;
+        CefRefPtr<Resource> hold;
+        CefRefPtr<CefCallback> resume;
+        {
+            std::lock_guard<std::mutex> l(r.mu_);
+            if (r.replied_) return;
+            r.replied_ = true;
+            r.Fill(status, reason, headers, data, size);
+            hold = std::move(r.keep_);
+            if (r.deferred_ && !r.canceled_) resume = r.callback_;
+            r.callback_ = nullptr;
+        }
+        if (resume) resume->Continue();
+    }
+    void Fill(int status, const char* reason, const char* headers, const uint8_t* data, size_t size) {
+        auto& r = *this;
         if (status < 100 || status > 599 || size > kMaxResponse || (!data && size)) return;
         r.status_ = status;
         r.reason_ = reason ? reason : "";
@@ -350,7 +394,10 @@ private:
     std::vector<uint8_t> data_;
     size_t offset_ = 0;
     int64_t range_start_ = -1;
-    bool range_ack_ = false, replied_ = false;
+    bool range_ack_ = false, replied_ = false, deferred_ = false, canceled_ = false;
+    std::mutex mu_;                    // Reply may come from another thread
+    CefRefPtr<CefCallback> callback_;  // continues a deferred request
+    CefRefPtr<Resource> keep_;         // alive until Rust replies
     IMPLEMENT_REFCOUNTING(Resource);
 };
 
@@ -440,7 +487,7 @@ private:
 
 class Client final : public CefClient, public CefLifeSpanHandler, public CefRenderHandler,
                      public CefRequestHandler, public CefResourceRequestHandler, public CefDisplayHandler,
-                     public CefLoadHandler, public CefContextMenuHandler {
+                     public CefLoadHandler, public CefContextMenuHandler, public CefPermissionHandler {
 public:
     explicit Client(std::shared_ptr<Runtime> runtime) : runtime_(std::move(runtime)) {}
     CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
@@ -449,6 +496,32 @@ public:
     CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
     CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
     CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return this; }
+    CefRefPtr<CefPermissionHandler> GetPermissionHandler() override { return this; }
+
+    // The microphone and the webcam: only a resource's own iframe may ask, and Rust asks the player
+    // (cli/src/nui_media.rs). The screen and every other permission prompt are refused.
+    bool OnRequestMediaAccessPermission(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, const CefString& origin,
+                                        uint32_t wanted, CefRefPtr<CefMediaAccessCallback> callback) override {
+        constexpr uint32_t devices = CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE | CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE;
+        if (!wanted || (wanted & ~devices) || !resource_document(frame)) {
+            callback->Cancel();
+            return true;
+        }
+        const auto name = frame->GetName().ToString(), from = origin.ToString();
+        auto* pending = new MediaPending{callback, wanted};
+        std::shared_lock<std::shared_mutex> lock(runtime_->callback_mu);
+        if (runtime_->active_locked() && runtime_->opt.media) {
+            runtime_->opt.media(runtime_->opt.callbacks.user, name.c_str(), from.c_str(), wanted, &MediaAnswer, pending);
+        } else {
+            MediaAnswer(pending, 0);
+        }
+        return true;
+    }
+    bool OnShowPermissionPrompt(CefRefPtr<CefBrowser>, uint64_t, const CefString&, uint32_t,
+                                CefRefPtr<CefPermissionPromptCallback> callback) override {
+        callback->Continue(CEF_PERMISSION_RESULT_DENY);
+        return true;
+    }
     void OnBeforeContextMenu(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
                              CefRefPtr<CefContextMenuParams>, CefRefPtr<CefMenuModel> model) override {
         model->Clear();  // no alternate Inspect Element entry around game console policy
@@ -589,6 +662,20 @@ public:
         if (changed) Publish();
     }
 private:
+    struct MediaPending {
+        CefRefPtr<CefMediaAccessCallback> callback;
+        uint32_t wanted;
+    };
+    // Exactly once per request, on any thread.
+    static void MediaAnswer(void* context, uint32_t allowed) {
+        std::unique_ptr<MediaPending> p(static_cast<MediaPending*>(context));
+        const auto callback = p->callback;
+        const uint32_t grant = allowed & p->wanted;
+        ui([callback, grant] {
+            if (grant) callback->Continue(grant);
+            else callback->Cancel();
+        });
+    }
     bool ForwardExternal(CefRefPtr<CefFrame> frame, const CefString& target, bool gesture) {
         if (!gesture || !resource_document(frame) || own_url(target) || !allowed_external(target)) return false;
         auto dict = CefDictionaryValue::Create();

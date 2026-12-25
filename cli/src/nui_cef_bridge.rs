@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::slice;
 use std::sync::Arc;
 
-const ABI_VERSION: u32 = 2; // V2: shared textures (OptionsV1 grew at the end)
+const ABI_VERSION: u32 = 2; // V2: shared textures and media (OptionsV1 grew at the end), the request's headers
 const MAX_JSON: usize = 8 * 1024 * 1024;
 const MAX_REQUEST_BODY: usize = 16 * 1024 * 1024;
 const MAX_FRAME: usize = 256 * 1024 * 1024;
@@ -19,6 +19,7 @@ type Opaque = c_void;
 type ReplyFn = unsafe extern "C" fn(
     *mut c_void, c_int, *const c_char, *const c_char, *const u8, usize,
 );
+type MediaAnswerFn = unsafe extern "C" fn(*mut c_void, u32);
 
 #[repr(C)]
 struct CallbacksV1 {
@@ -26,7 +27,7 @@ struct CallbacksV1 {
     paint: unsafe extern "C" fn(*mut c_void, *const u8, c_int, c_int),
     request: unsafe extern "C" fn(
         *mut c_void, *const c_char, *const c_char, *const c_char, *const c_char,
-        *const u8, usize, ReplyFn, *mut c_void,
+        *const u8, usize, *const c_char, ReplyFn, *mut c_void,
     ),
     message: unsafe extern "C" fn(*mut c_void, *const c_char, usize),
     state: unsafe extern "C" fn(*mut c_void, c_int),
@@ -44,6 +45,7 @@ struct OptionsV1 {
     allow_devtools: c_int,
     shared_texture: c_int,
     accelerated: unsafe extern "C" fn(*mut c_void, *mut c_void, c_int, c_int, c_int, c_int, c_int, c_int, c_int, c_int),
+    media: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, u32, MediaAnswerFn, *mut c_void),
 }
 
 /// Mirrors VimpCefInputV1. Use CEF's modifier flags, not the game's input bitset.
@@ -143,6 +145,56 @@ pub(crate) struct Request<'a> {
     pub origin: Option<&'a str>,
     pub range: Option<&'a str>,
     pub body: &'a [u8],
+    /// All of the request's headers, as "Name: value\r\n" lines.
+    pub headers: &'a str,
+}
+
+/// The answer to a request that comes later (a raw NUI callback, which the game answers). Exactly once: dropped
+/// unsent, it answers 500.
+pub(crate) struct Later {
+    reply: ReplyFn,
+    ctx: *mut c_void,
+}
+// SAFETY: cef_host.cpp takes the reply on any thread, once (it keeps its request alive until then).
+unsafe impl Send for Later {}
+
+impl Later {
+    pub(crate) fn send(mut self, response: Response) {
+        let ctx = std::mem::replace(&mut self.ctx, std::ptr::null_mut());
+        unsafe { reply_with(self.reply, ctx, &response) };
+    }
+}
+
+impl Drop for Later {
+    fn drop(&mut self) {
+        if !self.ctx.is_null() {
+            unsafe { reply_with(self.reply, self.ctx, &Response::empty(500, "Internal Server Error")) };
+        }
+    }
+}
+
+/// The player's answer to a page's request for the microphone (1) and/or the webcam (2). Exactly once: dropped
+/// unanswered, it refuses.
+pub(crate) struct MediaAnswer {
+    answer: MediaAnswerFn,
+    ctx: *mut c_void,
+}
+// SAFETY: cef_host.cpp takes the answer on any thread, once.
+unsafe impl Send for MediaAnswer {}
+
+impl MediaAnswer {
+    pub(crate) fn give(mut self, allowed: u32) {
+        let ctx = std::mem::replace(&mut self.ctx, std::ptr::null_mut());
+        unsafe { (self.answer)(ctx, allowed) };
+    }
+}
+
+impl Drop for MediaAnswer {
+    fn drop(&mut self) {
+        if !self.ctx.is_null() {
+            unsafe { (self.answer)(self.ctx, 0) };
+        }
+    }
 }
 
 pub(crate) enum Body {
@@ -177,7 +229,10 @@ impl Response {
 type Paint = Box<dyn Fn(&[u8], u32, u32) + Send + Sync>;
 /// A texture Chromium lends for the call (crate::nui_surface::Lent).
 pub(crate) type Accelerated = Box<dyn Fn(&crate::nui_surface::Lent) + Send + Sync>;
-type Resolve = Box<dyn for<'a> Fn(Request<'a>) -> Option<Response> + Send + Sync>;
+/// Answers now, or takes the `Later` to answer when it can (then what it returns is not used).
+type Resolve = Box<dyn for<'a> Fn(Request<'a>, &mut Option<Later>) -> Option<Response> + Send + Sync>;
+/// A resource's iframe (its name, its origin) asks for these devices (1 the microphone, 2 the webcam).
+pub(crate) type Media = Box<dyn Fn(&str, &str, u32, MediaAnswer) + Send + Sync>;
 type Message = Box<dyn Fn(&str) + Send + Sync>;
 type State = Box<dyn Fn(i32) + Send + Sync>;
 type Log = Box<dyn Fn(i32, &str) + Send + Sync>;
@@ -188,6 +243,7 @@ pub(crate) struct Callbacks {
     pub paint: Paint,
     pub accelerated: Option<Accelerated>,
     pub request: Resolve,
+    pub media: Option<Media>,
     pub message: Message,
     pub state: State,
     pub log: Log,
@@ -231,6 +287,7 @@ impl Host {
             allow_devtools: i32::from(opts.allow_devtools),
             shared_texture: i32::from(opts.shared_texture),
             accelerated: on_accelerated,
+            media: on_media,
         };
         // ABI: create copies options; null means no retained callback references.
         let raw = NonNull::new(unsafe { (api.create)(&opts) }).ok_or("CEF browser creation failed")?;
@@ -346,9 +403,10 @@ unsafe extern "C" fn on_paint(user: *mut c_void, bytes: *const u8, w: c_int, h: 
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn on_request(
     user: *mut c_void, url: *const c_char, method: *const c_char, origin: *const c_char,
-    range: *const c_char, body: *const u8, size: usize, reply: ReplyFn, reply_ctx: *mut c_void,
+    range: *const c_char, body: *const u8, size: usize, headers: *const c_char, reply: ReplyFn, reply_ctx: *mut c_void,
 ) {
-    // Compute first and reply once, including when the caller rejects a route or unwinds.
+    // Exactly one reply, now or through `Later`, including when the caller rejects a route or unwinds.
+    let mut later = Some(Later { reply, ctx: reply_ctx });
     let result = catch_unwind(AssertUnwindSafe(|| {
         let Some(ctx) = (unsafe { user.cast::<Callbacks>().as_ref() }) else {
             return Response::empty(500, "Internal Server Error");
@@ -363,20 +421,36 @@ unsafe extern "C" fn on_request(
             origin: unsafe { text(origin) }.filter(|s| !s.is_empty()),
             range: unsafe { text(range) }.filter(|s| !s.is_empty()),
             body,
-        }).unwrap_or_else(|| Response::empty(404, "Not Found"))
+            headers: unsafe { text(headers) }.unwrap_or(""),
+        }, &mut later).unwrap_or_else(|| Response::empty(404, "Not Found"))
     }));
-    if let Ok(res) = result {
-        if let Some((reason, headers, bytes)) = response_parts(&res) {
-            // C++ must copy data before returning. Empty body represented by null + 0.
-            let ptr = if bytes.is_empty() { std::ptr::null() } else { bytes.as_ptr() };
-            unsafe {
-                reply(reply_ctx, i32::from(res.status), reason.as_ptr(), headers.as_ptr(), ptr, bytes.len());
-            }
-            return;
-        }
+    if let Some(later) = later {
+        later.send(result.unwrap_or_else(|_| Response::empty(500, "Internal Server Error")));
     }
-    unsafe {
-        reply(reply_ctx, 500, c"Internal Server Error".as_ptr(), c"".as_ptr(), std::ptr::null(), 0);
+}
+
+unsafe extern "C" fn on_media(
+    user: *mut c_void, name: *const c_char, origin: *const c_char, wanted: u32, answer: MediaAnswerFn, ctx: *mut c_void,
+) {
+    let token = MediaAnswer { answer, ctx };
+    let _ = catch_unwind(AssertUnwindSafe(move || {
+        let Some(cb) = (unsafe { user.cast::<Callbacks>().as_ref() }) else { return };
+        let (Some(media), Some(name), Some(origin)) = (&cb.media, unsafe { text(name) }, unsafe { text(origin) }) else {
+            return;
+        };
+        media(name, origin, wanted, token);
+    }));
+}
+
+/// # Safety
+/// `ctx` is a reply context that has not been answered yet.
+unsafe fn reply_with(reply: ReplyFn, ctx: *mut c_void, res: &Response) {
+    if let Some((reason, headers, bytes)) = response_parts(res) {
+        // C++ copies data before returning. Empty body represented by null + 0.
+        let ptr = if bytes.is_empty() { std::ptr::null() } else { bytes.as_ptr() };
+        unsafe { reply(ctx, i32::from(res.status), reason.as_ptr(), headers.as_ptr(), ptr, bytes.len()) };
+    } else {
+        unsafe { reply(ctx, 500, c"Internal Server Error".as_ptr(), c"".as_ptr(), std::ptr::null(), 0) };
     }
 }
 
@@ -475,7 +549,7 @@ mod tests {
         let mut callbacks = Callbacks {
             paint: Box::new(|_, _, _| {}),
             accelerated: None,
-            request: Box::new(|req| {
+            request: Box::new(|req, _| {
                 assert_eq!(req.method, "GET");
                 assert_eq!(req.origin, Some("https://cfx-nui-lab"));
                 assert!(req.body.is_empty());
@@ -487,6 +561,7 @@ mod tests {
                 }
                 None
             }),
+            media: None,
             message: Box::new(|_| {}),
             state: Box::new(|_| {}),
             log: Box::new(|_, _| {}),
@@ -496,7 +571,7 @@ mod tests {
                 on_request(
                     (&mut callbacks as *mut Callbacks).cast(), c"https://cfx-nui-lab/x".as_ptr(),
                     c"GET".as_ptr(), c"https://cfx-nui-lab".as_ptr(), range,
-                    std::ptr::null(), 0, receive, (&mut seen as *mut Snapshot).cast(),
+                    std::ptr::null(), 0, c"".as_ptr(), receive, (&mut seen as *mut Snapshot).cast(),
                 );
             }
             assert_eq!(seen.bytes.as_slice(), if range.is_null() { &[] } else { &[1u8, 2][..] });

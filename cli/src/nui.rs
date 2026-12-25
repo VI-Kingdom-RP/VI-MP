@@ -563,6 +563,10 @@ enum Ev {
     CefSurface(crate::nui_surface::Announce),
     CefFailed,
     CefMessage(String),
+    /// A page's `fetch` to a raw NUI callback, from CEF's request thread.
+    CefRawCall(CefRawCall),
+    /// A resource's iframe in CEF asks for devices: its name, its origin, 1 microphone | 2 webcam.
+    CefMedia(String, String, u32, cef::MediaAnswer),
     RootReady,
     /// A DUI's page has loaded: its number, and whether it is the root page (dui.rs).
     DuiReady(u32, bool),
@@ -578,26 +582,67 @@ enum Ev {
 type ResourceStore = Arc<Mutex<HashMap<String, HashMap<String, Arc<[u8]>>>>>;
 type PersonalStore = Arc<Mutex<HashMap<String, HashMap<String, Arc<[u8]>>>>>;
 
+struct CefRawCall {
+    res: String,
+    name: String,
+    text: String,
+    metadata: String,
+    later: cef::Later,
+}
+
+/// A page's `fetch` to a raw NUI callback (`RegisterRawNuiCallback`), held until the game answers.
 struct NativeCall {
-    args: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequestedEventArgs,
-    deferral: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral,
-    env: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,
+    done: Done,
     started: std::time::Instant,
     resource: String,
 }
 
+/// Where the answer to a raw NUI callback goes.
+enum Done {
+    WebView2 {
+        args: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequestedEventArgs,
+        deferral: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral,
+        env: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,
+    },
+    Cef(cef::Later),
+}
+
+/// A raw NUI callback request as the game gets it: the body as text, and its metadata (method, query, headers, the
+/// body in base64 and the resource of the page that asked).
+fn raw_call(method: &str, uri: &str, origin: Option<&str>, headers: &[(String, String)], body: &[u8]) -> (String, String) {
+    let mut raw_headers = Vec::new();
+    let mut all_headers: Vec<(String, String)> = Vec::new();
+    let mut referer = None;
+    for (k, v) in headers {
+        let k = k.to_ascii_lowercase();
+        if k == "referer" { referer = Some(v.as_str()); }
+        match all_headers.iter_mut().find(|(n, _)| *n == k) {
+            Some((_, s)) => { s.push_str(", "); s.push_str(v); }
+            None => all_headers.push((k.clone(), v.clone())),
+        }
+        raw_headers.push(format!(r#"{{"key":{},"value":{}}}"#, js_str(&k), js_str(v)));
+    }
+    let header_json = all_headers.iter().map(|(k, v)| format!("{}:{}", js_str(k), js_str(v))).collect::<Vec<_>>().join(",");
+    let query = uri.split_once('?').map(|(_, q)| format!("?{}", q.split('#').next().unwrap_or(""))).unwrap_or_default();
+    let source = origin.and_then(parse_cfx_url).or_else(|| referer.and_then(parse_cfx_url)).map(|(r, _)| r);
+    let source_field = source.map(|r| format!(r#","resource":{}"#, js_str(&r))).unwrap_or_default();
+    let metadata = format!(r#"{{"method":{},"query":{},"headers":{{{}}},"rawHeaders":[{}],"body64":{}{} }}"#,
+        js_str(method), js_str(&query), header_json, raw_headers.join(","), js_str(&base64(body)), source_field);
+    let text = if body.is_empty() { "{}".to_string() } else { String::from_utf8_lossy(body).to_string() };
+    (text, metadata)
+}
+
 #[derive(Default)]
 struct NativeCalls {
-    routes: HashMap<String, HashSet<String>>,
+    /// Shared with CEF's request thread, which asks `matches` too.
+    routes: RawRoutes,
     pending: HashMap<u32, NativeCall>,
     next: u32,
 }
 
 impl NativeCalls {
     fn matches(&self, res: &str, path: &str) -> bool {
-        self.routes.get(res).is_some_and(|routes| {
-            routes.contains(path) || routes.contains(path.split('/').next().unwrap_or(""))
-        })
+        raw_route_matches(&self.routes, res, path)
     }
 
     fn allocate(&mut self) -> Option<u32> {
@@ -610,6 +655,14 @@ impl NativeCalls {
         None
     }
 
+}
+
+type RawRoutes = Arc<Mutex<HashMap<String, HashSet<String>>>>;
+
+fn raw_route_matches(routes: &RawRoutes, res: &str, path: &str) -> bool {
+    routes.lock().unwrap().get(res).is_some_and(|routes| {
+        routes.contains(path) || routes.contains(path.split('/').next().unwrap_or(""))
+    })
 }
 
 fn finish_native(native: &Rc<RefCell<NativeCalls>>, id: u32, body: &[u8], metadata: Option<&str>, legacy: bool) {
@@ -627,12 +680,22 @@ fn finish_native(native: &Rc<RefCell<NativeCalls>>, id: u32, body: &[u8], metada
 fn complete_native_call(call: NativeCall, status: u16, headers: &str, body: &[u8]) -> windows_core::Result<()> {
     use windows::Win32::UI::Shell::SHCreateMemStream;
     use windows_core::HSTRING;
+    let (args, deferral, env) = match call.done {
+        Done::WebView2 { args, deferral, env } => (args, deferral, env),
+        Done::Cef(later) => {
+            let headers = headers.split("\r\n").filter_map(|l| l.split_once(':'))
+                .map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).collect();
+            later.send(cef::Response { status, reason: "NUI".into(), headers, body: cef::Body::Owned(body.to_vec()) });
+            return Ok(());
+        }
+    };
+    let call = (args, deferral, env);
     let result = unsafe {
         let stream = if body.is_empty() { None } else { SHCreateMemStream(Some(body)) };
-        call.env.CreateWebResourceResponse(stream.as_ref(), status as i32, &HSTRING::from("NUI"), &HSTRING::from(headers))
-            .and_then(|response| call.args.SetResponse(&response))
+        call.2.CreateWebResourceResponse(stream.as_ref(), status as i32, &HSTRING::from("NUI"), &HSTRING::from(headers))
+            .and_then(|response| call.0.SetResponse(&response))
     };
-    let completed = unsafe { call.deferral.Complete() };
+    let completed = unsafe { call.1.Complete() };
     result.and(completed)
 }
 
@@ -994,7 +1057,7 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
     let cef_mode = cef_api.is_some() && surface_mode;
     let views = game_view::shared(surface_mode);
     let mut webview = if let Some(api) = cef_api.filter(|_| cef_mode) {
-        match start_cef(api, &window, &event_loop, files.clone(), personal.clone(),
+        match start_cef(api, &window, &event_loop, files.clone(), personal.clone(), native.borrow().routes.clone(),
                         (views.clone(), writer.clone()), frame_event.clone().expect("surface event"), paint_count.clone(), me_pid) {
             Ok(host) => Browser::Cef(host),
             Err(error) => {
@@ -1011,10 +1074,10 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
     }
     let mut duis = dui::Duis::new(files.clone(), native.clone(), writer.clone(), event_loop.create_proxy(), browser_args.clone());
     duis.pictures = !args.iter().any(|a| a == "--no-dui-pictures");
-    // The microphone and the webcam: WebView2's permission prompt (nui_media.rs). Pages in CEF get neither.
+    // The microphone and the webcam: the browser's permission request goes to the player (nui_media.rs).
     let mut media = match &webview {
         Browser::WebView2(view) => media::install(view, writer.clone()),
-        Browser::Cef(_) => media::none(writer.clone()),
+        Browser::Cef(_) => media::cef(writer.clone()),
     };
     let media_proxy = event_loop.create_proxy();
     if let Browser::WebView2(view) = &webview {
@@ -1240,6 +1303,26 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
                     }
                 }
             }
+            Ev::CefRawCall(call) => {
+                let CefRawCall { res, name, text, metadata, later } = call;
+                let mut calls = native.borrow_mut();
+                let Some(id) = calls.allocate() else {
+                    later.send(cef::Response { status: 503, reason: "NUI".into(), headers: Vec::new(), body: cef::Body::Empty });
+                    return;
+                };
+                let id_text = id.to_string();
+                let fields = [res.as_bytes(), name.as_bytes(), text.as_bytes(), id_text.as_bytes(), metadata.as_bytes()];
+                calls.pending.insert(id, NativeCall { done: Done::Cef(later), started: std::time::Instant::now(), resource: res.clone() });
+                drop(calls);
+                if let Err(e) = send_checked(&writer, FROM_CALL, &fields) {
+                    eprintln!("vimp nui: could not send raw callback: {e}");
+                    let call = native.borrow_mut().pending.remove(&id);
+                    if let Some(call) = call {
+                        let _ = complete_native_call(call, 503, "Content-Type: text/plain\r\n", b"NUI callback unavailable");
+                    }
+                }
+            }
+            Ev::CefMedia(name, origin, wanted, answer) => media.ask_cef(&name, &origin, wanted, answer),
             Ev::CefFailed => {
                 if matches!(webview, Browser::Cef(_)) {
                     fall_back = Some(("CEF renderer unavailable".into(), true));
@@ -1695,14 +1778,15 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
                     TO_RAW_ROUTE => {
                         let (res, name) = (s(0).to_ascii_lowercase(), s(1));
                         if !valid_resource_name(&res) || name.is_empty() { return; }
-                        let mut native = native.borrow_mut();
+                        let routes = native.borrow().routes.clone();
+                        let mut routes = routes.lock().unwrap();
                         if s(2) == "1" {
-                            native.routes.entry(res.clone()).or_default().insert(name.clone());
-                        } else if let Some(routes) = native.routes.get_mut(&res) {
-                            routes.remove(&name);
-                            if routes.is_empty() { native.routes.remove(&res); }
+                            routes.entry(res.clone()).or_default().insert(name.clone());
+                        } else if let Some(names) = routes.get_mut(&res) {
+                            names.remove(&name);
+                            if names.is_empty() { routes.remove(&res); }
                         }
-                        drop(native);
+                        drop(routes);
                         let json = raw_route_json(&res, &name, s(2) == "1");
                         duis.raw_route(&json);
                         emit(RootMsg::plain(json));
@@ -1781,9 +1865,11 @@ fn cef_resource(files: &ResourceStore, personal: &PersonalStore, request: cef::R
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn start_cef(
     api: cef::Api, window: &tao::window::Window, event_loop: &tao::event_loop::EventLoop<Ev>,
-    files: ResourceStore, personal: PersonalStore, (views, writer): (game_view::Shared, Arc<Mutex<TcpStream>>),
+    files: ResourceStore, personal: PersonalStore, routes: RawRoutes,
+    (views, writer): (game_view::Shared, Arc<Mutex<TcpStream>>),
     frame_event: Arc<crate::nui_surface::Event>, paint_count: Arc<AtomicU64>, pid: u32,
 ) -> Result<cef::Host, &'static str> {
     use crate::nui_surface::{BgraPublisher, GpuFrames};
@@ -1792,6 +1878,7 @@ fn start_cef(
     let gpu_proxy = event_loop.create_proxy();
     let state_proxy = event_loop.create_proxy();
     let messages = event_loop.create_proxy();
+    let (raw_proxy, media_proxy) = (event_loop.create_proxy(), event_loop.create_proxy());
     let failed = Arc::new(AtomicBool::new(false));
     // Chromium's pictures as textures, copied on the GPU (nui_surface.rs). Without a device for them, pixels.
     let gpu = match GpuFrames::new() {
@@ -1857,9 +1944,29 @@ fn start_cef(
                 }
             }
         }),
-        request: Box::new(move |request| {
+        request: Box::new(move |request, later| {
+            // A raw NUI callback: the game answers, later (as WebView2's deferral does).
+            if let Some((res, name)) = parse_cfx_url(request.url) {
+                if !origin_is_personal(request.origin) && raw_route_matches(&routes, &res, &name) {
+                    let headers: Vec<(String, String)> = request.headers.split("\r\n").filter_map(|l| l.split_once(':'))
+                        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).collect();
+                    let (text, metadata) = raw_call(request.method, request.url, request.origin, &headers, request.body);
+                    if text.len() + metadata.len() + res.len() + name.len() + 64 > MAX_FRAME_BYTES {
+                        return Some(cef::Response {
+                            status: 413, reason: "Payload Too Large".into(), headers: Vec::new(), body: cef::Body::Empty,
+                        });
+                    }
+                    if let Some(later) = later.take() {
+                        let _ = raw_proxy.send_event(Ev::CefRawCall(CefRawCall { res, name, text, metadata, later }));
+                    }
+                    return None;
+                }
+            }
             game_view::serve(&views, &writer, &request).or_else(|| cef_resource(&files, &personal, request))
         }),
+        media: Some(Box::new(move |name, origin, wanted, answer| {
+            let _ = media_proxy.send_event(Ev::CefMedia(name.to_owned(), origin.to_owned(), wanted, answer));
+        })),
         message: Box::new(move |message| { let _ = messages.send_event(Ev::CefMessage(message.to_owned())); }),
         state: Box::new(move |state| {
             if state < 0 { let _ = state_proxy.send_event(Ev::CefFailed); }
@@ -2011,25 +2118,16 @@ fn install_cfx_nui_protocol(webview: &wry::WebView, files: ResourceStore, native
                 let range = get_header("Range");
                 let (res, name) = parse_cfx_url(&uri).unwrap();
                 if !origin_is_personal(origin.as_deref()) && native.borrow().matches(&res, &name) {
-                    let mut raw_headers = Vec::new();
-                    let mut all_headers: HashMap<String, String> = HashMap::new();
+                    let mut all = Vec::new();
                     let iter = headers.GetIterator()?;
                     let mut has = windows_core::BOOL::default();
                     iter.HasCurrentHeader(&mut has)?;
                     while has.as_bool() {
                         let (mut k, mut v) = (PWSTR::null(), PWSTR::null());
                         iter.GetCurrentHeader(&mut k, &mut v)?;
-                        let (k, v) = (take_pwstr(k).to_ascii_lowercase(), take_pwstr(v));
-                        all_headers.entry(k.clone()).and_modify(|s| { s.push_str(", "); s.push_str(&v); }).or_insert_with(|| v.clone());
-                        raw_headers.push(format!(r#"{{"key":{},"value":{}}}"#, js_str(&k), js_str(&v)));
+                        all.push((take_pwstr(k), take_pwstr(v)));
                         iter.MoveNext(&mut has)?;
                     }
-                    let header_json = all_headers.iter().map(|(k, v)| format!("{}:{}", js_str(k), js_str(v))).collect::<Vec<_>>().join(",");
-                    let query = uri.split_once('?').map(|(_, q)| format!("?{}", q.split('#').next().unwrap_or(""))).unwrap_or_default();
-                    let source = origin.as_deref().and_then(parse_cfx_url)
-                        .or_else(|| get_header("Referer").and_then(|r| parse_cfx_url(&r)))
-                        .map(|(r, _)| r);
-                    let source_field = source.map(|r| format!(r#","resource":{}"#, js_str(&r))).unwrap_or_default();
                     let mut body = Vec::new();
                     if let Ok(stream) = req.Content() {
                         loop {
@@ -2044,9 +2142,7 @@ fn install_cfx_nui_protocol(webview: &wry::WebView, files: ResourceStore, native
                             }
                         }
                     }
-                    let metadata = format!(r#"{{"method":{},"query":{},"headers":{{{}}},"rawHeaders":[{}],"body64":{}{} }}"#,
-                        js_str(&method), js_str(&query), header_json, raw_headers.join(","), js_str(&base64(&body)), source_field);
-                    let text = if body.is_empty() { "{}".to_string() } else { String::from_utf8_lossy(&body).to_string() };
+                    let (text, metadata) = raw_call(&method, &uri, origin.as_deref(), &all, &body);
                     let mut calls = native.borrow_mut();
                     let Some(id) = calls.allocate() else { return Ok(()) };
                     let id_text = id.to_string();
@@ -2056,7 +2152,8 @@ fn install_cfx_nui_protocol(webview: &wry::WebView, files: ResourceStore, native
                         return Err(windows_core::Error::from_hresult(windows_core::HRESULT(0x8007000eu32 as i32)));
                     }
                     let deferral = args.GetDeferral()?;
-                    calls.pending.insert(id, NativeCall { args: args.clone(), deferral, env: env.clone(), started: std::time::Instant::now(), resource: res.clone() });
+                    let done = Done::WebView2 { args: args.clone(), deferral, env: env.clone() };
+                    calls.pending.insert(id, NativeCall { done, started: std::time::Instant::now(), resource: res.clone() });
                     drop(calls);
                     if let Err(e) = send_checked(&writer, FROM_CALL, &fields) {
                         eprintln!("vimp nui: could not send raw callback: {e}");
@@ -2625,7 +2722,7 @@ fn base64_raw_nui_bytes() {
 #[test]
 fn raw_nui_route_and_response_validation() {
     let mut native = NativeCalls::default();
-    native.routes.entry("shop".into()).or_default().insert("api".into());
+    native.routes.lock().unwrap().entry("shop".into()).or_default().insert("api".into());
     assert!(native.matches("shop", "api/item"));
     assert!(native.matches("shop", "api"));
     assert!(!native.matches("shop", "apix/item"));
