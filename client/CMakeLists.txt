@@ -417,6 +417,10 @@ target_compile_options(typing_test PRIVATE /W4 /EHsc /utf-8)
 add_executable(ride_test ride_test.cpp)
 target_compile_options(ride_test PRIVATE /W4 /EHsc /utf-8)
 
+# heldby_test: a player a script attached to someone or something (heldby.h), no game.
+add_executable(heldby_test heldby_test.cpp)
+target_compile_options(heldby_test PRIVATE /W4 /EHsc /utf-8)
+
 # indoors_test: rooms and interiors (indoors.h), no game.
 add_executable(indoors_test indoors_test.cpp)
 target_compile_options(indoors_test PRIVATE /W4 /EHsc /utf-8)

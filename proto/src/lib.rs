@@ -247,6 +247,41 @@ pub fn read_fuel(b: &[u8]) -> Option<f32> {
 /// any node; an older client ignores it.
 pub const NODE_EMOTE: u8 = 32;
 
+/// On a player, about itself: a script attached it to someone or something (`held_by`; client/heldby.h). The server passes
+/// it on as any node; an older client ignores it.
+pub const NODE_HELD: u8 = 33;
+
+/// NODE_HELD: `u16` what holds the player (0: nothing, and nothing more), `i32` the bone, `f32` offset x, y, z, `f32`
+/// rotation x, y, z, `u8` the four booleans, `u8` the order: the arguments of ATTACH_ENTITY_TO_ENTITY.
+pub fn held_by(h: Option<&blob::Held>) -> Vec<u8> {
+    let Some(h) = h else { return vec![0, 0] };
+    let mut v = h.net.to_le_bytes().to_vec();
+    v.extend_from_slice(&h.bone.to_le_bytes());
+    for c in h.off.iter().chain(&h.rot) {
+        v.extend_from_slice(&c.to_le_bytes());
+    }
+    v.extend_from_slice(&[h.bits, h.order]);
+    v
+}
+
+/// None: not a HELD node; Some(None): nothing holds it.
+pub fn read_held_by(b: &[u8]) -> Option<Option<blob::Held>> {
+    let net = u16::from_le_bytes(b.get(..2)?.try_into().ok()?);
+    if net == 0 {
+        return Some(None);
+    }
+    let f = |i: usize| Some(f32::from_le_bytes(b.get(6 + i * 4..10 + i * 4)?.try_into().ok()?)).filter(|c: &f32| c.is_finite());
+    let held = blob::Held {
+        net,
+        bone: i32::from_le_bytes(b.get(2..6)?.try_into().ok()?),
+        off: [f(0)?, f(1)?, f(2)?],
+        rot: [f(3)?, f(4)?, f(5)?],
+        bits: *b.get(30)?,
+        order: *b.get(31)?,
+    };
+    Some(Some(held))
+}
+
 /// NODE_EMOTE: `u32` the dictionary, `u32` the clip, `u32` when it began (the server's clock, ms), `u32` how long (ms; 0:
 /// until stopped). None: empty.
 pub fn emote(e: Option<(u32, u32, u32, u32)>) -> Vec<u8> {
@@ -380,6 +415,15 @@ mod ride_tests {
     }
 
     /// The bytes client/ride_test.cpp checks too.
+    #[test]
+    fn held_bytes() {
+        let h = blob::Held { net: 0x0102, bone: -1, off: [0.27, 0.15, 0.63], rot: [0.0, 0.0, 180.0], bits: 9, order: 2 };
+        let b = held_by(Some(&h));
+        assert_eq!((b.len(), &b[..6], &b[28..]), (32, &[2, 1, 0xFF, 0xFF, 0xFF, 0xFF][..], &[0x34, 0x43, 9, 2][..]));
+        assert_eq!((read_held_by(&b), read_held_by(&b[..31]), read_held_by(&held_by(None)), read_held_by(&[])), (Some(Some(h)), None, Some(None), None));
+        assert_eq!(read_held_by(&held_by(Some(&blob::Held { off: [f32::NAN, 0.0, 0.0], ..h }))), None);
+    }
+
     #[test]
     fn ride_bytes() {
         let b = ride(0x0102, [0.0, 1.0, 0.0], -2.0);
