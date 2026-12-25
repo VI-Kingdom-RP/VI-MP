@@ -119,6 +119,22 @@ if host.manifest then
 	end
 end
 
+-- ---- streamed assets & data files --------------------------------------------------------------------
+if host.stream_revision then
+	function GetStreamRevision() return host.stream_revision() end
+end
+if host.stream_files then
+	function GetStreamedFiles(res) return host.stream_files(res ~= nil and tostring(res) or nil) end
+end
+if host.stream_vehicles then
+	function GetStreamedVehicles() return host.stream_vehicles() end
+end
+if host.data_files then
+	function GetResourceDataFiles(res, fileType)
+		return host.data_files(tostring(res), fileType ~= nil and tostring(fileType) or nil)
+	end
+end
+
 -- ---- state bags -------------------------------------------------------------------------------------
 -- FiveM's rules: `bag.key = v` replicates when the server writes it and stays local when a client
 -- does; `bag:set(key, v, replicated)` replicates only when asked to.

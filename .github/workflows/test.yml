@@ -315,6 +315,8 @@ jobs:
           if ($LASTEXITCODE) { throw "Client idle camera API test failed" }
           & "build/client/Release/scripts_test.exe" --game-event-test
           if ($LASTEXITCODE) { throw "Client gameEventTriggered test failed" }
+          & "build/client/Release/scripts_test.exe" --stream-api-test
+          if ($LASTEXITCODE) { throw "Client stream API test failed" }
 
       # A resource's C# that tries to read files, reach the network, start programs... must get nowhere. .NET is copied
       # out of Program Files to where a player has it: a folder of their own.

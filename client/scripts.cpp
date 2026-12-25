@@ -3060,6 +3060,87 @@ int l_is_idle_cam_enabled(lua_State* L) {
     return 1;
 }
 
+// ---- vimp_stream.dll introspection (safe when DLL is absent) -----------------------------------------
+int l_get_stream_state(lua_State* L) {
+    HMODULE m = GetModuleHandleA("vimp_stream.dll");
+    using StateFn = int (*)();
+    using StatusFn = const char* (*)();
+    StateFn stateFn = m ? reinterpret_cast<StateFn>(GetProcAddress(m, "vimp_stream_state")) : nullptr;
+    StatusFn statusFn = m ? reinterpret_cast<StatusFn>(GetProcAddress(m, "vimp_stream_status")) : nullptr;
+    lua_pushinteger(L, stateFn ? stateFn() : 0);
+    const char* status = statusFn ? statusFn() : nullptr;
+    lua_pushstring(L, status ? status : "");
+    return 2;
+}
+
+int l_get_stream_revision(lua_State* L) {
+    char rev[80] = {};
+    const DWORD n = GetEnvironmentVariableA("VIMP_STREAM_REV", rev, sizeof rev);
+    lua_pushstring(L, (n > 0 && n < sizeof rev) ? rev : "");
+    return 1;
+}
+
+int l_get_stream_file_status(lua_State* L) {
+    const char* name = luaL_checkstring(L, 1);
+    lua_newtable(L);
+    HMODULE m = GetModuleHandleA("vimp_stream.dll");
+    using QueryFn = int (*)(const char*, char*, int);
+    QueryFn queryFn = m ? reinterpret_cast<QueryFn>(GetProcAddress(m, "vimp_stream_query")) : nullptr;
+    char buf[512] = {};
+    const int rc = queryFn ? queryFn(name, buf, sizeof buf) : -1;
+    if (rc != 1) {
+        lua_pushboolean(L, 0); lua_setfield(L, -2, "found");
+        lua_pushstring(L, "missing"); lua_setfield(L, -2, "state");
+        return 1;
+    }
+    char stateStr[64] = {};
+    unsigned rawIdx = 0, typeId = 0, strIdx = 0, isRsc = 0, early = 0;
+    unsigned long long size = 0;
+    const int parsed = sscanf_s(buf, "%63[^\t]\t%u\t%u\t%u\t%u\t%u\t%llu",
+                                stateStr, static_cast<unsigned>(sizeof stateStr),
+                                &rawIdx, &typeId, &strIdx, &isRsc, &early, &size);
+    if (parsed != 7) {
+        lua_pushboolean(L, 0); lua_setfield(L, -2, "found");
+        lua_pushstring(L, "missing"); lua_setfield(L, -2, "state");
+        return 1;
+    }
+    lua_pushboolean(L, 1); lua_setfield(L, -2, "found");
+    lua_pushstring(L, stateStr); lua_setfield(L, -2, "state");
+    lua_pushinteger(L, static_cast<lua_Integer>(rawIdx)); lua_setfield(L, -2, "rawIdx");
+    lua_pushinteger(L, static_cast<lua_Integer>(typeId)); lua_setfield(L, -2, "typeId");
+    lua_pushinteger(L, static_cast<lua_Integer>(strIdx)); lua_setfield(L, -2, "strIdx");
+    lua_pushboolean(L, isRsc != 0); lua_setfield(L, -2, "isResource");
+    lua_pushboolean(L, early != 0); lua_setfield(L, -2, "earlyAddon");
+    lua_pushinteger(L, static_cast<lua_Integer>(size)); lua_setfield(L, -2, "size");
+    return 1;
+}
+
+int l_get_stream_summary(lua_State* L) {
+    lua_newtable(L);
+    int hookState = 0;
+    unsigned long long total = 0, pending = 0, bound = 0, intercepted = 0;
+    unsigned long long added = 0, replacedLate = 0, skipped = 0, failed = 0;
+    HMODULE m = GetModuleHandleA("vimp_stream.dll");
+    using SummaryFn = int (*)(char*, int);
+    SummaryFn sumFn = m ? reinterpret_cast<SummaryFn>(GetProcAddress(m, "vimp_stream_summary")) : nullptr;
+    char buf[512] = {};
+    if (sumFn && sumFn(buf, sizeof buf) == 1) {
+        sscanf_s(buf, "%d\t%llu\t%llu\t%llu\t%llu\t%llu\t%llu\t%llu\t%llu",
+                 &hookState, &total, &pending, &bound, &intercepted,
+                 &added, &replacedLate, &skipped, &failed);
+    }
+    lua_pushinteger(L, hookState); lua_setfield(L, -2, "hookState");
+    lua_pushinteger(L, static_cast<lua_Integer>(total)); lua_setfield(L, -2, "total");
+    lua_pushinteger(L, static_cast<lua_Integer>(pending)); lua_setfield(L, -2, "pending");
+    lua_pushinteger(L, static_cast<lua_Integer>(bound)); lua_setfield(L, -2, "bound");
+    lua_pushinteger(L, static_cast<lua_Integer>(intercepted)); lua_setfield(L, -2, "intercepted");
+    lua_pushinteger(L, static_cast<lua_Integer>(added)); lua_setfield(L, -2, "added");
+    lua_pushinteger(L, static_cast<lua_Integer>(replacedLate)); lua_setfield(L, -2, "replacedLate");
+    lua_pushinteger(L, static_cast<lua_Integer>(skipped)); lua_setfield(L, -2, "skipped");
+    lua_pushinteger(L, static_cast<lua_Integer>(failed)); lua_setfield(L, -2, "failed");
+    return 1;
+}
+
 // ---- entities the game makes over a few frames (CreateVehicle), and what takes pointers ---------------
 bool plateText(lua_State* L, int index, std::string& text) {
     if (lua_type(L, index) != LUA_TSTRING) return false;
@@ -4258,6 +4339,10 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         {"SetVehicleDeformationData", l_set_vehicle_deformation},
         {"SetIdleCamEnabled", l_set_idle_cam_enabled},
         {"IsIdleCamEnabled", l_is_idle_cam_enabled},
+        {"GetStreamState", l_get_stream_state},
+        {"GetStreamRevision", l_get_stream_revision},
+        {"GetStreamFileStatus", l_get_stream_file_status},
+        {"GetStreamSummary", l_get_stream_summary},
     };
     for (const auto& f : clientFns) {
         lua_pushlightuserdata(L, raw);

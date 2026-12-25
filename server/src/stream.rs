@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use vimp_proto::sha256;
+use crate::vehicle_list;
 
 pub use vimp_proto::streamfile::{path_allowed, EXTENSIONS, MAX_PATH};
 use vimp_proto::streamfile::{asset_name, platform_path};
@@ -47,6 +48,8 @@ pub struct StreamIndex {
     /// `/vimp/stream.json`.
     pub list: String,
     pub by_hash: HashMap<[u8; 32], (PathBuf, u64)>,
+    /// Files built in memory instead of served from disk (merged `vehiclecontent.zmt`).
+    pub made: HashMap<[u8; 32], Arc<Vec<u8>>>,
 }
 
 /// Limits from server.cfg.
@@ -111,6 +114,7 @@ impl StreamIndex {
     /// The streamed files of `resources` (name, folder), in start order. What is left out, and why, goes to `log`.
     pub fn build(resources: &[(String, PathBuf)], limits: Limits, cache: &mut HashCache, log: &mut Vec<String>) -> StreamIndex {
         let mut files = Vec::new();
+        let mut lists: Vec<StreamFile> = Vec::new();
         let mut names: HashMap<String, String> = HashMap::new();
         let mut total = 0u64;
         'res: for (res, dir) in resources {
@@ -143,7 +147,8 @@ impl StreamIndex {
                     continue;
                 }
                 let name = asset_name(&path);
-                if let Some(first) = names.get(&name) {
+                let more_vehicles = name == vehicle_list::NAME && names.contains_key(&name);
+                if let Some(first) = names.get(&name).filter(|_| !more_vehicles) {
                     log.push(format!("stream: {res}/stream/{path}: left out ({name} is already streamed by {first})"));
                     continue;
                 }
@@ -162,12 +167,23 @@ impl StreamIndex {
                         continue;
                     }
                 };
+                let file = StreamFile { resource: res.clone(), path, disk, size, sha };
+                if more_vehicles {
+                    lists.push(file);
+                    continue;
+                }
                 names.insert(name, res.clone());
                 total += size;
-                files.push(StreamFile { resource: res.clone(), path, disk, size, sha });
+                files.push(file);
             }
         }
-        Self::of(files)
+        let made = one_vehicle_list(&mut files, lists, log);
+        let mut index = Self::of(files);
+        if let Some((sha, bytes)) = made {
+            index.by_hash.remove(&sha);
+            index.made.insert(sha, bytes);
+        }
+        index
     }
 
     /// The index of these files.
@@ -195,13 +211,52 @@ impl StreamIndex {
         }
         let revision = sha256::sha256(&sum);
         let list = format!("{{\"revision\":\"{}\",\"files\":[{}]}}", sha256::hex(&revision), items.join(","));
-        StreamIndex { files, revision: Some(revision), list, by_hash }
+        StreamIndex { files, revision: Some(revision), list, by_hash, made: HashMap::new() }
     }
 
     /// Bytes in all.
     pub fn bytes(&self) -> u64 {
         self.files.iter().map(|f| f.size).sum()
     }
+
+    /// Active `vehiclecontent.zmt` entry, its bytes, and whether it was merged from multiple resources.
+    pub fn vehicle_content_bytes(&self) -> Option<(&StreamFile, Vec<u8>, bool)> {
+        let entry = self.files.iter().find(|f| asset_name(&f.path) == vehicle_list::NAME)?;
+        if let Some(bytes) = self.made.get(&entry.sha) {
+            return Some((entry, bytes.as_ref().clone(), true));
+        }
+        let bytes = std::fs::read(&entry.disk).ok()?;
+        Some((entry, bytes, false))
+    }
+}
+
+/// Makes one vehicle list of the one in `files` and the `others`, in start order: its entry says the new file, which
+/// is returned. A list that cannot be read is left out and said; when that leaves one, it goes out as it is.
+fn one_vehicle_list(files: &mut [StreamFile], others: Vec<StreamFile>, log: &mut Vec<String>) -> Option<([u8; 32], Arc<Vec<u8>>)> {
+    if others.is_empty() {
+        return None;
+    }
+    let entry = files.iter_mut().find(|f| asset_name(&f.path) == vehicle_list::NAME)?;
+    let mut from = vec![entry.clone()];
+    from.extend(others);
+    let mut lists: Vec<Vec<u8>> = from.iter().map(|f| std::fs::read(&f.disk).unwrap_or_default()).collect();
+    while from.len() > 1 {
+        match vehicle_list::merge(&lists) {
+            Ok((bytes, added)) => {
+                let names: Vec<&str> = from.iter().map(|f| f.resource.as_str()).collect();
+                log.push(format!("stream: {}: one list from {} ({added} vehicle(s) added to the first)", vehicle_list::NAME, names.join(", ")));
+                *entry = StreamFile { sha: sha256::sha256(&bytes), size: bytes.len() as u64, ..from.swap_remove(0) };
+                return Some((entry.sha, Arc::new(bytes)));
+            }
+            Err((i, why)) => {
+                let f = from.remove(i);
+                lists.remove(i);
+                log.push(format!("stream: {}/stream/{}: left out ({why})", f.resource, f.path));
+            }
+        }
+    }
+    *entry = from.swap_remove(0);
+    None
 }
 
 /// What a game's KIND_HELLO_STREAM says against this server's revision: None, let it in; Some(text), put it out.
@@ -291,6 +346,40 @@ mod tests {
         let s = StreamIndex::build(&res[..1], small, &mut cache, &mut log);
         assert_eq!(s.files.len(), 1);
         assert!(log.iter().any(|l| l.contains("bench.zdr: left out")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn vehicle_lists_become_one() {
+        use crate::vehicle_list::tests::{lines, list};
+        let d = tmp("vehicles");
+        let mut res = Vec::new();
+        for (name, body) in [
+            ("car-a", list(&["common_vehicle", "a_vehicleinfo"], &[1, 10])),
+            ("car-b", list(&["common_vehicle", "b_vehicleinfo"], &[1, 20])),
+            ("broken", b"PSIN".to_vec()),
+        ] {
+            let dir = d.join(name);
+            std::fs::create_dir_all(dir.join("stream/addon")).unwrap();
+            std::fs::write(dir.join("stream/vehiclecontent.zmt"), body).unwrap();
+            std::fs::write(dir.join(format!("stream/addon/{name}.zft")), name).unwrap();
+            res.push((name.to_string(), dir));
+        }
+        let mut log = Vec::new();
+        let mut cache = HashCache::default();
+        let i = StreamIndex::build(&res, Limits::default(), &mut cache, &mut log);
+        assert!(log.iter().any(|l| l.contains("broken/stream/vehiclecontent.zmt: left out")), "{log:?}");
+        assert!(log.iter().any(|l| l.contains("one list from car-a, car-b (1 vehicle(s) added to the first)")), "{log:?}");
+        assert_eq!(i.files.len(), 4);
+        let f = i.files.iter().find(|f| f.path == "vehiclecontent.zmt").unwrap();
+        let made = &i.made[&f.sha];
+        assert_eq!((made.len() as u64, sha256::sha256(made)), (f.size, f.sha));
+        assert!(!i.by_hash.contains_key(&f.sha));
+        assert_eq!(lines(made), (vec!["common_vehicle".into(), "a_vehicleinfo".into(), "b_vehicleinfo".into()], vec![1, 10, 20]));
+        let (entry, got, merged) = i.vehicle_content_bytes().unwrap();
+        assert!(merged && entry.resource == "car-a" && got == **made);
+        let one = StreamIndex::build(&res[..1], Limits::default(), &mut cache, &mut Vec::new());
+        assert!(one.made.is_empty() && !one.vehicle_content_bytes().unwrap().2);
         let _ = std::fs::remove_dir_all(&d);
     }
 

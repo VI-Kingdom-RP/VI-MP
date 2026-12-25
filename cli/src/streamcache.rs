@@ -71,7 +71,7 @@ pub fn dir_for(base: &Path, server: &str) -> PathBuf {
 }
 
 pub use vimp_proto::streamfile::path_allowed;
-use vimp_proto::streamfile::asset_name;
+use vimp_proto::streamfile::{asset_name, is_early_addon};
 
 /// `/vimp/stream.json` into its list. Err when it is not one, or lists a file this launcher will not take: the game
 /// would say the server's revision without having all of its files.
@@ -133,9 +133,10 @@ fn have(base: &Path, f: &Listed) -> bool {
 /// must be there before the game reads its archetype files, and at that point it cannot tell them from replacements.
 fn place(path: &str) -> PathBuf {
     let name = asset_name(path);
-    match path.rsplit('/').nth(1) {
-        Some(p) if p.eq_ignore_ascii_case("addon") => Path::new("addon").join(name),
-        _ => PathBuf::from(name),
+    if is_early_addon(path) {
+        Path::new("addon").join(name)
+    } else {
+        PathBuf::from(name)
     }
 }
 

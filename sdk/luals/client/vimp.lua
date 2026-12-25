@@ -241,6 +241,23 @@ function GetPlayerServerId(playerIndex) end
 ---@return integer #Currently returns -1.
 function GetRenderingCam() end
 
+--- Queries the client VFS streamer for the registration state of a streamed file.
+--- Client-only. Returns { found = false, state = 'missing' } when absent or when vimp_stream.dll is not loaded.
+---@param filename string #Streamed file name (<stem>.<ext>, case-insensitive).
+---@return table #Table with found, state, and when found: rawIdx, typeId, strIdx, isResource, earlyAddon, size.
+function GetStreamFileStatus(filename) end
+
+--- Returns the client VFS streamer's hook state integer and last status message.
+--- Client-only. Safe to call when vimp_stream.dll is not loaded.
+---@return integer #Numeric state reported by vimp_stream_state(), or 0 if vimp_stream.dll is absent.
+---@return string #Last status line reported by vimp_stream_status(), or empty string if absent.
+function GetStreamState() end
+
+--- Returns aggregate hook state and file-registration counts from the client VFS streamer.
+--- Client-only. Returns zeroed counts when vimp_stream.dll is not loaded.
+---@return table #Table { hookState, total, pending, bound, intercepted, added, replacedLate, skipped, failed }.
+function GetStreamSummary() end
+
 --- Finds the slot a tuning item fits in, without a vehicle.
 --- Whether a vehicle offers the item is in its GetVehicleTuning.
 ---@param item integer #32-bit item hash.

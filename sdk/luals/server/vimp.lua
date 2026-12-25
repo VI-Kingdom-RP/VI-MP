@@ -164,6 +164,13 @@ function GetRegisteredCommands() end
 ---@return table #Array of { name, resource, arity } registered by that resource.
 function GetResourceCommands(resourceName) end
 
+--- Returns data_file entries declared in a resource's fxmanifest.lua, optionally filtered by file type.
+--- Server-only.
+---@param resourceName string #Resource name.
+---@param fileType? string #Optional data_file type filter (case-insensitive, e.g. 'VEHICLE_METADATA_FILE').
+---@return table #List of { type = string, file = string } entries declared via data_file in fxmanifest.lua.
+function GetResourceDataFiles(resourceName, fileType) end
+
 --- Reads a metadata entry from a resource's fxmanifest.lua.
 --- Server-only.
 ---@param resourceName string #Resource name.
@@ -177,6 +184,17 @@ function GetResourceMetadata(resourceName, metadataKey, index) end
 ---@param bagName string #Bag identifier.
 ---@return table #Array of key strings stored in the bag.
 function GetStateBagKeys(bagName) end
+
+--- Lists streamed files indexed by the server, optionally filtered to one resource.
+--- Server-only.
+---@param resourceName? string #Optional resource name filter.
+---@return table #List of { resource, path, name, size, sha256, addon, merged } streamed file records.
+function GetStreamedFiles(resourceName) end
+
+--- Returns the active or merged vehiclecontent.zmt file list and vehicle hash list.
+--- Server-only. Returns nil when no valid vehiclecontent.zmt is present in the stream index.
+---@return table|nil #Table { resource, merged, files, vehicles } describing the active vehiclecontent.zmt, or nil if none.
+function GetStreamedVehicles() end
 
 --- Reads the parts fitted on a vehicle, as its owner's game reported them.
 --- An owner's report is untrusted: check what a player bought on the server.

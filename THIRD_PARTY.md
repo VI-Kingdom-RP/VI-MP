@@ -86,3 +86,9 @@ Client skeleton layout and pose evaluation research from VI Emotes (https://gith
 and VISE. Additional character research by KLVS, Z-ROX, Modmee and ACDevkit (Kerosene).
 The client links MinHook (https://github.com/TsudaKageyu/minhook).
 See [MinHook licence](third_party/licenses/MinHook-LICENSE.txt).
+
+## Multi-resource `vehiclecontent.zmt` merger
+
+`server/src/vehicle_list.rs` is adapted from upstream VI:MP pull request
+[VI-MP/VI-MP#751](https://github.com/VI-MP/VI-MP/pull/751) by `VALOU3336` (GPL-3.0-or-later), with an added
+`inspect()` helper for the server Lua `GetStreamedVehicles()` API.

@@ -481,6 +481,11 @@ function GetResourceState(resourceName) end
 ---@return any #Unpacked Lua value, or nil if absent.
 function GetStateBagValue(bagName, key) end
 
+--- Returns the active streamed-asset manifest revision string on the server or client.
+--- On the client this reads the VIMP_STREAM_REV environment variable set by the launcher.
+---@return string #Current streamed-asset manifest SHA-256 hex revision, or empty string if none.
+function GetStreamRevision() end
+
 --- Reads the local vehicle plate or the last plate known to the server.
 --- A server resource may read a plate reported by the owner. Use a server-side assignment for a trusted value.
 ---@param vehicle integer #Local vehicle handle on the client or vehicle network ID on the server.

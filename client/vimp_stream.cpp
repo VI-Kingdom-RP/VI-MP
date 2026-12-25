@@ -16,7 +16,9 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -260,6 +262,58 @@ extern "C" __declspec(dllexport) int vimp_stream_state() { return g_state.load()
 
 // The last line this DLL logged, for vimp.log.
 extern "C" __declspec(dllexport) const char* vimp_stream_status() { return g_last; }
+
+// Looks up a streamed file by lowercase `<stem>.<ext>` name (thread-safe snapshot).
+// Writes "<state>\t<rawIdx>\t<typeId>\t<strIdx>\t<isResource>\t<earlyAddon>\t<size>" into `out`.
+// Returns 1 when found, 0 when not found, -1 when uninitialized or invalid arguments.
+extern "C" __declspec(dllexport) int vimp_stream_query(const char* name, char* out, int outLen) {
+    if (out && outLen > 0) out[0] = 0;
+    if (!g_index || !name || !*name) return -1;
+    try {
+        std::string want(name);
+        std::transform(want.begin(), want.end(), want.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const auto entries = g_index->snapshot_entries();
+        for (const auto& e : entries) {
+            const std::string full = e.stem + "." + e.ext;
+            if (full == want) {
+                const bool early = vise_vfs::is_early_addon_path(e.local_utf8_path);
+                if (out && outLen > 0) {
+                    snprintf(out, outLen, "%s\t%u\t%u\t%u\t%u\t%u\t%llu",
+                             vise_vfs::stream_entry_state_name(e.state),
+                             static_cast<unsigned>(e.raw_entry_idx),
+                             static_cast<unsigned>(e.file_type_id),
+                             static_cast<unsigned>(e.str_index),
+                             e.is_resource ? 1u : 0u,
+                             early ? 1u : 0u,
+                             static_cast<unsigned long long>(e.file_size));
+                }
+                return 1;
+            }
+        }
+        return 0;
+    } catch (...) {
+        return -1;
+    }
+}
+
+// Writes "<hookState>\t<total>\t<pending>\t<bound>\t<intercepted>\t<added>\t<replacedLate>\t<skipped>\t<failed>"
+// into `out`. Always returns 1 on valid buffer.
+extern "C" __declspec(dllexport) int vimp_stream_summary(char* out, int outLen) {
+    if (!out || outLen <= 0) return -1;
+    out[0] = 0;
+    try {
+        const int state = g_state.load();
+        vise_vfs::StreamStateCounts c{};
+        if (g_index) c = g_index->state_counts();
+        snprintf(out, outLen, "%d\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu",
+                 state, c.total, c.pending, c.bound_to_raw, c.intercepted_at_mount,
+                 c.registered_addon, c.replaced_late, c.skipped_loaded, c.failed);
+        return 1;
+    } catch (...) {
+        return -1;
+    }
+}
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {

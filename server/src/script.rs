@@ -335,6 +335,8 @@ struct Host {
     http_out: Vec<http::Reply>,
     /// The number each joined player keeps on this server (uids.rs), for the `uid:` identifier.
     uids: HashMap<u16, u32>,
+    /// Active streamed files index (stream.rs), updated whenever resources start or stop.
+    stream: Arc<crate::stream::StreamIndex>,
 }
 
 struct DiscordWait {
@@ -1015,6 +1017,93 @@ impl Runtime {
             "manifest",
             lua.create_function(move |_, (r, key): (String, String)| {
                 Ok(v.lock().unwrap().iter().find(|x| x.name == r).map(|x| metadata(&x.manifest, &key)))
+            })?,
+        )?;
+        let h = host.clone();
+        t.set(
+            "stream_revision",
+            lua.create_function(move |_, ()| {
+                let s = h.lock().unwrap().stream.clone();
+                Ok(s.revision.map(|r| vimp_proto::sha256::hex(&r)).unwrap_or_default())
+            })?,
+        )?;
+        let h = host.clone();
+        t.set(
+            "stream_files",
+            lua.create_function(move |lua, res_filter: Option<String>| {
+                let s = h.lock().unwrap().stream.clone();
+                let out = lua.create_table()?;
+                let mut idx = 1usize;
+                for f in &s.files {
+                    if let Some(ref want) = res_filter {
+                        if !want.is_empty() && f.resource != *want {
+                            continue;
+                        }
+                    }
+                    let row = lua.create_table()?;
+                    row.set("resource", f.resource.as_str())?;
+                    row.set("path", f.path.as_str())?;
+                    row.set("name", vimp_proto::streamfile::asset_name(&f.path))?;
+                    row.set("size", f.size)?;
+                    row.set("sha256", vimp_proto::sha256::hex(&f.sha))?;
+                    row.set("addon", vimp_proto::streamfile::is_early_addon(&f.path))?;
+                    row.set("merged", s.made.contains_key(&f.sha))?;
+                    out.set(idx, row)?;
+                    idx += 1;
+                }
+                Ok(out)
+            })?,
+        )?;
+        let h = host.clone();
+        t.set(
+            "stream_vehicles",
+            lua.create_function(move |lua, ()| {
+                let s = h.lock().unwrap().stream.clone();
+                let Some((entry, bytes, merged)) = s.vehicle_content_bytes() else {
+                    return Ok(Value::Nil);
+                };
+                let Ok((files, vehicles)) = crate::vehicle_list::inspect(&bytes) else {
+                    return Ok(Value::Nil);
+                };
+                let out = lua.create_table()?;
+                out.set("resource", entry.resource.as_str())?;
+                out.set("merged", merged)?;
+                let ft = lua.create_table()?;
+                for (i, name) in files.iter().enumerate() {
+                    ft.set(i + 1, name.as_str())?;
+                }
+                out.set("files", ft)?;
+                let vt = lua.create_table()?;
+                for (i, hash) in vehicles.iter().enumerate() {
+                    vt.set(i + 1, *hash as i64)?;
+                }
+                out.set("vehicles", vt)?;
+                Ok(Value::Table(out))
+            })?,
+        )?;
+        let v = vms.clone();
+        t.set(
+            "data_files",
+            lua.create_function(move |lua, (r, kind_filter): (String, Option<String>)| {
+                let out = lua.create_table()?;
+                let vms = v.lock().unwrap();
+                let Some(vm) = vms.iter().find(|x| x.name == r) else {
+                    return Ok(out);
+                };
+                let mut idx = 1usize;
+                for (kind, path) in vm.manifest.data_files() {
+                    if let Some(ref want) = kind_filter {
+                        if !want.is_empty() && !kind.eq_ignore_ascii_case(want) {
+                            continue;
+                        }
+                    }
+                    let row = lua.create_table()?;
+                    row.set("type", kind.as_str())?;
+                    row.set("file", path.as_str())?;
+                    out.set(idx, row)?;
+                    idx += 1;
+                }
+                Ok(out)
             })?,
         )?;
         let h = host.clone();
@@ -2000,6 +2089,10 @@ impl Runtime {
 
     pub(crate) fn set_resource_catalog(&mut self, catalog: BTreeMap<String, PathBuf>) {
         self.host.lock().unwrap().resource_catalog = catalog;
+    }
+
+    pub fn set_stream_index(&mut self, stream: Arc<crate::stream::StreamIndex>) {
+        self.host.lock().unwrap().stream = stream;
     }
 
     pub(crate) fn resource_list_refreshed(&mut self) {
@@ -6878,5 +6971,61 @@ mod tests {
         for line in ["[j] lua later 42", "[a] js function gave 2", "[j] own js function gave 3"] {
             assert!(seen.iter().any(|x| x == line), "{line}: {seen:#?}");
         }
+    }
+
+    #[test]
+    fn stream_and_data_file_lua_api() {
+        let root = std::env::temp_dir().join(format!("vimp-stream-lua-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let manifest = r#"
+            fx_version 'cerulean'
+            server_script 's.lua'
+            data_file 'VEHICLE_METADATA_FILE' 'data/vehicles.meta'
+            data_file 'HANDLING_FILE' 'data/handling.meta'
+        "#;
+        let script = r#"
+            local rev = GetStreamRevision()
+            local files = GetStreamedFiles()
+            local carFiles = GetStreamedFiles('car_a')
+            local veh = GetStreamedVehicles()
+            local allData = GetResourceDataFiles('car_a')
+            local vehData = GetResourceDataFiles('car_a', 'VEHICLE_METADATA_FILE')
+            print('rev_len=' .. #rev .. ' files=' .. #files .. ' car=' .. #carFiles)
+            for _, f in ipairs(files) do
+                print('file=' .. f.resource .. '/' .. f.path .. ' addon=' .. tostring(f.addon) .. ' merged=' .. tostring(f.merged))
+            end
+            print('veh_merged=' .. tostring(veh and veh.merged) .. ' veh_count=' .. tostring(veh and #veh.vehicles or 0))
+            print('data_all=' .. #allData .. ' data_veh=' .. #vehData .. ' first=' .. (vehData[1] and vehData[1].file or ''))
+        "#;
+        let a = res(&root, "car_a", &[("fxmanifest.lua", manifest), ("s.lua", script)]);
+        let b = res(&root, "car_b", &[("fxmanifest.lua", "fx_version 'cerulean'\n")]);
+        std::fs::create_dir_all(a.dir.join("stream/addon")).unwrap();
+        std::fs::create_dir_all(b.dir.join("stream/addon")).unwrap();
+        std::fs::write(a.dir.join("stream/addon/car_a.zft"), b"RSC8a").unwrap();
+        std::fs::write(b.dir.join("stream/addon/car_b.zft"), b"RSC8b").unwrap();
+        let list_a = crate::vehicle_list::tests::list(&["common_vehicle", "a_vehicleinfo"], &[1, 10]);
+        let list_b = crate::vehicle_list::tests::list(&["common_vehicle", "b_vehicleinfo"], &[1, 20]);
+        std::fs::write(a.dir.join("stream/vehiclecontent.zmt"), list_a).unwrap();
+        std::fs::write(b.dir.join("stream/vehiclecontent.zmt"), list_b).unwrap();
+
+        let mut cache = crate::stream::HashCache::default();
+        let mut log = Vec::new();
+        let index = Arc::new(crate::stream::StreamIndex::build(
+            &[("car_a".into(), a.dir.clone()), ("car_b".into(), b.dir.clone())],
+            crate::stream::Limits::default(),
+            &mut cache,
+            &mut log,
+        ));
+        let mut rt = Runtime::new(HashMap::new());
+        rt.set_stream_index(index);
+        rt.start(&a).unwrap();
+        let (mut printed, mut out) = (Vec::new(), Vec::new());
+        run_until(&mut rt, &mut printed, &mut out, |p, _| p.iter().any(|s| s.contains("data_all=")));
+        assert!(printed.iter().any(|l| l.contains("rev_len=64 files=3 car=2")), "{printed:#?}");
+        assert!(printed.iter().any(|l| l.contains("file=car_a/addon/car_a.zft addon=true merged=false")), "{printed:#?}");
+        assert!(printed.iter().any(|l| l.contains("file=car_a/vehiclecontent.zmt addon=false merged=true")), "{printed:#?}");
+        assert!(printed.iter().any(|l| l.contains("veh_merged=true veh_count=3")), "{printed:#?}");
+        assert!(printed.iter().any(|l| l.contains("data_all=2 data_veh=1 first=data/vehicles.meta")), "{printed:#?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

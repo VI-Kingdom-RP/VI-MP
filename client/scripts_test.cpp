@@ -1991,6 +1991,29 @@ int idleCamTest() {
     return g_errors ? 1 : 0;
 }
 
+int streamApiTest() {
+    scripts::Env env;
+    env.log = [](const char* line) {
+        std::printf("%s\n", line);
+        if (std::strstr(line, "script error")) ++g_errors;
+    };
+    scripts::init(env, ".");
+    startTestResource("streamapi", R"lua(
+        local state, status = GetStreamState()
+        assert(type(state) == 'number' and type(status) == 'string')
+        assert(type(GetStreamRevision()) == 'string')
+        local f = GetStreamFileStatus('nonexistent.zft')
+        assert(type(f) == 'table' and f.found == false and f.state == 'missing')
+        local s = GetStreamSummary()
+        assert(type(s) == 'table' and type(s.hookState) == 'number' and type(s.total) == 'number')
+        assert(type(s.pending) == 'number' and type(s.bound) == 'number' and type(s.intercepted) == 'number')
+        assert(type(s.added) == 'number' and type(s.replacedLate) == 'number' and type(s.skipped) == 'number' and type(s.failed) == 'number')
+    )lua");
+    scripts::reset();
+    std::printf(g_errors ? "stream api test failed: %d\n" : "stream api test passed\n", g_errors);
+    return g_errors ? 1 : 0;
+}
+
 // RemoveWeaponFromPed / RemoveAllPedWeapons: the names and hashes reach the client, and each answer becomes true or
 // false and why.
 int weaponRemoveTest() {
@@ -2324,6 +2347,7 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::strcmp(argv[1], "--weapon-remove-test") == 0) return weaponRemoveTest();
     if (argc > 1 && std::strcmp(argv[1], "--idle-cam-test") == 0) return idleCamTest();
     if (argc > 1 && std::strcmp(argv[1], "--game-event-test") == 0) return gameEventTest();
+    if (argc > 1 && std::strcmp(argv[1], "--stream-api-test") == 0) return streamApiTest();
     std::string addr = argc > 1 ? argv[1] : "127.0.0.1:7799";
     int seconds = argc > 2 ? atoi(argv[2]) : 12;
     WSADATA wsa;

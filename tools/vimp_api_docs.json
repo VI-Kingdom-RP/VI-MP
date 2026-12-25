@@ -4471,6 +4471,105 @@
       "example": "local ver = GetResourceMetadata(GetCurrentResourceName(), 'version', 0)"
     },
     {
+      "name": "GetResourceDataFiles",
+      "category": "Resources",
+      "side": "server",
+      "origin": "vimp",
+      "params": [
+        {"name": "resourceName", "type": "string", "desc": "Resource name."},
+        {"name": "fileType", "type": "string", "optional": true, "desc": "Optional data_file type filter (case-insensitive, e.g. 'VEHICLE_METADATA_FILE')."}
+      ],
+      "returns": [
+        {"name": "files", "type": "table", "desc": "List of { type = string, file = string } entries declared via data_file in fxmanifest.lua."}
+      ],
+      "summary": "Returns data_file entries declared in a resource's fxmanifest.lua, optionally filtered by file type.",
+      "notes": "Server-only.",
+      "example": "local metas = GetResourceDataFiles('mycar', 'VEHICLE_METADATA_FILE')"
+    },
+    {
+      "name": "GetStreamRevision",
+      "category": "Streaming",
+      "side": "shared",
+      "origin": "vimp",
+      "params": [],
+      "returns": [
+        {"name": "revision", "type": "string", "desc": "Current streamed-asset manifest SHA-256 hex revision, or empty string if none."}
+      ],
+      "summary": "Returns the active streamed-asset manifest revision string on the server or client.",
+      "notes": "On the client this reads the VIMP_STREAM_REV environment variable set by the launcher.",
+      "example": "local rev = GetStreamRevision()"
+    },
+    {
+      "name": "GetStreamedFiles",
+      "category": "Streaming",
+      "side": "server",
+      "origin": "vimp",
+      "params": [
+        {"name": "resourceName", "type": "string", "optional": true, "desc": "Optional resource name filter."}
+      ],
+      "returns": [
+        {"name": "files", "type": "table", "desc": "List of { resource, path, name, size, sha256, addon, merged } streamed file records."}
+      ],
+      "summary": "Lists streamed files indexed by the server, optionally filtered to one resource.",
+      "notes": "Server-only.",
+      "example": "local files = GetStreamedFiles('mycar')"
+    },
+    {
+      "name": "GetStreamedVehicles",
+      "category": "Streaming",
+      "side": "server",
+      "origin": "vimp",
+      "params": [],
+      "returns": [
+        {"name": "vehicles", "type": "table|nil", "desc": "Table { resource, merged, files, vehicles } describing the active vehiclecontent.zmt, or nil if none."}
+      ],
+      "summary": "Returns the active or merged vehiclecontent.zmt file list and vehicle hash list.",
+      "notes": "Server-only. Returns nil when no valid vehiclecontent.zmt is present in the stream index.",
+      "example": "local veh = GetStreamedVehicles()\nif veh then print(#veh.vehicles, veh.merged) end"
+    },
+    {
+      "name": "GetStreamState",
+      "category": "Streaming",
+      "side": "client",
+      "origin": "vimp",
+      "params": [],
+      "returns": [
+        {"name": "hookState", "type": "integer", "desc": "Numeric state reported by vimp_stream_state(), or 0 if vimp_stream.dll is absent."},
+        {"name": "status", "type": "string", "desc": "Last status line reported by vimp_stream_status(), or empty string if absent."}
+      ],
+      "summary": "Returns the client VFS streamer's hook state integer and last status message.",
+      "notes": "Client-only. Safe to call when vimp_stream.dll is not loaded.",
+      "example": "local state, msg = GetStreamState()"
+    },
+    {
+      "name": "GetStreamFileStatus",
+      "category": "Streaming",
+      "side": "client",
+      "origin": "vimp",
+      "params": [
+        {"name": "filename", "type": "string", "desc": "Streamed file name (<stem>.<ext>, case-insensitive)."}
+      ],
+      "returns": [
+        {"name": "status", "type": "table", "desc": "Table with found, state, and when found: rawIdx, typeId, strIdx, isResource, earlyAddon, size."}
+      ],
+      "summary": "Queries the client VFS streamer for the registration state of a streamed file.",
+      "notes": "Client-only. Returns { found = false, state = 'missing' } when absent or when vimp_stream.dll is not loaded.",
+      "example": "local st = GetStreamFileStatus('toy-car.zft')"
+    },
+    {
+      "name": "GetStreamSummary",
+      "category": "Streaming",
+      "side": "client",
+      "origin": "vimp",
+      "params": [],
+      "returns": [
+        {"name": "summary", "type": "table", "desc": "Table { hookState, total, pending, bound, intercepted, added, replacedLate, skipped, failed }."}
+      ],
+      "summary": "Returns aggregate hook state and file-registration counts from the client VFS streamer.",
+      "notes": "Client-only. Returns zeroed counts when vimp_stream.dll is not loaded.",
+      "example": "local s = GetStreamSummary()"
+    },
+    {
       "name": "IsDuplicityVersion",
       "category": "Utilities",
       "side": "shared",
