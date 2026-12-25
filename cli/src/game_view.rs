@@ -347,7 +347,7 @@ mod tests {
         views.lock().unwrap().slot = Some(slot);
         let own = "https://cfx-nui-myphone";
         let pull = |method, origin, url: &str| {
-            let asked = cef::Request { url, method, origin, range: None, body: &[] };
+            let asked = cef::Request { url, method, origin, range: None, body: &[], headers: "" };
             serve(&views, &writer, &asked)
         };
         let url = format!("{own}{PULL_PATH}?vimp:view:0123456789abcdef0123456789abcdef:30");
