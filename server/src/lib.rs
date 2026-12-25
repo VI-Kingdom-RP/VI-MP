@@ -2468,6 +2468,10 @@ impl Core {
                     return None;
                 }
                 let e = self.entities.get(&id)?;
+                // One a script hid is on nobody's map (L15).
+                if e.nodes.get(&vimp_proto::NODE_UNSEEN).and_then(|(_, d)| vimp_proto::read_unseen(d)).is_some_and(|l| l.0) {
+                    return None;
+                }
                 if now.saturating_sub(e.last_pose_at?) > MAX_POSE_AGE_MS {
                     return None;
                 }

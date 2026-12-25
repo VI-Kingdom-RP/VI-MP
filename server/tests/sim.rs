@@ -902,6 +902,13 @@ fn global_blips_are_gated_and_follow_far_players_life_and_disconnects() {
     assert!(latest(&w.cl[a]).is_some_and(|players| players.iter().any(|(id, _)| *id == idb)),
         "respawn returns the fresh position");
 
+    for hidden in [true, false] {
+        w.cl[b].set_node(idb, vimp_proto::NODE_UNSEEN, vimp_proto::unseen(hidden, 255));
+        w.run(1100, walk);
+        assert!(latest(&w.cl[a]).is_some_and(|players| players.iter().any(|(id, _)| *id == idb) != hidden),
+            "a player a script hid is on nobody's map");
+    }
+
     let bye = w.cl[b].bye();
     w.net.send(w.now, b + 1, SERVER, bye);
     w.dead[b] = true;
@@ -6176,4 +6183,24 @@ fn record_from_the_chat_is_of_who_typed_it_and_ends_when_they_leave() {
     let list = run(&mut w.core, &words("record list"), "console");
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(list, vec![format!("in {}: ______x.vrec, beto.vrec", dir.display())]);
+}
+
+/// A player a script hid (L15): the others hear it, who joins later too, and when it shows again, over a bad network.
+#[test]
+fn a_hidden_player_is_hidden_for_everyone() {
+    use vimp_proto::{read_unseen, unseen, NODE_UNSEEN};
+    let mut w = World::new(Conditions::bad(0.10), 12);
+    let (a, b) = (w.add("Admin"), w.add("Watcher"));
+    let walk = |w: &mut World, all: &[usize]| all.iter().for_each(|&i| w.walk(i, at(i as f32)));
+    w.run(2_000, |w| walk(w, &[a, b]));
+    let ida = w.id(a);
+    w.cl[a].set_node(ida, NODE_UNSEEN, unseen(true, 128));
+    w.run(1_500, |w| walk(w, &[a, b]));
+    let late = w.add("Late");
+    w.run(3_000, |w| walk(w, &[a, b, late]));
+    let says = |w: &World, who: usize| w.cl[who].remotes[&ida].nodes.get(&NODE_UNSEEN).and_then(|n| read_unseen(&n.1));
+    assert_eq!((says(&w, b), says(&w, late)), (Some((true, 128)), Some((true, 128))));
+    w.cl[a].set_node(ida, NODE_UNSEEN, unseen(false, 255));
+    w.run(1_500, |w| walk(w, &[a, b, late]));
+    assert_eq!((says(&w, b), says(&w, late)), (Some((false, 255)), Some((false, 255))));
 }

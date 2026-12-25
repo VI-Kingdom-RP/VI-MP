@@ -430,6 +430,12 @@ end)
 - `TaskPlayAnim` with `-1` and flag `1` or `2` lasts until `ClearPedTasks` or `StopAnimTask(ped, dict, name, blend)`;
   with flag `0` it ends with the clip. Flag `16` leaves the legs to whatever the ped does, so it can walk meanwhile.
 
+### Hiding the player
+
+`SetEntityVisible(PlayerPedId(), false)` hides the player from everyone: the other games hide their copy, its weapons, name
+tag and map blip until `SetEntityVisible(PlayerPedId(), true)`. `SetEntityAlpha` and `ResetEntityAlpha` on `PlayerPedId()` are
+seen by all too. A new body (`SetPlayerModel`) starts in view. On other entities these stay in the game that calls them.
+
 ### Emotes
 
 `TaskPlayAnim` on `PlayerPedId()` plays an animation on the player, and the other players see it: their copy plays the

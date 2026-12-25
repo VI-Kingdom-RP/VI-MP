@@ -125,6 +125,7 @@ Cam frameCamera() {
 
 // ---- name tags --------------------------------------------------------------------------------------
 void tag(uint16_t id, const Remote& rm, Vector3 mePos, const Cam& cam, uint64_t now) {
+    if (unseensync::hidden(id)) return;  // a script hid that player (unseen.h)
     Vector3 pp = entity_view::coords(rm.ped, FALSE);
     float dx = pp.x - mePos.x, dy = pp.y - mePos.y, dz = pp.z - mePos.z;
     float dist = std::sqrt(dx * dx + dy * dy + dz * dz);

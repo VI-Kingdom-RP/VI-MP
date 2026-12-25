@@ -247,6 +247,19 @@ pub fn read_fuel(b: &[u8]) -> Option<f32> {
 /// any node; an older client ignores it.
 pub const NODE_EMOTE: u8 = 32;
 
+/// On a player, about itself: a script hid it or made it see-through (`unseen`; client/unseen.h). The server passes it on as any
+/// node and leaves a hidden player out of the far map blips; an older client ignores it. (33 is HELD.)
+pub const NODE_UNSEEN: u8 = 34;
+
+/// NODE_UNSEEN: `u8` flags (bit 0: hidden), `u8` how opaque (255: whole).
+pub fn unseen(hidden: bool, alpha: u8) -> Vec<u8> {
+    vec![u8::from(hidden), alpha]
+}
+
+pub fn read_unseen(b: &[u8]) -> Option<(bool, u8)> {
+    Some((b.first()? & 1 != 0, *b.get(1)?))
+}
+
 /// NODE_EMOTE: `u32` the dictionary, `u32` the clip, `u32` when it began (the server's clock, ms), `u32` how long (ms; 0:
 /// until stopped). None: empty.
 pub fn emote(e: Option<(u32, u32, u32, u32)>) -> Vec<u8> {
@@ -377,6 +390,12 @@ mod ride_tests {
     fn fuel_bytes() {
         assert_eq!((fuel(0.0), fuel(0.25), fuel(2.0)), (vec![0, 0], vec![0, 0x40], vec![0xFF, 0xFF]));
         assert_eq!((read_fuel(&[0xFF, 0xFF]), read_fuel(&[1])), (Some(1.0), None));
+    }
+
+    /// The bytes client/unseen_test.cpp checks too.
+    #[test]
+    fn unseen_bytes() {
+        assert_eq!((unseen(true, 128), read_unseen(&[1, 128, 9]), read_unseen(&[1])), (vec![1, 128], Some((true, 128)), None));
     }
 
     /// The bytes client/ride_test.cpp checks too.

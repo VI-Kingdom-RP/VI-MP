@@ -1242,6 +1242,11 @@ int pedTest() {
     };
     env.pedTakesOrders = [](Entity e) { return e.b != 7 || !g_pedFar; };
     env.takesHealth = env.pedTakesOrders;
+    static std::vector<std::array<int, 2>> looks;
+    env.looked = [](Entity e, int visible, int alpha) {
+        if (!e.valid()) ++g_errors;
+        looks.push_back({visible, alpha});
+    };
     env.playPedAnim = [](Entity e, const scriptpeds::Anim& a) -> const char* {
         if (e.b != 7) return "not a ped CreatePed made";
         if (!a.dict || !a.clip || a.ms != (g_pedAnims ? 1500 : -1)) ++g_errors;
@@ -1256,6 +1261,10 @@ int pedTest() {
         assert(math.type(model) == 'integer' and model == 0xffffffff12345678)
         assert(GetEntityModel(ped) == model)
         IsModelAVehicle(model)       -- return-to-argument round-trip, not just a literal
+        SetEntityVisible(ped, false, false)
+        SetEntityAlpha(ped, 120, false)
+        ResetEntityAlpha(ped)
+        SetEntityVisible(ped, true, 0)
         isVehicle(0xffffffff7fffffff) -- just below signed int32
         isVehicle(-2147483648)       -- legacy signed JOAAT
         isVehicle(-1)                -- legacy signed JOAAT
@@ -1275,6 +1284,10 @@ int pedTest() {
         assert(not ok and err:find('outside a thread'))
     )lua");
     if (g_pedAsks) ++g_errors;
+    if (looks != std::vector<std::array<int, 2>>{{0, -1}, {-1, 120}, {-1, 255}, {1, -1}}) {
+        std::printf("FAIL: hiding or fading an entity was not told\n");
+        ++g_errors;
+    }
     if (g_modelArgs != std::vector<uint64_t>{0xFFFFFFFF12345678ull, 0xFFFFFFFF7FFFFFFFull, 0x80000000ull,
             0xFFFFFFFFull, 0xFFFFFFFFull, 0x100000000ull, 0x8000000000000000ull, 0xFFFFFFFF80000000ull,
             0xFFFFFFFFFFFFFFFFull}) {

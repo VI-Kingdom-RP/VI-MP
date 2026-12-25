@@ -326,7 +326,7 @@ void bodyTheirs(uint16_t id, Remote& rm, Theirs& t, uint64_t now) {
     uint32_t pid = pedId(rm.ped);
     if (!pid) return;
     t.body.holds(pid, rm.arm.shown, now);
-    if (t.body.drawnDue(now))
+    if (t.body.drawnDue(now) && !unseensync::hidden(id))
         for (int point : gear::kBackPoints) {
             Entity o;
             if (!weaponObject(rm.ped, o, point) || !o.valid() || ENTITY::IS_ENTITY_VISIBLE(o)) continue;
