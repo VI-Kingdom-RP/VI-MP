@@ -39,6 +39,10 @@ constexpr size_t kOffMagic = 0, kOffVersion = 4, kOffWidth = 8, kOffHeight = 12,
                  kOffPublished = 24, kOffDirty = 32;
 // Unused in older helpers; metadata belongs to each owned slot (published with its pixels).
 constexpr size_t kOffFrameMeta = 80, kFrameMetaBytes = 12;
+// CEF's pictures as shared textures (cli/src/nui_surface.rs has the whole layout): the offer, the helper's adapter,
+// what the game takes (1 textures, 2 pixels; written here), and per slot the ready and release fence values and kind.
+constexpr size_t kOffGpuOffer = 128, kOffGpuLuid = 136, kOffGpuState = 144, kOffGpuReady = 160, kOffGpuRelease = 192,
+                 kOffGpuKind = 224;
 
 inline size_t surfaceBytes(uint32_t w, uint32_t h) { return kHeaderBytes + 3ull * w * 4 * h; }
 inline size_t slotOffset(uint32_t slot, uint32_t w, uint32_t h) { return kHeaderBytes + static_cast<size_t>(slot) * w * 4 * h; }

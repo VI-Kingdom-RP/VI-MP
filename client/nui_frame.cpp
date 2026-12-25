@@ -341,6 +341,19 @@ struct Renderer {
     nuisurf::MissingSurface missing;
 
     nuisurf::FrameView fv;
+
+    // CEF's pictures as textures (cli/src/nui_surface.rs): the slots' shared textures and the two fences.
+    struct Shared {
+        uint32_t gen = 0;          // the section they belong to (0: not tried)
+        bool ok = false;
+        ID3D12Resource* tex[3] = {};
+        ID3D12Fence* ready = nullptr;  // the helper's: slot i is whole at ready[i]
+        ID3D12Fence* done = nullptr;   // ours: signalled after each copy
+        uint64_t doneValue = 0;
+        uint32_t said = 0;         // what the header was told (1 textures, 2 pixels)
+        int pending = -1;          // a texture slot taken and not copied yet
+        bool last = false;         // the texture holds a picture copied from a shared texture
+    } shared;
 };
 Renderer g_r;
 SRWLOCK g_drawLock = SRWLOCK_INIT;
@@ -467,7 +480,63 @@ bool waitFence(Renderer& r, uint64_t value, DWORD ms) {
                     [&](uint32_t left) { WaitForSingleObject(r.fenceEvent, left); }, [] { return GetTickCount64(); });
 }
 
+void releaseShared(Renderer& r) {
+    Renderer::Shared& g = r.shared;
+    const bool any = g.ready || g.done || g.tex[0] || g.tex[1] || g.tex[2];
+    // A copy from them may still be on the GPU: let it finish first, or forget them (a leak, never a use after free).
+    const bool idle = !any || waitFence(r, r.fenceValue, 500);
+    auto drop = [idle](auto*& p) {
+        if (idle) release(p);
+        else p = nullptr;
+    };
+    for (auto*& t : g.tex) drop(t);
+    drop(g.ready);
+    drop(g.done);
+    g = Renderer::Shared{};
+}
+
+// The section offers its slots as textures: open them on the game's device, and say which the game takes.
+void openShared(Renderer& r, const std::string& section) {
+    Renderer::Shared& g = r.shared;
+    if (g.gen == r.gen) return;
+    releaseShared(r);
+    auto* offer = reinterpret_cast<std::atomic<uint32_t>*>(r.view + nuisurf::kOffGpuOffer);
+    if (offer->load(std::memory_order_acquire) != 1) return;  // pixels only (WebView2, an older helper): not tried yet
+    g.gen = r.gen;
+    std::string why;
+    uint64_t luid = 0;
+    std::memcpy(&luid, r.view + nuisurf::kOffGpuLuid, 8);
+    const LUID mine = r.dev->GetAdapterLuid();
+    const uint64_t ours = static_cast<uint64_t>(mine.LowPart) | (static_cast<uint64_t>(static_cast<uint32_t>(mine.HighPart)) << 32);
+    auto open = [&](const std::string& name, REFIID iid, void** out) {
+        const std::wstring w(name.begin(), name.end());
+        HANDLE h = nullptr;
+        HRESULT hr = r.dev->OpenSharedHandleByName(w.c_str(), GENERIC_ALL, &h);
+        if (SUCCEEDED(hr)) {
+            hr = r.dev->OpenSharedHandle(h, iid, out);
+            CloseHandle(h);
+        }
+        if (FAILED(hr) && why.empty()) why = "cannot open " + name + " (" + hex(hr) + ")";
+        return SUCCEEDED(hr);
+    };
+    bool ok = luid == ours;
+    if (!ok) why = "the page helper draws on another graphics adapter";
+    for (int i = 0; ok && i < 3; ++i) ok = open(section + "-tex" + std::to_string(i), __uuidof(ID3D12Resource), reinterpret_cast<void**>(&g.tex[i]));
+    ok = ok && open(section + "-ready", __uuidof(ID3D12Fence), reinterpret_cast<void**>(&g.ready)) &&
+         open(section + "-done", __uuidof(ID3D12Fence), reinterpret_cast<void**>(&g.done));
+    if (ok) {
+        const D3D12_RESOURCE_DESC d = g.tex[0]->GetDesc();
+        ok = d.Width == r.w && d.Height == r.h && d.Format == DXGI_FORMAT_B8G8R8A8_UNORM;
+        if (!ok) why = "the page's shared textures are not the picture's size";
+    }
+    if (ok) g.doneValue = g.done->GetCompletedValue();
+    g.ok = ok;
+    nuisurf::note(ok ? "in-game pages: the page's pictures come as shared textures (no copy through the processor)"
+                     : "in-game pages: the page's pictures come as pixels: " + why);
+}
+
 void closeSection(Renderer& r) {
+    releaseShared(r);
     if (r.view) UnmapViewOfFile(r.view);
     if (r.map) CloseHandle(r.map);
     r.view = nullptr;
@@ -1118,8 +1187,28 @@ void drawFrame(IDXGISwapChain* sc, nuiprof::Sample* sample, uint32_t epoch) {
             return;
         }
         auto* middle = reinterpret_cast<std::atomic<uint32_t>*>(r.view + nuisurf::kOffMiddle);
+        openShared(r, v.section);
+        {
+            // Textures while the game draws the page on its own; pixels while a game texture shows part of it
+            // (page_texture.h cuts that part out of the pixels) or when the textures cannot be opened.
+            nuisurf::Rect holes[pagetex::kSlots];
+            const uint32_t want = r.shared.ok && pagetex::holes(r.w, r.h, holes) == 0 ? 1u : 2u;
+            if (r.shared.gen && want != r.shared.said) {
+                r.shared.said = want;
+                reinterpret_cast<std::atomic<uint32_t>*>(r.view + nuisurf::kOffGpuState)->store(want, std::memory_order_release);
+            }
+        }
         slot = nuisurf::take(*middle, r.front);
         if (slot >= 0) {
+            uint32_t kind = 0;
+            std::memcpy(&kind, r.view + nuisurf::kOffGpuKind + static_cast<size_t>(slot) * 4, 4);
+            if (kind == 1 && r.shared.ok) {
+                r.shared.pending = slot;
+            } else {
+                r.shared.pending = -1;
+                if (r.shared.last) r.texNeedFull = true;  // the texture holds a newer picture than the pixels' history
+                r.shared.last = false;
+            }
             if (sample) sample->replacedBeforeDraw = r.pictureUndrawn;
             r.taken = r.pictureUndrawn = true;
             nuisurf::noteFront(r.gen, r.front);
@@ -1146,7 +1235,9 @@ void drawFrame(IDXGISwapChain* sc, nuiprof::Sample* sample, uint32_t epoch) {
         // The rectangle of the page shown in a texture of the game instead (page_texture.h).
         pixels = r.view + nuisurf::slotOffset(r.front, r.w, r.h);
         const uint32_t holeEpoch = pagetex::epoch();
-        if (holeEpoch != r.holeEpoch) {
+        if (r.shared.pending >= 0 || r.shared.last) {
+            // A texture: no pixels to give page_texture.h (it asks for pixels, above, and gets them next).
+        } else if (holeEpoch != r.holeEpoch) {
             r.holeEpoch = holeEpoch;
             r.texNeedFull = true;
             pagetex::picture(pixels, r.w, r.h, nuisurf::Rect{0, 0, static_cast<int32_t>(r.w), static_cast<int32_t>(r.h)});
@@ -1199,7 +1290,14 @@ void drawFrame(IDXGISwapChain* sc, nuiprof::Sample* sample, uint32_t epoch) {
 
     // What to upload: the page's changed rectangle (all of it after a new texture), and the cursor once.
     Upload page;
-    if (pageOn && (r.texNeedFull || slot >= 0)) {
+    // A shared texture taken, once the helper's copy into it is done (never waited for on the game's queue).
+    int sharedCopy = -1;
+    if (pageOn && r.shared.pending >= 0) {
+        uint64_t ready = 0;
+        std::memcpy(&ready, r.view + nuisurf::kOffGpuReady + static_cast<size_t>(r.shared.pending) * 8, 8);
+        if (r.shared.ready->GetCompletedValue() >= ready) sharedCopy = r.shared.pending;
+    }
+    if (pageOn && r.shared.pending < 0 && !r.shared.last && (r.texNeedFull || slot >= 0)) {
         const nuisurf::Rect d = r.texNeedFull ? nuisurf::Rect{0, 0, static_cast<int32_t>(r.w), static_cast<int32_t>(r.h)} : [&] {
             nuisurf::Rect rr;
             std::memcpy(&rr, r.view + nuisurf::kOffDirty + static_cast<size_t>(slot) * 16, 16);
@@ -1265,6 +1363,13 @@ void drawFrame(IDXGISwapChain* sc, nuiprof::Sample* sample, uint32_t epoch) {
         return;
     }
     ID3D12GraphicsCommandList* l = r.list;
+    if (sharedCopy >= 0) {
+        // The shared texture is in COMMON and promoted to COPY_SOURCE by the copy (and back after it).
+        barrier(l, r.tex, r.texState, D3D12_RESOURCE_STATE_COPY_DEST);
+        l->CopyResource(r.tex, r.shared.tex[sharedCopy]);
+        barrier(l, r.tex, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        r.texState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    }
     if (!page.empty()) {
         barrier(l, r.tex, r.texState, D3D12_RESOURCE_STATE_COPY_DEST);
         copyRect(l, r.tex, c.upload, 0, page);
@@ -1332,6 +1437,14 @@ void drawFrame(IDXGISwapChain* sc, nuiprof::Sample* sample, uint32_t epoch) {
     orig<EclFn>(P_ECL)(r.queue, 1, lists);
     if (!check(r.queue->Signal(r.fence, ++r.fenceValue), "CommandQueue::Signal")) return;
     c.fence = r.fenceValue;
+    if (sharedCopy >= 0) {
+        // The helper reuses the slot once this copy is done.
+        if (SUCCEEDED(r.queue->Signal(r.shared.done, ++r.shared.doneValue)))
+            reinterpret_cast<std::atomic<uint64_t>*>(r.view + nuisurf::kOffGpuRelease + static_cast<size_t>(sharedCopy) * 8)
+                ->store(r.shared.doneValue, std::memory_order_release);
+        r.shared.pending = -1;
+        r.shared.last = true;
+    }
     ++r.frame;
     if (!page.empty()) r.texNeedFull = false;
     if (!cur.empty()) r.cursorFilled = true;

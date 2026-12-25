@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::slice;
 use std::sync::Arc;
 
-const ABI_VERSION: u32 = 1;
+const ABI_VERSION: u32 = 2; // V2: shared textures (OptionsV1 grew at the end)
 const MAX_JSON: usize = 8 * 1024 * 1024;
 const MAX_REQUEST_BODY: usize = 16 * 1024 * 1024;
 const MAX_FRAME: usize = 256 * 1024 * 1024;
@@ -42,6 +42,8 @@ struct OptionsV1 {
     scale: f32,
     frame_rate: c_int,
     allow_devtools: c_int,
+    shared_texture: c_int,
+    accelerated: unsafe extern "C" fn(*mut c_void, *mut c_void, c_int, c_int, c_int, c_int, c_int, c_int, c_int, c_int),
 }
 
 /// Mirrors VimpCefInputV1. Use CEF's modifier flags, not the game's input bitset.
@@ -131,6 +133,8 @@ pub(crate) struct Options {
     pub scale: f32,
     pub frame_rate: i32,
     pub allow_devtools: bool,
+    /// Chromium draws into shared textures and `Callbacks::accelerated` gets them (none to `paint`).
+    pub shared_texture: bool,
 }
 
 pub(crate) struct Request<'a> {
@@ -171,6 +175,8 @@ impl Response {
 }
 
 type Paint = Box<dyn Fn(&[u8], u32, u32) + Send + Sync>;
+/// A texture Chromium lends for the call (crate::nui_surface::Lent).
+pub(crate) type Accelerated = Box<dyn Fn(&crate::nui_surface::Lent) + Send + Sync>;
 type Resolve = Box<dyn for<'a> Fn(Request<'a>) -> Option<Response> + Send + Sync>;
 type Message = Box<dyn Fn(&str) + Send + Sync>;
 type State = Box<dyn Fn(i32) + Send + Sync>;
@@ -180,6 +186,7 @@ type Log = Box<dyn Fn(i32, &str) + Send + Sync>;
 /// for the helper UI, or make the engine re-enter its Rust Host from one of these closures.
 pub(crate) struct Callbacks {
     pub paint: Paint,
+    pub accelerated: Option<Accelerated>,
     pub request: Resolve,
     pub message: Message,
     pub state: State,
@@ -222,6 +229,8 @@ impl Host {
             scale: opts.scale,
             frame_rate: opts.frame_rate,
             allow_devtools: i32::from(opts.allow_devtools),
+            shared_texture: i32::from(opts.shared_texture),
+            accelerated: on_accelerated,
         };
         // ABI: create copies options; null means no retained callback references.
         let raw = NonNull::new(unsafe { (api.create)(&opts) }).ok_or("CEF browser creation failed")?;
@@ -302,6 +311,21 @@ unsafe fn text<'a>(value: *const c_char) -> Option<&'a str> {
     } else {
         unsafe { CStr::from_ptr(value) }.to_str().ok()
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C" fn on_accelerated(
+    user: *mut c_void, handle: *mut c_void, kind: c_int, _w: c_int, _h: c_int, x: c_int, y: c_int, pw: c_int, ph: c_int,
+    shown: c_int,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let Some(ctx) = (unsafe { user.cast::<Callbacks>().as_ref() }) else { return };
+        let Some(call) = &ctx.accelerated else { return };
+        if !(0..=2).contains(&kind) || (kind < 2 && handle.is_null()) {
+            return;
+        }
+        call(&crate::nui_surface::Lent { handle: handle as isize, kind, popup: (x, y, pw, ph), popup_shown: shown != 0 });
+    }));
 }
 
 unsafe extern "C" fn on_paint(user: *mut c_void, bytes: *const u8, w: c_int, h: c_int) {
@@ -450,6 +474,7 @@ mod tests {
         let mut seen = Snapshot { statuses: Vec::new(), bytes: Vec::new() };
         let mut callbacks = Callbacks {
             paint: Box::new(|_, _, _| {}),
+            accelerated: None,
             request: Box::new(|req| {
                 assert_eq!(req.method, "GET");
                 assert_eq!(req.origin, Some("https://cfx-nui-lab"));

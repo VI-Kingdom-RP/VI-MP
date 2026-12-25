@@ -193,6 +193,8 @@ struct Runtime {
         close_cv.notify_all();
     }
     const VimpCefHostOptionsV1 opt;
+    vimp::nui::BgraRect popupRect{};     // shared-texture mode: where the popup goes (UI thread)
+    bool popupShown = false;
     std::shared_mutex callback_mu;       // Rust callback barrier, never held while waiting for CEF
     bool active = true;
     std::atomic<size_t> pending_json{0};
@@ -556,14 +558,28 @@ public:
         return true;
     }
     void OnPopupShow(CefRefPtr<CefBrowser>, bool show) override {
+        if (runtime_->opt.shared_texture) {
+            runtime_->popupShown = show;
+            Accelerated(nullptr, 2, 0, 0);
+            return;
+        }
         if (runtime_->bgra.set_popup_visible(show)) Publish();
     }
     void OnPopupSize(CefRefPtr<CefBrowser>, const CefRect& rect) override {
         // CEF gives popup bounds in DIPs but gives paint pixels in device pixels.
         const auto d = [&](int x) { return static_cast<int>(std::lround(x * runtime_->scale)); };
-        if (runtime_->bgra.set_popup_bounds({d(rect.x), d(rect.y),
-                                             d(rect.x + rect.width) - d(rect.x),
-                                             d(rect.y + rect.height) - d(rect.y)})) Publish();
+        const vimp::nui::BgraRect px{d(rect.x), d(rect.y), d(rect.x + rect.width) - d(rect.x), d(rect.y + rect.height) - d(rect.y)};
+        if (runtime_->opt.shared_texture) {
+            runtime_->popupRect = px;
+            Accelerated(nullptr, 2, 0, 0);
+            return;
+        }
+        if (runtime_->bgra.set_popup_bounds(px)) Publish();
+    }
+    void OnAcceleratedPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList&,
+                            const CefAcceleratedPaintInfo& info) override {
+        if (!runtime_->opt.shared_texture || !info.shared_texture_handle) return;
+        Accelerated(info.shared_texture_handle, type == PET_VIEW ? 0 : 1, 0, 0);
     }
     void OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList&,
                  const void* data, int width, int height) override {
@@ -589,6 +605,14 @@ private:
         }
         return true; // cancel browser navigation even if Rust declines the launch
     }
+    // The texture's size is the launcher's to read (it opens it); width/height are only a hint here.
+    void Accelerated(void* handle, int kind, int w, int h) {
+        std::shared_lock<std::shared_mutex> lock(runtime_->callback_mu);
+        const auto& cb = runtime_->opt;
+        const vimp::nui::BgraRect& p = runtime_->popupRect;
+        if (runtime_->active_locked() && cb.accelerated && !runtime_->hidden)
+            cb.accelerated(cb.callbacks.user, handle, kind, w, h, p.x, p.y, p.width, p.height, runtime_->popupShown ? 1 : 0);
+    }
     void Publish() {
         const auto& bgra = runtime_->bgra;
         std::shared_lock<std::shared_mutex> lock(runtime_->callback_mu);
@@ -609,6 +633,7 @@ bool size_ok(int w, int h, float scale) {
 void Start(const std::shared_ptr<Runtime>& r) {
     CefWindowInfo info;
     info.SetAsWindowless(static_cast<HWND>(r->opt.parent_hwnd));
+    info.shared_texture_enabled = r->opt.shared_texture ? 1 : 0;
     CefBrowserSettings settings;
     settings.windowless_frame_rate = std::clamp(r->opt.frame_rate, 1, 60);
     settings.background_color = 0;

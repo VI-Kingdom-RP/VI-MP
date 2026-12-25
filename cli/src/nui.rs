@@ -1786,18 +1786,61 @@ fn start_cef(
     files: ResourceStore, personal: PersonalStore, (views, writer): (game_view::Shared, Arc<Mutex<TcpStream>>),
     frame_event: Arc<crate::nui_surface::Event>, paint_count: Arc<AtomicU64>, pid: u32,
 ) -> Result<cef::Host, &'static str> {
-    use crate::nui_surface::BgraPublisher;
-    let surface = Mutex::new(BgraPublisher::new(format!("Local\\vimp-nui-cef-surface-{pid}"), frame_event));
+    use crate::nui_surface::{BgraPublisher, GpuFrames};
+    let surface = Arc::new(Mutex::new(BgraPublisher::new(format!("Local\\vimp-nui-cef-surface-{pid}"), frame_event)));
     let paint_proxy = event_loop.create_proxy();
+    let gpu_proxy = event_loop.create_proxy();
     let state_proxy = event_loop.create_proxy();
     let messages = event_loop.create_proxy();
-    let failed = AtomicBool::new(false);
+    let failed = Arc::new(AtomicBool::new(false));
+    // Chromium's pictures as textures, copied on the GPU (nui_surface.rs). Without a device for them, pixels.
+    let gpu = match GpuFrames::new() {
+        Ok(g) => {
+            send(&writer, FROM_LOG, &[b"backend", format!("CEF pictures go to the game as shared textures ({})", g.adapter).as_bytes()]);
+            Some(Mutex::new(g))
+        }
+        Err(e) => {
+            send(&writer, FROM_LOG, &[b"backend", format!("CEF pictures go as pixels: {e}").as_bytes()]);
+            None
+        }
+    };
+    let shared_texture = gpu.is_some();
+    let accelerated: Option<cef::Accelerated> = gpu.map(|gpu| {
+        let (surface, failed, paint_count, writer) = (surface.clone(), failed.clone(), paint_count.clone(), writer.clone());
+        Box::new(move |lent: &crate::nui_surface::Lent| {
+            if failed.load(Ordering::Relaxed) { return; }
+            let (Ok(mut surface), Ok(mut gpu)) = (surface.lock(), gpu.lock()) else { return };
+            let result = surface.publish_texture(&mut gpu, lent, |a| {
+                let _ = gpu_proxy.send_event(Ev::CefSurface(a));
+            });
+            if let Some(why) = gpu.logged.take() {
+                send(&writer, FROM_LOG, &[b"backend", format!("CEF textures cannot be shared ({why}): pixels").as_bytes()]);
+            }
+            match result {
+                Ok(true) => { paint_count.fetch_add(1, Ordering::Relaxed); gpu.failures = 0; }
+                Ok(false) => {}
+                Err(e) => {
+                    // Chromium's texture cannot be read here at all: give the pages to WebView2.
+                    gpu.failures += 1;
+                    if gpu.failures == 1 {
+                        send(&writer, FROM_LOG, &[b"backend", format!("CEF texture: {e}").as_bytes()]);
+                    }
+                    if gpu.failures >= 30 {
+                        failed.store(true, Ordering::Relaxed);
+                        let _ = gpu_proxy.send_event(Ev::CefFailed);
+                    }
+                }
+            }
+        }) as cef::Accelerated
+    });
     cef::Host::create(api, cef::Options {
         parent_hwnd: window.hwnd() as isize, width_dip: 1280, height_dip: 720,
         scale: 1.0, frame_rate: 60,
         // The only call site for devtools is the existing F8/ACL game command. No TCP listener.
         allow_devtools: true,
+        shared_texture,
     }, cef::Callbacks {
+        accelerated,
         paint: Box::new(move |pixels, width, height| {
             if failed.load(Ordering::Relaxed) { return; }
             if let Ok(mut surface) = surface.lock() {

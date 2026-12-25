@@ -45,7 +45,7 @@ std::string page(bool busy) {
     std::string html = R"html(<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;background:transparent;overflow:hidden;font:14px system-ui,sans-serif}
 .b{position:fixed;top:8px;width:40px;height:40px;z-index:9}
-#f{left:8px}#m{left:56px}#k{left:104px}
+#f{left:8px}#m{left:56px}#k{left:104px}#t{left:152px}#r{left:200px}
 #stage{position:fixed;left:0;top:64px;width:100vw;height:calc(100vh - 64px)}
 .d{position:absolute;width:22px;height:22px;border-radius:6px;background:linear-gradient(#3cf,#f3c);
  box-shadow:0 0 10px #fff8;animation:s 2.4s linear infinite}
@@ -54,11 +54,11 @@ html,body{margin:0;background:transparent;overflow:hidden;font:14px system-ui,sa
  border-radius:10px;backdrop-filter:blur(8px)}
 #list div{padding:6px 10px;border-bottom:1px solid #fff2}
 canvas{position:absolute;left:24px;bottom:24px;background:#0006;border-radius:10px}
-</style></head><body><div id=f class=b></div><div id=m class=b></div><div id=k class=b></div><div id=stage></div>
+</style></head><body><div id=f class=b></div><div id=m class=b></div><div id=k class=b></div><div id=t class=b></div><div id=r class=b></div><div id=stage></div><select id=sel style="position:fixed;left:240px;top:10px;width:70px;font:14px sans-serif"><option>one</option><option>two</option><option>three</option><option>four</option></select>
 <script>
 const BUSY=__BUSY__;
 const enc=v=>{v&=4095;return `rgb(${((v>>8)&15)*16+8},${((v>>4)&15)*16+8},${(v&15)*16+8})`};
-const F=document.getElementById('f'),M=document.getElementById('m'),K=document.getElementById('k');
+const T=document.getElementById('t'),R=document.getElementById('r'),now=()=>Math.round(performance.timeOrigin+performance.now()),F=document.getElementById('f'),M=document.getElementById('m'),K=document.getElementById('k');
 const post=(n,o)=>fetch(`https://${GetParentResourceName()}/${n}`,{method:'POST',body:JSON.stringify(o||{})});
 let n=0,keys=0,cx=null,list=null,rows=0;
 if(BUSY){const st=document.getElementById('stage');
@@ -67,18 +67,18 @@ if(BUSY){const st=document.getElementById('stage');
  list=document.createElement('div');list.id='list';st.appendChild(list);
  for(;rows<200;rows++){const r=document.createElement('div');r.textContent='Item '+rows+' · weapon_pistol · 1 kg · $'+(rows*37%999);list.appendChild(r)}
  const c=document.createElement('canvas');c.width=720;c.height=300;st.appendChild(c);cx=c.getContext('2d')}
-function tick(t){F.style.background=enc(++n);
+function tick(t){F.style.background=enc(++n);T.style.background=enc(now());
  if(BUSY){cx.clearRect(0,0,720,300);cx.lineWidth=1.5;
   for(let i=0;i<600;i++){cx.strokeStyle=`hsl(${(i+t/10)%360},90%,60%)`;cx.beginPath();
    cx.moveTo(i*1.2,150+Math.sin(i/9+t/300)*120);cx.lineTo(i*1.2+8,150+Math.cos(i/7+t/250)*120);cx.stroke()}
   const r=document.createElement('div');r.textContent='Item '+(rows++)+' · added';list.prepend(r);
   if(list.childElementCount>200)list.lastElementChild.remove()}
  requestAnimationFrame(tick)}
-addEventListener('mousemove',e=>{M.style.background=enc(Math.round(e.clientX))});
+addEventListener('mousemove',e=>{M.style.background=enc(Math.round(e.clientX));R.style.background=enc(now())});
 addEventListener('keydown',e=>{K.style.background=enc(++keys)});
 addEventListener('message',e=>{if(e.data&&e.data.type==='report')post('report',{n,t:performance.now(),keys})});
 requestAnimationFrame(tick);
-post('ready',{dpr:devicePixelRatio,w:innerWidth,h:innerHeight,ua:navigator.userAgent});
+post('ready',{iw:innerWidth*devicePixelRatio,dpr:devicePixelRatio,w:innerWidth,h:innerHeight,ua:navigator.userAgent});
 </script></body></html>)html";
     const auto at = html.find("__BUSY__");
     html.replace(at, 8, busy ? "true" : "false");
@@ -98,6 +98,18 @@ double nowMs() {
     LARGE_INTEGER c;
     QueryPerformanceCounter(&c);
     return static_cast<double>(c.QuadPart) * 1000.0 / static_cast<double>(f.QuadPart);
+}
+
+double epochMs() {
+    FILETIME f;
+    GetSystemTimePreciseAsFileTime(&f);
+    const uint64_t t = (static_cast<uint64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime;
+    return static_cast<double>(t) / 1e4 - 11644473600000.0;
+}
+// The age, mod 4096 ms, of a time a box carries, at `at` (epoch ms).
+double age(int box, double at) {
+    const int a = static_cast<int>(std::llround(at)) & 4095;
+    return static_cast<double>((a - box + 4096) & 4095);
 }
 
 // Decodes a box: each channel is 16 * nibble + 8. -1: not a box colour (black: nothing painted yet).
@@ -213,6 +225,14 @@ void run(HWND window, const std::string& helper, uint32_t W, uint32_t H, bool bu
     ComPtr<ID3D12CommandQueue> queue;
     check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
     check(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)), "D3D12CreateDevice");
+    {
+        ComPtr<IDXGIAdapter1> ad;
+        if (SUCCEEDED(factory->EnumAdapterByLuid(device->GetAdapterLuid(), IID_PPV_ARGS(&ad)))) {
+            DXGI_ADAPTER_DESC1 d{};
+            ad->GetDesc1(&d);
+            std::printf("  bench: the game's adapter is %ls\n", d.Description);
+        }
+    }
     D3D12_COMMAND_QUEUE_DESC desc{D3D12_COMMAND_LIST_TYPE_DIRECT};
     check(device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue)), "CreateCommandQueue");
     constexpr UINT kBuffers = 3;
@@ -275,7 +295,7 @@ void run(HWND window, const std::string& helper, uint32_t W, uint32_t H, bool bu
     if (!nuisurf::ensureFrame(why)) throw std::runtime_error(why);
 
     std::map<std::string, std::string> files{{"index.html", page(busy)}};
-    double pageAsked = 0, readyAt = 0, firstPicture = 0, dpr = 1;
+    double iw = 0, pageAsked = 0, readyAt = 0, firstPicture = 0, dpr = 1;
     std::string ua;
     std::vector<double> presentAt;  // per frame
     double measureFrom = 0, measureTo = 0;
@@ -283,10 +303,15 @@ void run(HWND window, const std::string& helper, uint32_t W, uint32_t H, bool bu
     double lastChange = 0;
     std::vector<double> gaps;    // ms between new page pictures in the game's frames (measured window)
     int pictures = 0, frames = 0;
+    std::vector<double> pictureAge, toPage;
+    std::vector<std::pair<double, double>> series;
+    const double epochOffset = epochMs() - nowMs();
     std::vector<double> mouseLat, keyLat, frameTimes;
     std::deque<Sent> moves, keysSent;
     int lastM = -1, lastK = -1, keyCount = 0, moveIndex = 0;
     double nextMove = 0, nextKey = 0;
+    bool clicked = false;
+    int popupBefore = -1, popupAfter = -1;  // a pixel where the <select>'s list opens: its brightness
     Usage u0{}, u1{}, g0{}, g1{};
     Gpu gpu;
     std::vector<double> gpuPct, gpuMb, gpuGamePct;
@@ -309,6 +334,8 @@ void run(HWND window, const std::string& helper, uint32_t W, uint32_t H, bool bu
                 readyAt = nowMs();
                 const auto d = body.find("\"dpr\":");
                 if (d != std::string::npos) dpr = std::atof(body.c_str() + d + 6);
+                const auto w = body.find("\"iw\":");
+                if (w != std::string::npos) iw = std::atof(body.c_str() + w + 5);
                 const auto a = body.find("\"ua\":\"");
                 if (a != std::string::npos) ua = body.substr(a + 6, body.find('"', a + 6) - a - 6);
                 nui::focus("bench", true, true);
@@ -361,7 +388,20 @@ void run(HWND window, const std::string& helper, uint32_t W, uint32_t H, bool bu
             sampler.join();
         }
         // Input, straight into the ring: a move every 33 ms (x 100..896, device pixels), a key every 250 ms.
-        if (readyAt && now >= readyAt + 500) {
+        // The <select>'s list (a popup: drawn apart by Chromium) opens for a moment, a second after the page is up.
+        if (readyAt && !clicked && now >= readyAt + 1000) {
+            clicked = true;
+            nuisurf::Event e;
+            e.x = static_cast<int32_t>(270 * dpr);
+            e.y = static_cast<int32_t>(20 * dpr);
+            e.kind = nuisurf::EV_MOVE;
+            nuisurf::injectForTest(e);
+            e.kind = nuisurf::EV_BUTTON_DOWN;
+            nuisurf::injectForTest(e);
+            e.kind = nuisurf::EV_BUTTON_UP;
+            nuisurf::injectForTest(e);
+        }
+        if (readyAt && now >= readyAt + 500 && (!clicked || now >= readyAt + 2500)) {
             if (now >= nextMove) {
                 nextMove = now + 33;
                 const int x = 100 + (moveIndex++ % 200) * 4;
@@ -433,7 +473,16 @@ void run(HWND window, const std::string& helper, uint32_t W, uint32_t H, bool bu
                 const int x = static_cast<int>(cssX * dpr), y = static_cast<int>(28 * dpr);
                 return decode(mapped + static_cast<size_t>(y) * foot.Footprint.RowPitch + static_cast<size_t>(x) * 4);
             };
-            const int f = at(28), m = at(76), k = at(124);
+            const int f = at(28), m = at(76), k = at(124), tb = at(172), rb = at(220);
+            const double compositedEpoch = composited + epochOffset;
+            {
+                const uint8_t* q = mapped + static_cast<size_t>(70 * dpr) * foot.Footprint.RowPitch + static_cast<size_t>(275 * dpr) * 4;
+                const int bright = (q[0] + q[1] + q[2]) / 3;
+                const double since = composited - readyAt;
+                if (readyAt && since > 300 && since < 900) popupBefore = bright;
+                if (readyAt && since > 1700 && since < 2300) popupAfter = std::max(popupAfter, bright);
+            }
+            if (tb >= 0 && composited >= measureFrom && composited < measureTo && measureFrom) pictureAge.push_back(age(tb, compositedEpoch));
             if (f >= 0 && !firstPicture) firstPicture = composited;
             const bool inWindow = composited >= measureFrom && composited < measureTo && measureFrom;
             if (inWindow) ++frames;
@@ -449,7 +498,11 @@ void run(HWND window, const std::string& helper, uint32_t W, uint32_t H, bool bu
                 lastM = m;
                 for (auto it = moves.rbegin(); it != moves.rend(); ++it)
                     if ((static_cast<int>(std::lround(it->value / dpr)) & 4095) == m) {
-                        if (inWindow && it->at < composited) mouseLat.push_back(composited - it->at);
+                        if (inWindow && it->at < composited) {
+                            mouseLat.push_back(composited - it->at);
+                            series.push_back({composited - measureFrom, composited - it->at});
+                            if (rb >= 0) toPage.push_back(age(static_cast<int>(std::llround(it->at + epochOffset)) & 4095, (rb + 0.0)) );
+                        }
                         break;
                     }
             }
@@ -486,13 +539,20 @@ void run(HWND window, const std::string& helper, uint32_t W, uint32_t H, bool bu
                  " \"key_to_frame_ms\":{\"n\":%zu,\"p50\":%.1f,\"p95\":%.1f,\"max\":%.1f},\n"
                  " \"helper\":{\"processes\":%d,\"cpu_cores\":%.3f,\"cpu_pct_of_pc\":%.1f,\"private_mb\":%.0f,\"working_set_mb\":%.0f,"
                  "\"gpu_engine_pct\":%.1f,\"gpu_dedicated_mb\":%.0f},\n"
-                 " \"keys_sent\":%d,\"keys_page_got\":%d,\"game_side\":{\"cpu_cores\":%.3f,\"gpu_engine_pct\":%.1f,\"private_mb\":%.0f}}\n",
+                 " \"page_paint_to_game_frame_ms\":{\"p50\":%.1f,\"p95\":%.1f},\"mouse_into_page_ms\":{\"p50\":%.1f,\"p95\":%.1f},\"page_px_width\":%.0f,\"popup_brightness_before\":%d,\"popup_brightness_open\":%d,\n \"keys_sent\":%d,\"keys_page_got\":%d,\"game_side\":{\"cpu_cores\":%.3f,\"gpu_engine_pct\":%.1f,\"private_mb\":%.0f}}\n",
                  W, H, busy ? "true" : "false", wall / 1000, dpr, ua.c_str(), readyAt - t0, readyAt - pageAsked,
                  firstPicture - pageAsked, pageFps, pictures * 1000.0 / wall, frames, frames ? pictures * 100.0 / frames : 0,
                  pct(gaps, .5), pct(gaps, .95), pct(gaps, .99), pct(gaps, 1), pct(ft, .5), pct(ft, .99), pct(ft, 1),
                  mouseLat.size(), pct(mouseLat, .5), pct(mouseLat, .95), pct(mouseLat, 1), keyLat.size(), pct(keyLat, .5),
                  pct(keyLat, .95), pct(keyLat, 1), u1.processes, cores, cores * 100 / si.dwNumberOfProcessors, u1.privateMb,
-                 u1.wsMb, mean(gpuPct), mean(gpuMb), keyCount, pageKeys, gameCores, mean(gpuGamePct), g1.privateMb);
+                 u1.wsMb, mean(gpuPct), mean(gpuMb), pct(pictureAge, .5), pct(pictureAge, .95), pct(toPage, .5), pct(toPage, .95), iw, popupBefore, popupAfter, keyCount, pageKeys, gameCores, mean(gpuGamePct), g1.privateMb);
+    {
+        double sum[64] = {}; int cnt[64] = {};
+        for (const auto& [t, l] : series) { const int i = std::clamp(static_cast<int>(t / 2000), 0, 63); sum[i] += l; ++cnt[i]; }
+        std::printf("mouse delay by 2 s:");
+        for (int i = 0; i < 64; ++i) if (cnt[i]) std::printf(" %.0f", sum[i] / cnt[i]);
+        std::printf("\n");
+    }
     readback->Unmap(0, nullptr);
     nui::drop("bench");
 }

@@ -9,7 +9,8 @@
 extern "C" {
 #endif
 
-enum { VIMP_CEF_ABI_V1 = 1 };
+// V2 added the shared-texture fields at the end of VimpCefHostOptionsV1.
+enum { VIMP_CEF_ABI_V1 = 2 };
 typedef struct VimpCefHost VimpCefHost;
 
 // Rust callbacks run on CEF threads and must be nonblocking, thread-safe and must not unwind.
@@ -35,6 +36,13 @@ typedef struct VimpCefHostOptionsV1 {
     float scale;                 // device scale factor
     int frame_rate;              // 1..60
     int allow_devtools;          // local explicit opt-in only, no TCP
+    // V2. Non-zero: Chromium draws into shared D3D11 textures (OnAcceleratedPaint) and `accelerated` gets each one
+    // instead of `paint` getting pixels. The handle is valid only during the call (copy it on the GPU before
+    // returning). kind 0: the view, 1: the popup (a <select> list), 2: no new texture, only the popup's place or
+    // visibility changed. popup_* are in device pixels.
+    int shared_texture;
+    void (*accelerated)(void*, void* handle, int kind, int width, int height, int popup_x, int popup_y,
+                        int popup_w, int popup_h, int popup_visible);
 } VimpCefHostOptionsV1;
 
 enum VimpCefInputKind {
