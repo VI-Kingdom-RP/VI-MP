@@ -385,6 +385,8 @@ mod ride_tests {
         let b = ride(0x0102, [0.0, 1.0, 0.0], -2.0);
         assert_eq!((b.len(), &b[..2], &b[8..10], b[17]), (18, &[2, 1][..], &[0x80, 0x3F][..], 0xC0));
         assert_eq!(read_ride(&b), Some((0x0102, [0.0, 1.0, 0.0], -2.0)));
+        assert_eq!((speech(0x2E90C5D5), read_speech(&[0xD5, 0xC5, 0x90, 0x2E, 9])), (vec![0xD5, 0xC5, 0x90, 0x2E], Some(0x2E90C5D5)));
+        assert_eq!((read_speech(&[1, 2, 3]), read_speech(&[0; 4])), (None, None));
         assert_eq!((read_ride(&b[..17]), ride(0, [1.0; 3], 1.0).len(), read_ride(&[0, 0])), (None, 2, Some((0, [0.0; 3], 0.0))));
     }
 }
@@ -410,6 +412,20 @@ pub const EVENT_RELOAD: u8 = 8;
 pub const EVENT_PROJECTILE: u8 = 9;
 /// A player was put somewhere else (a script, a respawn, a loading screen): f32 x, y, z, where (client/blend.h).
 pub const EVENT_TELEPORT: u8 = 10;
+/// A line a player's ped or a shared person says (W11, N11): u32 the joaat of its context (`speech`). Its copies say one
+/// of the same context in their own voice. An older client plays it as nothing.
+pub const EVENT_SPEECH: u8 = 11;
+
+/// EVENT_SPEECH's data.
+pub fn speech(context: u32) -> Vec<u8> {
+    context.to_le_bytes().to_vec()
+}
+
+/// The context of an EVENT_SPEECH; None: not a line.
+pub fn read_speech(b: &[u8]) -> Option<u32> {
+    let c = u32::from_le_bytes(b.get(..4)?.try_into().ok()?);
+    (c != 0).then_some(c)
+}
 
 // MOTION node: one exclusive state (the pose flags stay as they were).
 pub const MOTION_IDLE: u8 = 0;

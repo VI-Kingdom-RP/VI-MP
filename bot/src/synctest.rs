@@ -83,8 +83,8 @@
 use vimp_proto::client::Client;
 use vimp_proto::{
     emote, emote_how, explosion, projectile, EmoteHow, EVENT_EXPLOSION, EVENT_PROJECTILE, MOTION_DEAD, NODE_EMOTE,
-    appearance, controls, health, melee, motion, shot, shot_group, vehicle, weapon, Pose, ENTITY_PED, ENTITY_VEHICLE, EVENT_ENTER_VEHICLE,
-    EVENT_JUMP, EVENT_LEAVE_VEHICLE, EVENT_MELEE, EVENT_RELOAD, EVENT_SHOOT, EVENT_TELEPORT, F_DUCK, F_JUMP, F_VEHICLE,
+    appearance, controls, health, melee, speech, motion, shot, shot_group, vehicle, weapon, Pose, ENTITY_PED, ENTITY_VEHICLE, EVENT_ENTER_VEHICLE,
+    EVENT_JUMP, EVENT_LEAVE_VEHICLE, EVENT_MELEE, EVENT_RELOAD, EVENT_SHOOT, EVENT_SPEECH, EVENT_TELEPORT, F_DUCK, F_JUMP, F_VEHICLE,
     MB_DUCK, MB_ENTERING, MB_INJURED, MB_LEAVING, MOTION_IDLE, MOTION_JUMP, MOTION_RUN, MOTION_SPRINT, MOTION_VEHICLE, MOTION_WALK,
     blob, NODE_APPEARANCE, NODE_CONTROLS, NODE_HEALTH, NODE_PLATE,
     NODE_IDENTITY, NODE_LOADOUT, NODE_MOTION, NODE_VEHICLE, NODE_VEHSTATE, NODE_WEAPON,
@@ -361,6 +361,8 @@ const TURN_MS: u64 = 700;
 const JUMP_MS: u64 = 700;
 const JUMP_HEIGHT: f32 = 0.55;
 const JUMP_EVERY_MS: u64 = 3_000;
+/// The line a player's ped says at a standing jump (joaat of JUMP, as a game reads it).
+pub const JUMP_LINE: u32 = 0x2E90_C5D5;
 const RUNJUMP_EVERY_MS: u64 = 2_500;
 /// runjump: its first jump this long after it sets off (it is at its running speed by then).
 const RUNJUMP_FIRST_MS: u64 = 1_200;
@@ -1631,6 +1633,7 @@ impl Lane {
                         self.next_jump = now + JUMP_EVERY_MS;
                         self.jump_at = now;
                         cl.event(id, EVENT_JUMP, vec![], now);
+                        cl.event(id, EVENT_SPEECH, speech(JUMP_LINE), now); // the grunt a player's ped gives
                     }
                 }
                 Kind::Shoot => {

@@ -84,6 +84,11 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "chatedit.h"
 #include "chatcmd.h"
 #include "anim.h"
+#include "speech.h"
+#include "speech.h"
+#include "speech.h"
+#include "speech.h"
+#include "speech.h"
 #include "activity_choice.h"
 #include "handheld.h"
 #include "jitter.h"
@@ -2705,6 +2710,12 @@ void reset();
 bool onBlob(uint8_t kind, const std::vector<uint8_t>& b);
 void onWantedNode(uint16_t net, const std::vector<uint8_t>& d);
 }  // namespace crimesync
+namespace speechsync {  // speechsync.h
+void said(uint32_t context, bool ambient, uint64_t now);
+void person(uint16_t net, Ped p, speech::Watch& w, uint64_t now);
+void play(uint16_t net, Remote& rm, const std::vector<uint8_t>& data, uint32_t lateMs);
+void step(uint64_t now);
+}  // namespace speechsync
 namespace propsync {  // propsync.h
 void hello();
 void reset();
@@ -6388,6 +6399,7 @@ void playSeatedEvents(uint16_t id, Remote& rm, uint64_t now) {
         if (ev.kind == EVENT_SHOOT) playShot(id, rm, ev, now);
         if (ev.kind == polishsync::EVENT_RELOAD)
             polishsync::playReload(id, rm, ev.data, tdiff(rt, ev.t));
+        if (ev.kind == speech::EVENT_SPEECH) speechsync::play(id, rm, ev.data, static_cast<uint32_t>(tdiff(rt, ev.t)));
         if (ev.kind == EVENT_ENTER_VEHICLE || ev.kind == EVENT_LEAVE_VEHICLE)
             logf("player %u (%s) %s a vehicle", id, rm.name.c_str(), ev.kind == EVENT_ENTER_VEHICLE ? "gets into" : "gets out of");
     }
@@ -6605,6 +6617,7 @@ void drive(uint16_t id, Remote& rm, uint64_t now, const Vector3& observer) {
             rm.reloadAt = now;
             rm.reloadTook = -1;
         }
+        if (ev.kind == speech::EVENT_SPEECH) speechsync::play(id, rm, ev.data, late);
         if (ev.kind == EVENT_ENTER_VEHICLE || ev.kind == EVENT_LEAVE_VEHICLE)
             logf("player %u (%s) %s a vehicle", id, rm.name.c_str(), ev.kind == EVENT_ENTER_VEHICLE ? "gets into" : "gets out of");
     }
@@ -10335,6 +10348,7 @@ uint16_t sharedVehicleNet(Vehicle v, bool& shared);
 #include "moved.h"
 #include "objsync.h"
 #include "pedactivity.h"
+#include "speechsync.h"
 #include "speechlog.h"
 #include "trafficsync.h"
 #include "movedsync.h"
@@ -11392,6 +11406,7 @@ void tickBody() {
     pedactivity::step(me, now);
     g_step = "speechlog";
     speechlog::step(me, now);
+    speechsync::step(now);
     g_step = "trafficsync";
     trafficsync::step(me, now);
     g_step = "crimesync";

@@ -14,6 +14,13 @@ enum class State {
 };
 std::int32_t read(EntityRef ped, State state);
 std::int32_t in_vehicle(EntityRef ped, EntityRef vehicle);
+// The joaat of the context of the line the ped says now (JUMP, GENERIC_CURSE_MED...), 0 when it says nothing.
+std::uint32_t speech_context(EntityRef ped);
+// Whether that is one the game picked for it, not a mission's.
+bool ambient_speech(EntityRef ped);
+// Has it say a line of a context, in its own voice, as the game would; the context as `speech::unfinished` gives it.
+// False: it does not (its voice has none, it is dead, it is saying that already).
+bool say(EntityRef ped, std::uint32_t unfinished_context);
 EntityRef local_ped();
 std::int32_t local_player_index();
 

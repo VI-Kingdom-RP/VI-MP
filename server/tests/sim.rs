@@ -673,6 +673,30 @@ fn events_arrive_once_in_order_and_on_time_with_30_percent_loss() {
     }
 }
 
+/// W11: the lines a player says reach who sees them, once each; what is no line does not, nor more than a game says.
+#[test]
+fn the_lines_a_player_says_reach_the_others() {
+    let mut w = World::new(Conditions::bad(0.20), 3);
+    let (a, b) = (w.add("Ana"), w.add("Beto"));
+    w.run(3000, |w| w.walk(a, at(0.0)));
+    let (ida, l) = (w.id(a), w.local(a));
+    for c in 1..=3 {
+        w.cl[a].event(ida, vimp_proto::EVENT_SPEECH, vimp_proto::speech(c), l);
+    }
+    w.cl[a].event(ida, vimp_proto::EVENT_SPEECH, vec![1, 2], l);
+    w.cl[a].event(ida, vimp_proto::EVENT_SPEECH, vimp_proto::speech(0), l);
+    w.run(6000, |w| w.walk(a, at(0.0)));
+    let lines = |w: &World| -> Vec<u32> { w.cl[b].events.iter().filter_map(|e| vimp_proto::read_speech(&e.3)).collect() };
+    assert_eq!(lines(&w), [1, 2, 3]);
+    let l = w.local(a);
+    for c in 100..200 {
+        w.cl[a].event(ida, vimp_proto::EVENT_SPEECH, vimp_proto::speech(c), l);
+    }
+    w.run(9000, |w| w.walk(a, at(0.0)));
+    let more = lines(&w).len() - 3;
+    assert!((20..=45).contains(&more), "{more} of 100 lines at once passed on");
+}
+
 #[test]
 fn range_decides_who_is_known() {
     let mut w = World::new(Conditions::bad(0.10), 9);

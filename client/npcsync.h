@@ -72,6 +72,7 @@ struct Mine {
     int8_t sentSeat = -2;
     uint64_t sentWeapon = 0;     // S18/S19: last NODE_WEAPON sent for armed/police NPCs
     uint64_t lastShotAt = 0;     // S18/S19: rate-limit EVENT_SHOOT per NPC
+    speech::Watch speech;        // N11: the line it says
 };
 
 struct State {
@@ -708,6 +709,7 @@ void step(Ped me, uint64_t now) {
                 g_relSend.push(ev);
                 ++g.shotsSent;
             }
+            speechsync::person(m.net, m.ref, m.speech, now);
         }
         poseGoes(m, p, now);
     }
