@@ -273,6 +273,9 @@ With a resource whose commands call these on the server, for the player who type
    you.
 4. `SetPlayerWantedLevel(id, 3)`: 3 stars. Then `1`: they go and 1 comes back within a second or two. Then
    `ClearPlayerWantedLevel(id)`: none. `vimp.log` has an `order:` line for each.
+5. `SetEntityCoords(GetVehiclePedIsIn(ped), x, y, z)` at the wheel with a passenger, 20 m and 3 km away: both go with
+   the car, it does not fall through the ground, and it drives on after 1.5 s. With no one in it, 1 km away: it is there,
+   on its wheels, when you arrive. `SetEntityHeading` turns it.
 
 ### Vehicle deformation (D11)
 

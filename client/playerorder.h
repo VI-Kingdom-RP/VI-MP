@@ -1,4 +1,4 @@
-// What a server script tells a player's own game to do with its player: SetEntityCoords, SetEntityHeading,
+// What a server script tells a player's own game to do with its player, or with a vehicle it runs: SetEntityCoords, SetEntityHeading,
 // FreezeEntityPosition, SetPlayerWantedLevel and ClearPlayerWantedLevel, called on the server. Only the player's game
 // can do them, so the server sends them there. The decisions only, with no game (playerorder_test.exe); the game side is
 // playerorders.h.
@@ -22,6 +22,8 @@ enum What : uint8_t {
     kHeading = 2,  // f32, as SetEntityHeading takes it
     kFreeze = 3,   // u8
     kStars = 4,    // u8, 0 to 5: 0 clears them
+    kCarCoords = 5,   // u16 the vehicle's net id, f32 x, y, z
+    kCarHeading = 6,  // u16 the vehicle's net id, f32
 };
 
 constexpr float kMapEdge = 20000.0f;  // m: nothing is farther from the middle of the map
@@ -35,6 +37,7 @@ struct Order {
     uint8_t what = 0;
     float v[3] = {0, 0, 0};  // kCoords, or kHeading in the first
     int n = 0;               // kFreeze, kStars
+    uint16_t net = 0;        // kCarCoords, kCarHeading
 };
 
 // The string in the event's arguments: a msgpack array of one str or bin of less than 256 bytes.
@@ -55,18 +58,24 @@ inline std::optional<Order> decode(const std::string& args) {
     if (!p || p->empty()) return {};
     Order o;
     o.what = static_cast<uint8_t>((*p)[0]);
+    const bool car = o.what == kCarCoords || o.what == kCarHeading;
+    const size_t head = car ? 3 : 1;
+    if (p->size() < head) return {};
+    if (car) o.net = static_cast<uint16_t>(static_cast<uint8_t>((*p)[1]) | static_cast<uint8_t>((*p)[2]) << 8);
     const auto number = [&](int i) {
-        std::memcpy(&o.v[i], p->data() + 1 + 4 * i, 4);
+        std::memcpy(&o.v[i], p->data() + head + 4 * i, 4);
         return std::isfinite(o.v[i]);
     };
     switch (o.what) {
     case kCoords:
-        if (p->size() < 13) return {};
+    case kCarCoords:
+        if (p->size() < head + 12) return {};
         for (int i = 0; i < 3; ++i)
             if (!number(i) || std::fabs(o.v[i]) > kMapEdge) return {};
         return o;
     case kHeading:
-        if (p->size() < 5 || !number(0)) return {};
+    case kCarHeading:
+        if (p->size() < head + 4 || !number(0)) return {};
         return o;
     case kFreeze:
     case kStars:
@@ -113,6 +122,16 @@ struct Hold {
         held = want;
         return want ? 1 : 0;
     }
+};
+
+// A vehicle of ours a script moved far, held still at its new place while the ground there loads. Where we are not near
+// it no ground loads, so it is held until we are, or until it is no longer ours: another player's or the server's.
+struct CarHold {
+    uint16_t net = 0;
+    float at[3] = {0, 0, 0};
+    uint64_t until = 0;
+
+    bool over(bool ours, float metres, uint64_t now) const { return !ours || (now >= until && metres <= kFar); }
 };
 
 }  // namespace playerorder

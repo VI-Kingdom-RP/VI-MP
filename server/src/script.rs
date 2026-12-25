@@ -3682,6 +3682,48 @@ mod tests {
     }
 
     #[test]
+    fn a_resource_moves_a_vehicle_through_its_owners_game() {
+        let root = tmp("vehicle-orders");
+        let resource = res(&root, "orders", &[
+            ("fxmanifest.lua", "fx_version 'cerulean'\nserver_script 's.lua'\n"),
+            ("s.lua", r#"
+                RegisterCommand('go', function()
+                    print('moved', SetEntityCoords(20, 1.5, -2, 30.0))
+                    print('turned', SetEntityHeading(20, 2))
+                    print('kept', SetEntityCoords(21, 1.5, -2, 30.0))
+                    print('held', FreezeEntityPosition(20, true))
+                end, false)
+            "#),
+        ]);
+        let mut rt = Runtime::new(HashMap::new());
+        rt.start(&resource).unwrap();
+        for id in [7, 8] {
+            rt.player_joined(id, "Ana", "127.0.0.1:10007", None);
+        }
+        rt.sync_entities(parked_and_driven());
+        rt.take_out();
+        assert!(rt.command("go", 0));
+        let out = rt.take_out();
+        let told: Vec<(i32, Vec<u8>)> = out
+            .iter()
+            .filter_map(|o| match o {
+                Out::ClientEvent { name, target, args } if name == "__vimp_internal:player" => Some((*target, args[2..].to_vec())),
+                _ => None,
+            })
+            .collect();
+        let place = [&[5u8, 20, 0][..], &1.5f32.to_le_bytes(), &(-2f32).to_le_bytes(), &30f32.to_le_bytes()].concat();
+        let turn = [&[6u8, 20, 0][..], &2f32.to_le_bytes()].concat();
+        assert_eq!(told, vec![(7, place), (7, turn)], "{out:#?}");
+        let graced: Vec<u16> = out.iter().filter_map(|o| if let Out::AllowTeleport { id, .. } = o { Some(*id) } else { None }).collect();
+        assert!(graced.contains(&7), "who drives it moves with it: {graced:?}");
+        let said: Vec<&String> = out.iter().filter_map(|o| if let Out::Print(s) = o { Some(s) } else { None }).collect();
+        for want in ["moved true", "turned true", "kept false no player's game runs this vehicle now", "held false not a connected player"] {
+            assert!(said.iter().any(|s| s.contains(want)), "{want}: {said:#?}");
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn movement_event_and_teleport_api_are_resource_visible() {
         let root = tmp("movement-api");
         let resource = res(&root, "movement", &[

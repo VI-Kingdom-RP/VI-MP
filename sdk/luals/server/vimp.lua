@@ -286,9 +286,9 @@ function SetConvarReplicated(name, value) end
 ---@param value string #New value replicated to all connected and future clients.
 function SetConvarServerInfo(name, value) end
 
---- Moves a player: the server tells their game, which does it.
---- Players only. No VimpAllowTeleport is needed. After more than 150 m the player is held still for 1.5 s while the ground loads. An older client does nothing.
----@param ped integer #The player's ped on the server: GetPlayerPed(id).
+--- Moves a player or a vehicle: the server tells their game, or the vehicle's owner's, which does it.
+--- Whoever is in a vehicle moves with it; one the server keeps because no one is near answers false. Not for NPCs. No VimpAllowTeleport is needed. After more than 150 m the player is held still for 1.5 s while the ground loads. An older client does nothing.
+---@param ped integer #The player's ped on the server (GetPlayerPed(id)), or a vehicle.
 ---@param x number|VimpVector3 #Metres, or the whole place as a vector3.
 ---@param y number #Metres.
 ---@param z number #Metres.
