@@ -104,9 +104,9 @@ IMAGE_NT_HEADERS64* ntOf(uint8_t* base) {
 
 // The layer maps the title and the DLLs it ships (Bink, XCurl, ...) through the Windows loader, each as
 // <layer>-image-<hash>[-p<hash>].dll, relocated; the game is by far the largest. VIctory and its forks
-// (foxhound, ...) name them victory-image-*, darner darner-image-*, larp (CNF) larp-image-*. Layers rename
+// (foxhound, ...) name them victory-image-*, darner darner-image-*, larp (CNF) larp-image-*, WinMac winmac-image-*. Layers rename
 // them, so the game is also known by content: its CodeView record names game_scarlett_master.pdb.
-const wchar_t* const kImagePrefixes[] = {L"victory-image-", L"darner-image-", L"larp-image-"};
+const wchar_t* const kImagePrefixes[] = {L"victory-image-", L"darner-image-", L"larp-image-", L"winmac-image-"};
 wchar_t g_imageName[MAX_PATH] = L"";  // the module the game image was found as, for the log
 
 bool namesGamePdb(uint8_t* base) {
@@ -499,7 +499,7 @@ DWORD WINAPI startThread(void*) {
     if (!onlyOne()) return 0;
     for (int i = 0; (g_base = findGameImage()) == nullptr; i++) {
         if (i == 6000) {
-            hostLog("no game image (a module naming game_scarlett_master.pdb, or victory-image-* / darner-image-* / larp-image-*) "
+            hostLog("no game image (a module naming game_scarlett_master.pdb, or victory-image-* / darner-image-* / larp-image-* / winmac-image-*) "
                   "after 10 minutes: VI:MP stays off");
             return 0;
         }
