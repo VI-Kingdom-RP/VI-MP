@@ -781,6 +781,13 @@ never dispatched as a resource net event or broadcast as chat. A running resourc
 `__cfx_internal:commandFallback` before the server advertises support. If no handler consumes the
 request, only the originating player gets an ordinary CHAT reply. Existing CHAT packets are unchanged.
 
+What a server script does to a player with `SetEntityCoords`, `SetEntityHeading`, `FreezeEntityPosition`,
+`SetPlayerWantedLevel` or `ClearPlayerWantedLevel` goes to that player's client as a reliable EVENT named
+`__vimp_internal:player`, whose arguments are one msgpack string: `u8 what`, then `f32 x, y, z` (1, a place),
+`f32 heading` (2), `u8 on` (3, held still) or `u8 stars` (4, 0 to 5). The client does it itself and never gives it to a
+resource; it passes over an order it does not know, and bytes after the ones above. An older client has no handler of
+that name, so nothing happens there.
+
 A chat line that starts with `/kick`, `/ban`, `/unban`,
 `/banlist`, `/license_links`, `/license_link`, `/license_unlink`, `/record` or the name of a command a server script registered (`RegisterCommand`) is a command, not chat: it is
 not shown to anyone, and needs ACE `command.<name>` unless the command is not restricted.

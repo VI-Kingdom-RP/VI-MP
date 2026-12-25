@@ -262,6 +262,18 @@ communication is not covered.
 | F13 | always on | on | `cover:` | Take cover behind a wall and a car, move along it, aim and shoot from it, leave it: the copy takes cover where you did, comes up with its weapon while you aim or fire (`cover: ... aims from cover ...: its copy comes up`) and goes back down after. `cover:` says whether your own cover ran task 413 and whether the copy's took |
 | L11 | always on | on | `voice: player N talks` | With the `voice` resource, two players face each other and one talks: the other sees the copy's mouth move while the voice is heard, and stop when it ends. Talk again with the copy respawned (die, rejoin). A `facial mood faulted` line means it turned itself off |
 
+### What a server script does to a player
+
+With a resource whose commands call these on the server, for the player who types them:
+
+1. `SetEntityCoords(ped, x, y, z)` 20 m away: you are there at once. 3 km away: you are there, still for 1.5 s, and do
+   not fall through the ground. From a car: note whether you leave it. The others see you at the new place.
+2. `SetEntityHeading(ped, 0.0)` turns you.
+3. `FreezeEntityPosition(ped, true)`: you cannot walk, also after `SetPlayerModel`; `false`, or leaving the server, frees
+   you.
+4. `SetPlayerWantedLevel(id, 3)`: 3 stars. Then `1`: they go and 1 comes back within a second or two. Then
+   `ClearPlayerWantedLevel(id)`: none. `vimp.log` has an `order:` line for each.
+
 ### Vehicle deformation (D11)
 
 1. Connect A and B without a damage or garage resource. Drive a car so it has a network ID. Park a second

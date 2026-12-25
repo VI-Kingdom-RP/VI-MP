@@ -33,4 +33,20 @@ EntityRef local_ped() {
 }
 std::int32_t local_player_index() { return PLAYER::GET_PLAYER_INDEX(); }
 
+void place(EntityRef ped, float x, float y, float z) {
+    Vector3 p{};
+    p.x = x, p.y = y, p.z = z;
+    ENTITY::SET_ENTITY_COORDS({ped.first, ped.second}, p, FALSE, FALSE, FALSE, FALSE, 0.0f);
+}
+void turn(EntityRef ped, float heading) { ENTITY::SET_ENTITY_HEADING({ped.first, ped.second}, heading); }
+void hold(EntityRef ped, bool still) { ENTITY::FREEZE_ENTITY_POSITION({ped.first, ped.second}, still ? TRUE : FALSE); }
+void ask_ground(float x, float y, float z) {
+    Vector3 p{};
+    p.x = x, p.y = y, p.z = z;
+    STREAMING::REQUEST_COLLISION_AT_COORD(p);
+}
+std::int32_t stars(EntityRef ped) { return PLAYER::GET_PLAYER_WANTED_LEVEL({ped.first, ped.second}); }
+void raise_stars(EntityRef ped, std::int32_t level) { PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL({ped.first, ped.second}, level); }
+void clear_stars(EntityRef ped) { PLAYER::CLEAR_PLAYER_WANTED_LEVEL({ped.first, ped.second}); }
+
 } // namespace vimp::gamehost::ped

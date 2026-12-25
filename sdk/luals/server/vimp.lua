@@ -5,6 +5,13 @@
 --- Server-only. Used in cancelable server events such as chatMessage, weaponDamageEvent, and playerConnecting, or custom TriggerEvent chains checked via WasEventCanceled().
 function CancelEvent() end
 
+--- Takes a player's wanted stars away.
+--- The same as SetPlayerWantedLevel(player, 0).
+---@param player integer #Server player ID.
+---@return boolean #True once the player's game was told.
+---@return string #Why not.
+function ClearPlayerWantedLevel(player) end
+
 --- Deletes a vehicle for everyone, its owner's game included.
 --- A client from before this keeps the vehicle for its own player, and no one else sees it.
 ---@param entity integer #Vehicle network id.
@@ -53,6 +60,14 @@ function FindKvp(handle) end
 
 --- No-op on the server because every KVP write is committed to SQLite immediately.
 function FlushResourceKvp() end
+
+--- Holds a player still until told otherwise.
+--- Players only. It lasts over a change of body and ends when the player leaves the server. An older client does nothing.
+---@param ped integer #The player's ped on the server: GetPlayerPed(id).
+---@param on boolean #True holds the player still, false lets it move.
+---@return boolean #True once the player's game was told.
+---@return string #Why not.
+function FreezeEntityPosition(ped, on) end
 
 --- Returns server IDs for all connected player peds.
 --- Server-only.
@@ -271,11 +286,29 @@ function SetConvarReplicated(name, value) end
 ---@param value string #New value replicated to all connected and future clients.
 function SetConvarServerInfo(name, value) end
 
+--- Moves a player: the server tells their game, which does it.
+--- Players only. No VimpAllowTeleport is needed. After more than 150 m the player is held still for 1.5 s while the ground loads. An older client does nothing.
+---@param ped integer #The player's ped on the server: GetPlayerPed(id).
+---@param x number|VimpVector3 #Metres, or the whole place as a vector3.
+---@param y number #Metres.
+---@param z number #Metres.
+---@return boolean #True once the player's game was told.
+---@return string #Why not.
+function SetEntityCoords(ped, x, y, z) end
+
 --- Sets how far away observers in the same routing bucket can see this entity.
 --- Overrides SetPlayerCullingRadius for this entity until reset or removal.
 ---@param entity integer #Server entity network ID.
 ---@param radius number #Radius in metres, or 0 to use each observer's range.
 function SetEntityDistanceCullingRadius(entity, radius) end
+
+--- Turns a player.
+--- Players only. An older client does nothing.
+---@param ped integer #The player's ped on the server: GetPlayerPed(id).
+---@param heading number #As in a client script.
+---@return boolean #True once the player's game was told.
+---@return string #Why not.
+function SetEntityHeading(ped, heading) end
 
 --- Assigns a synced entity to an isolated routing bucket.
 ---@param entity integer #Server entity network ID.
@@ -298,6 +331,14 @@ function SetPlayerCullingRadius(playerId, radius) end
 ---@param playerId integer|string #Player server ID.
 ---@param bucket integer #Routing bucket / dimension ID (default 0).
 function SetPlayerRoutingBucket(playerId, bucket) end
+
+--- Gives a player that many wanted stars.
+--- Going down clears them first. The game may change them again. An older client does nothing.
+---@param player integer #Server player ID.
+---@param level integer #0 to 5 stars.
+---@return boolean #True once the player's game was told.
+---@return string #Why not.
+function SetPlayerWantedLevel(player, level) end
 
 --- Asks the game that owns a vehicle to fit parts on it; the rest stays.
 --- At most 64 items and slots in all. The request waits up to 10 seconds for an owner that can fit them and follows the vehicle to a new one. Read GetVehicleTuningParts to know what was fitted.

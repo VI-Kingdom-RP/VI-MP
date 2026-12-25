@@ -45,6 +45,11 @@ namespace CitizenFX.Core.Native
         public static bool DoesEntityExist(int entity) => Get<bool>("DoesEntityExist", entity);
         public static Vector3 GetEntityCoords(int entity) => Get<Vector3>("GetEntityCoords", entity);
         public static float GetEntityHeading(int entity) => Get<float>("GetEntityHeading", entity);
+        public static void SetEntityCoords(int entity, float xPos, float yPos, float zPos, bool alive, bool deadFlag, bool ragdollFlag, bool clearArea) => Run("SetEntityCoords", entity, xPos, yPos, zPos);
+        public static void SetEntityHeading(int entity, float heading) => Run("SetEntityHeading", entity, heading);
+        public static void FreezeEntityPosition(int entity, bool toggle) => Run("FreezeEntityPosition", entity, toggle);
+        public static void SetPlayerWantedLevel(string playerSrc, int wantedLevel, bool delayedResponse) => Run("SetPlayerWantedLevel", P(playerSrc), wantedLevel);
+        public static void ClearPlayerWantedLevel(string playerSrc) => Run("ClearPlayerWantedLevel", P(playerSrc));
         // Hashes are an int here, as in FiveM's API: a resource built against it looks for that signature.
         public static int GetEntityModel(int entity) => Get<int>("GetEntityModel", entity);
         public static ulong GetEntityModelKey(int entity) => Get<ulong>("GetEntityModel", entity);

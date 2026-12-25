@@ -3631,6 +3631,57 @@ mod tests {
     }
 
     #[test]
+    fn a_resource_tells_a_players_game_what_to_do_with_its_player() {
+        let root = tmp("player-orders");
+        let resource = res(&root, "orders", &[
+            ("fxmanifest.lua", "fx_version 'cerulean'\nserver_script 's.lua'\n"),
+            ("s.lua", r#"
+                local function say(...) local t = table.pack(...) for i = 1, t.n do t[i] = tostring(t[i]) end return table.concat(t, ':') end
+                RegisterCommand('go', function()
+                    SetEntityCoords(GetPlayerPed('7'), 1.5, -2, 30.0, false, false, false, false)
+                    SetEntityCoords(7, vector3(4.0, 5.0, 6.0))
+                    SetEntityHeading(7, 2)
+                    FreezeEntityPosition(7, true)
+                    FreezeEntityPosition(7, false)
+                    SetPlayerWantedLevel(7, 3, false)
+                    ClearPlayerWantedLevel(7)
+                    SetConvar('test_bad', table.concat({
+                        say(SetEntityCoords(9, 1.0, 2.0, 3.0)), say(SetEntityCoords(7, 1.0, 2.0)), say(SetEntityCoords(7, 0/0, 2.0, 3.0)),
+                        say(SetEntityCoords(7, 99999.0, 2.0, 3.0)), say(SetPlayerWantedLevel(7, 6)), say(SetPlayerWantedLevel(7)),
+                    }, '|'))
+                end, false)
+            "#),
+        ]);
+        let mut rt = Runtime::new(HashMap::new());
+        rt.start(&resource).unwrap();
+        rt.player_joined(7, "Ana", "127.0.0.1:10007", None);
+        rt.take_out();
+        assert!(rt.command("go", 0));
+        let out = rt.take_out();
+        let told: Vec<Vec<u8>> = out
+            .iter()
+            .filter_map(|o| match o {
+                Out::ClientEvent { name, target, args } if name == "__vimp_internal:player" => {
+                    assert_eq!(*target, 7);
+                    assert_eq!((args[0], args[1]), (0x91, 0xa0 | (args.len() - 2) as u8), "one short string");
+                    Some(args[2..].to_vec())
+                }
+                _ => None,
+            })
+            .collect();
+        let place = |v: [f32; 3]| [&[1u8][..], &v[0].to_le_bytes(), &v[1].to_le_bytes(), &v[2].to_le_bytes()].concat();
+        let turn = [&[2u8][..], &2f32.to_le_bytes()].concat();
+        let want = vec![place([1.5, -2.0, 30.0]), place([4.0, 5.0, 6.0]), turn, vec![3, 1], vec![3, 0], vec![4, 3], vec![4, 0]];
+        assert_eq!(told, want);
+        assert_eq!(out.iter().filter(|o| matches!(o, Out::AllowTeleport { id: 7, ms: 5000 })).count(), 2, "only for the two moves");
+        assert_eq!(
+            rt.convar("test_bad").as_deref(),
+            Some("false:not a connected player|false:not a place|false:not a place|false:off the map|false:level must be from 0 to 5|false:level must be from 0 to 5")
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn movement_event_and_teleport_api_are_resource_visible() {
         let root = tmp("movement-api");
         let resource = res(&root, "movement", &[

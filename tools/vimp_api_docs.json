@@ -1432,6 +1432,92 @@
       "example": "SetEntityDistanceCullingRadius(vehNetId, 800.0)"
     },
     {
+      "name": "SetEntityCoords",
+      "category": "Routing",
+      "side": "server",
+      "origin": "fivem",
+      "params": [
+        {"name": "ped", "type": "integer", "desc": "The player's ped on the server: GetPlayerPed(id)."},
+        {"name": "x", "type": "number|vector3", "desc": "Metres, or the whole place as a vector3."},
+        {"name": "y", "type": "number", "desc": "Metres."},
+        {"name": "z", "type": "number", "desc": "Metres."}
+      ],
+      "returns": [
+        {"name": "ok", "type": "boolean", "desc": "True once the player's game was told."},
+        {"name": "error", "type": "string", "desc": "Why not."}
+      ],
+      "summary": "Moves a player: the server tells their game, which does it.",
+      "notes": "Players only. No VimpAllowTeleport is needed. After more than 150 m the player is held still for 1.5 s while the ground loads. An older client does nothing.",
+      "example": "SetEntityCoords(GetPlayerPed(source), 100.0, 200.0, 5.0)"
+    },
+    {
+      "name": "SetEntityHeading",
+      "category": "Routing",
+      "side": "server",
+      "origin": "fivem",
+      "params": [
+        {"name": "ped", "type": "integer", "desc": "The player's ped on the server: GetPlayerPed(id)."},
+        {"name": "heading", "type": "number", "desc": "As in a client script."}
+      ],
+      "returns": [
+        {"name": "ok", "type": "boolean", "desc": "True once the player's game was told."},
+        {"name": "error", "type": "string", "desc": "Why not."}
+      ],
+      "summary": "Turns a player.",
+      "notes": "Players only. An older client does nothing.",
+      "example": "SetEntityHeading(GetPlayerPed(source), 0.0)"
+    },
+    {
+      "name": "FreezeEntityPosition",
+      "category": "Routing",
+      "side": "server",
+      "origin": "fivem",
+      "params": [
+        {"name": "ped", "type": "integer", "desc": "The player's ped on the server: GetPlayerPed(id)."},
+        {"name": "on", "type": "boolean", "desc": "True holds the player still, false lets it move."}
+      ],
+      "returns": [
+        {"name": "ok", "type": "boolean", "desc": "True once the player's game was told."},
+        {"name": "error", "type": "string", "desc": "Why not."}
+      ],
+      "summary": "Holds a player still until told otherwise.",
+      "notes": "Players only. It lasts over a change of body and ends when the player leaves the server. An older client does nothing.",
+      "example": "FreezeEntityPosition(GetPlayerPed(source), true)"
+    },
+    {
+      "name": "SetPlayerWantedLevel",
+      "category": "Routing",
+      "side": "server",
+      "origin": "fivem",
+      "params": [
+        {"name": "player", "type": "integer", "desc": "Server player ID."},
+        {"name": "level", "type": "integer", "desc": "0 to 5 stars."}
+      ],
+      "returns": [
+        {"name": "ok", "type": "boolean", "desc": "True once the player's game was told."},
+        {"name": "error", "type": "string", "desc": "Why not."}
+      ],
+      "summary": "Gives a player that many wanted stars.",
+      "notes": "Going down clears them first. The game may change them again. An older client does nothing.",
+      "example": "SetPlayerWantedLevel(source, 2)"
+    },
+    {
+      "name": "ClearPlayerWantedLevel",
+      "category": "Routing",
+      "side": "server",
+      "origin": "fivem",
+      "params": [
+        {"name": "player", "type": "integer", "desc": "Server player ID."}
+      ],
+      "returns": [
+        {"name": "ok", "type": "boolean", "desc": "True once the player's game was told."},
+        {"name": "error", "type": "string", "desc": "Why not."}
+      ],
+      "summary": "Takes a player's wanted stars away.",
+      "notes": "The same as SetPlayerWantedLevel(player, 0).",
+      "example": "ClearPlayerWantedLevel(source)"
+    },
+    {
       "name": "SetPlayerRoutingBucket",
       "category": "Routing",
       "side": "server",

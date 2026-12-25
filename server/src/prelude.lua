@@ -884,6 +884,43 @@ if IS_SERVER then
 		if not duration or duration < 1 or duration > 60000 then return false, 'ms must be from 1 to 60000' end
 		return host.allow_teleport(id, duration)
 	end
+	-- What only the player's own game can do with its player: the server tells it (client/playerorder.h). `ped` is the
+	-- player's (GetPlayerPed(id)), which is the player's id here. Each answers true once told, or false and why; a client
+	-- older than this does nothing. Where the player is (GetEntityCoords) changes once their game has moved them.
+	local function order(ped, format, ...)
+		local id = math.tointeger(tonumber(ped) or 0)
+		if not id or not host.player_name(id) then return false, 'not a connected player' end
+		host.trigger_client('__vimp_internal:player', tostring(id), msgpack.pack_args(string.pack(format, ...)))
+		return true
+	end
+	local function finite(n)
+		n = tonumber(n)
+		return n and n == n and math.abs(n) < math.huge and n + 0.0 or nil
+	end
+	-- x, y, z or a vector3, as SetEntityCoords takes them in a client script; its other arguments are not used. The
+	-- server's own check of how fast players move lets this one pass.
+	function SetEntityCoords(ped, x, y, z)
+		if type(x) ~= 'number' and type(x) ~= 'string' and x ~= nil then x, y, z = x.x, x.y, x.z end
+		x, y, z = finite(x), finite(y), finite(z)
+		if not (x and y and z) then return false, 'not a place' end
+		if math.max(math.abs(x), math.abs(y), math.abs(z)) > 20000.0 then return false, 'off the map' end
+		local ok, why = order(ped, '<Bfff', 1, x, y, z)
+		if ok then host.allow_teleport(math.tointeger(tonumber(ped)), 5000) end
+		return ok, why
+	end
+	function SetEntityHeading(ped, heading)
+		heading = finite(heading)
+		if not heading then return false, 'not a heading' end
+		return order(ped, '<Bf', 2, heading)
+	end
+	function FreezeEntityPosition(ped, on) return order(ped, '<BB', 3, (on and on ~= 0) and 1 or 0) end
+	-- 0 to 5 stars. The third argument of FiveM's (disableNextLaw) is not used.
+	function SetPlayerWantedLevel(player, level)
+		level = math.tointeger(finite(level) and math.floor(level))
+		if not level or level < 0 or level > 5 then return false, 'level must be from 0 to 5' end
+		return order(player, '<BB', 4, level)
+	end
+	function ClearPlayerWantedLevel(player) return order(player, '<BB', 4, 0) end
 end
 
 -- ---- players, voice, keys, NUI (client) ----------------------------------------------------------
