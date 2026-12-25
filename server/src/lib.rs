@@ -2119,6 +2119,7 @@ impl Core {
             death: self.players.get(&net).and_then(|p| p.death),
             state: (!person).then(|| node(vimp_proto::NODE_VEHSTATE).and_then(vimp_proto::read_vehstate).unwrap_or(vimp_proto::VehState::UNSAID)),
             plate: node(NODE_PLATE).and_then(vimp_proto::read_plate),
+            stars: node(vimp_proto::NODE_WANTED).filter(|_| person).map_or(0, vimp_proto::wanted_stars),
         }
     }
 

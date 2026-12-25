@@ -1359,6 +1359,8 @@ impl Runtime {
         let h = host.clone();
         t.set("entity_model", lua.create_function(move |_, Net(net): Net| Ok(h.lock().unwrap().entities.get(net).map(|e| e.model as i64)))?)?;
         let h = host.clone();
+        t.set("entity_stars", lua.create_function(move |_, Net(net): Net| Ok(h.lock().unwrap().entities.get(net).map(|e| e.stars)))?)?;
+        let h = host.clone();
         t.set("entity_health", lua.create_function(move |_, Net(net): Net| Ok(h.lock().unwrap().entities.get(net).map(|e| e.health)))?)?;
         let h = host.clone();
         t.set(
@@ -3627,6 +3629,21 @@ mod tests {
         let out = rt.take_out();
         let at = out.iter().position(|o| *o == Out::Spectate { id: 7, target: 8 }).expect("asked");
         assert!(out[at + 1..].contains(&Out::Spectate { id: 7, target: 0 }), "and ended");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_resource_reads_a_players_wanted_stars() {
+        let root = tmp("wanted-stars");
+        let resource = res(&root, "stars", &[
+            ("fxmanifest.lua", "fx_version 'cerulean'\nserver_script 's.lua'\n"),
+            ("s.lua", "RegisterCommand('stars', function() SetConvar('test_stars', GetPlayerWantedLevel('7') .. ':' .. GetPlayerWantedLevel(9)) end, false)"),
+        ]);
+        let mut rt = Runtime::new(HashMap::new());
+        rt.start(&resource).unwrap();
+        rt.sync_entities(vec![EntityView { net: 7, owner: 7, kind: vimp_proto::ENTITY_PLAYER, stars: 3, ..EntityView::default() }]);
+        assert!(rt.command("stars", 0));
+        assert_eq!(rt.convar("test_stars").as_deref(), Some("3:0"));
         let _ = std::fs::remove_dir_all(root);
     }
 

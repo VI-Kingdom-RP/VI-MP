@@ -192,6 +192,7 @@ namespace CitizenFX.Core.Native
             "GetPlayerPing",
             "GetPlayerRoutingBucket",
             "GetPlayerToken",
+            "GetPlayerWantedLevel",
             "GetRegisteredCommands",
             "GetResourceByFindIndex",
             "GetResourceCommands",
