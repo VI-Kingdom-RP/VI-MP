@@ -21,6 +21,10 @@ void set_vehicle_searchlight(EntityRef vehicle, bool on);
 uint16_t vehicle_parts_off(EntityRef vehicle, const uint32_t* bones, int count);
 // Takes one off. vanish: gone at once, else it falls. False: it has no such part, or it is off already.
 bool break_vehicle_part(EntityRef vehicle, uint32_t bone, bool vanish);
+// No glass of it is broken. A window rolled down or taken out whole is not broken; IS_VEHICLE_WINDOW_INTACT says no for them.
+bool vehicle_glass_whole(EntityRef vehicle);
+// One window down or up, by the game's own rolling. Nothing happens to one that is broken or that it does not have.
+void roll_vehicle_window(EntityRef vehicle, int window, bool down);
 // Apply only for the current frame, in the game's normal/random/parked order.
 void set_vehicle_density_this_frame(float normal, float random, float parked);
 
