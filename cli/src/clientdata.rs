@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::modguard::CONSOLE_DIR;
 use crate::runtime::Runtime;
 
 /// The data folder: VIMP_DATA_DIR (tests, two games that must not share it), else `%APPDATA%\ViMP\client`. The layer's
@@ -85,9 +86,6 @@ fn is_ours(name: &str) -> bool {
         || n.starts_with("vimp-") && [".log", ".txt", ".csv", ".jsonl", ".run"].iter().any(|e| n.ends_with(e))
 }
 
-/// The folder of the F8 console's binds and of the files its `exec` runs (client/console.h).
-pub const CONSOLE: &str = "vimp-console";
-
 /// Moves what an older client left in the layer's mods to the data folder. Of two files of one name (two layers had
 /// VI:MP, each with its settings) the one changed last is used and the other is kept in `old`. A file a game still
 /// holds stays for the next time. The names moved.
@@ -98,9 +96,9 @@ pub fn adopt(rt: &Runtime) -> Vec<String> {
         return Vec::new();
     }
     let mut moved = bring(&rt.mods, &data, &data.join("old"), is_ours);
-    let console = rt.mods.join(CONSOLE);
-    if console.is_dir() && std::fs::create_dir_all(data.join(CONSOLE)).is_ok() {
-        moved.extend(bring(&console, &data.join(CONSOLE), &data.join("old").join(CONSOLE), |_| true));
+    let console = rt.mods.join(CONSOLE_DIR);
+    if console.is_dir() && std::fs::create_dir_all(data.join(CONSOLE_DIR)).is_ok() {
+        moved.extend(bring(&console, &data.join(CONSOLE_DIR), &data.join("old").join(CONSOLE_DIR), |_| true));
         let _ = std::fs::remove_dir(&console); // only when nothing stayed in it
     }
     moved.sort();
@@ -166,7 +164,7 @@ pub fn hand_back(rt: &Runtime) -> std::io::Result<()> {
         std::fs::copy(&from, &to)?;
         set_changed(&to, changed(&from))?;
     }
-    let (from, to) = (dir(rt).join(CONSOLE), rt.mods.join(CONSOLE));
+    let (from, to) = (dir(rt).join(CONSOLE_DIR), rt.mods.join(CONSOLE_DIR));
     if from.is_dir() && !to.exists() {
         std::fs::create_dir_all(&to)?;
         for e in std::fs::read_dir(&from)?.flatten().filter(|e| e.path().is_file()) {

@@ -2633,8 +2633,8 @@ mod tests {
         for (f, text) in [("vimp.asi", "vimp 1"), ("vimp_stream.dll", "stream"), ("vimp.ini", "[vimp]\nchat_key=T\n"), ("vimp-host.log", "log"), ("vimp-kvp-v2-a.txt", "kvp"), ("trainer.ini", "theirs")] {
             b.put(f, text);
         }
-        let binds = |d: &Path| d.join(clientdata::CONSOLE).join("binds.cfg");
-        std::fs::create_dir_all(b.larp.mods.join(clientdata::CONSOLE)).unwrap();
+        let binds = |d: &Path| d.join(modguard::CONSOLE_DIR).join("binds.cfg");
+        std::fs::create_dir_all(b.larp.mods.join(modguard::CONSOLE_DIR)).unwrap();
         std::fs::write(binds(&b.larp.mods), "bind keyboard F6 quit").unwrap();
         assert_eq!(foreign_mods(&b.ctx, &b.larp, &b.guard), [b.larp.mods.join("trainer.ini")], "the binds are not another mod's");
         assert_eq!(client_state(&b.ctx, &b.larp)[0], ("vimp.dll", "other version", true));

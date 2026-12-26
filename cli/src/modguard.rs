@@ -123,6 +123,14 @@ fn is_program(name: &str) -> bool {
     [".asi", ".dll", ".exe"].iter().any(|e| name.ends_with(e))
 }
 
+/// The folder where the client's F8 console keeps its binds, in `mods`. Ours as long as it holds only text.
+pub const CONSOLE_DIR: &str = "vimp-console";
+
+/// Whether there is anything in folder `d` that could bring code into a game: a program, or another folder.
+fn holds_program(d: &Path) -> bool {
+    std::fs::read_dir(d).map_or(true, |x| x.flatten().any(|e| may_load(&e.path())))
+}
+
 /// What is in `mods` and is not VI:MP's: it goes aside while a game of VI:MP runs. `ours` are the names of VI:MP's
 /// programs (lower case); a program called anything else is someone else's, also `vimp-something.dll`. Files that
 /// are not programs are ours when their name starts with `vimp` (vimp.ini, logs, resources' storage).
@@ -140,8 +148,7 @@ pub fn foreign(mods: &Path, ours: &[&str]) -> Vec<PathBuf> {
                 return file && OTHER_CLIENTS.contains(&name.as_str());
             }
             if !file {
-                // The F8 console's binds, until the client's files are brought out of here (clientdata::adopt).
-                return name != crate::clientdata::CONSOLE;
+                return name != CONSOLE_DIR || holds_program(&e.path());
             }
             if is_program(&name) {
                 return !ours.contains(&name.as_str());
@@ -731,6 +738,21 @@ mod tests {
             assert!(!store.exists() && !g.manifest.exists());
         }
         assert!(foreign(&d.join("mods-that-is-not-there"), OURS).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The console's binds are there while VI:MP plays; a program hidden in that folder is not.
+    #[test]
+    fn the_consoles_folder_stays_unless_it_holds_a_program() {
+        let d = tmp("console");
+        let mods = d.join("mods");
+        let dir = mods.join("vimp-console");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(foreign(&mods, OURS).is_empty());
+        copy_in(&dir.join("binds.cfg"), b"bind f5 say hi");
+        assert!(foreign(&mods, OURS).is_empty());
+        copy_in(&dir.join("trainer.dll"), b"theirs");
+        assert_eq!(foreign(&mods, OURS), [dir]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
