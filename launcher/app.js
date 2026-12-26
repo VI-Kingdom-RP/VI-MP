@@ -190,6 +190,7 @@
     IN: () => `${bg('#FFF')}<rect width="30" height="6.67" fill="#F93"/><rect y="13.33" width="30" height="6.67" fill="#138808"/><circle cx="15" cy="10" r="2.6" fill="none" stroke="#000080" stroke-width=".7"/>`,
     AE: () => `${bg('#FFF')}<rect width="30" height="6.67" fill="#00732F"/><rect y="13.33" width="30" height="6.67" fill="#000"/><rect width="7.5" height="20" fill="#F00"/>`,
     CL: () => `${bg('#FFF')}<rect y="10" width="30" height="10" fill="#D52B1E"/><rect width="10" height="10" fill="#0039A6"/>${star(5, 5, 2.8, '#FFF')}`,
+    DO: () => `${bg('#002D62')}<path d="M15 0h15v10H15zM0 10h15v10H0z" fill="#CE1126"/>${cross(15, 10, 4, '#FFF')}`,
     EU: () => `${bg('#039')}${Array.from({ length: 12 }, (_, i) => `<circle cx="${(15 + 6 * Math.sin((Math.PI / 6) * i)).toFixed(2)}" cy="${(10 - 6 * Math.cos((Math.PI / 6) * i)).toFixed(2)}" r=".9" fill="#FC0"/>`).join('')}`,
   };
   const flagArt = (code) => {
