@@ -28,7 +28,8 @@ Use a working Apple Silicon VODKA cross-architecture setup and your existing cop
 GTA VI 1.0.2.1. On first Play, select the VODKA checkout and game directory if they are
 not already found. This preview uses windowed 30 FPS, no frame generation and a
 conservative HDR/shadow profile. MetalFX is optional in Settings; the default uses game rendering without MetalFX. It copies the current VODKA data into a per-launch
-session, does not save over the original, and marks the session in-game only after
+session without the save games, as on Windows (a save made in the prologue would go on with it on the server),
+does not save over the original, and marks the session in-game only after
 the client logs a server welcome. A compatible server must advertise a valid spawn for
 freeroam to start at the intended location.
 
@@ -46,7 +47,7 @@ What VI:MP gives WinMac's `tools/macos/repro-native.sh` (`launcher/macos/Play.sw
 | Given | Why |
 | --- | --- |
 | `WINMAC_MODS_DIR` | The session's own `mods` folder: WinMac loads `vimp.asi` from it. Nothing is put in WinMac's folder. |
-| `WINMAC_DATA_DIR`, `WINMAC_CONTROLS_FILE` | A copy of WinMac's saves folder (without its `Backups`), F10 settings and keys included. What is changed during a session stays in the session. A `data_dir` in `winmac.toml` is not read. |
+| `WINMAC_DATA_DIR`, `WINMAC_CONTROLS_FILE` | A copy of WinMac's saves folder without the save games (`SARC*`) and its `Backups`: the profile, the F10 settings and the keys. What is changed during a session stays in the session. A `data_dir` in `winmac.toml` is not read. |
 | `WINMAC_CROWD_DENSITY`, `WINMAC_TRAFFIC_DENSITY` empty | WinMac halves both by default; on a server the server decides. |
 | `WINMAC_KEYS=menu:Enter` | Passes the start screens and stops at the world. WinMac's default presses Enter at fixed times, and Enter opens the chat. |
 | `WINMAC_WINE_ARM64=1` | Only when its native ARM64 Wine is the only one installed. |
@@ -63,6 +64,8 @@ pages loaded. This is read from the logs; the picture, the keyboard and the mous
 - **Clients up to 0.3.10-beta.2 stay on the loading screen.** WinMac's Wine does not keep the whole thread block behind
   `gs`: `GetCurrentFiber()` gives a wrong value, so a script never gave its turn back to the game. Later clients read it
   another way (`currentFiber` in `client/host/core.cpp`).
+- **The story's prologue, on the server.** That session had a copy of the player's autosave, made in the prologue. The
+  launcher now leaves save games out; a start without them has not been tried yet.
 - **Enter once after joining.** `menu:Enter` was still pressing 2.7 s after the server's welcome, before the world showed.
 - **VI:MP's own chat and status bar are not drawn** (`overlay: no Direct2D DC target`), as in
   [the list below](#seen-in-play-and-what-is-still-open).

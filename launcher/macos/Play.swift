@@ -111,6 +111,22 @@ enum MacPlay {
         return parts.allSatisfy { file(root.appendingPathComponent($0)) }
     }
 
+    /// The profile, the settings and the controls, without the save games (SARC*), temp files and locks: as on Windows
+    /// (cli/src/main.rs, fresh_data). A save made in the middle of the prologue goes on with it on the server, in
+    /// scripts VI:MP does not know; in a new game it ends the prologue.
+    private static func copyWithoutSaves(_ from: URL, to: URL) throws {
+        let fm = FileManager.default
+        let name = from.lastPathComponent
+        if name.hasPrefix("SARC") || name.lowercased() == "temp" || name.hasSuffix(".inuse") { return }
+        guard try from.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+            return try fm.copyItem(at: from, to: to)
+        }
+        try fm.createDirectory(at: to, withIntermediateDirectories: true)
+        for entry in try fm.contentsOfDirectory(at: from, includingPropertiesForKeys: nil) {
+            try copyWithoutSaves(entry, to: to.appendingPathComponent(entry.lastPathComponent))
+        }
+    }
+
     static func prepare(session: URL, client: URL, sourceData: URL,
                         stageVerifiedClient: ((URL) throws -> Void)? = nil) throws {
         let fm = FileManager.default
@@ -144,7 +160,7 @@ enum MacPlay {
                 for case let file as URL in inside { try check(file) }
             }
             try fm.createDirectory(at: data, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            for entry in entries { try fm.copyItem(at: entry, to: data.appendingPathComponent(entry.lastPathComponent)) }
+            for entry in entries { try copyWithoutSaves(entry, to: data.appendingPathComponent(entry.lastPathComponent)) }
         } else {
             try fm.createDirectory(at: data, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         }

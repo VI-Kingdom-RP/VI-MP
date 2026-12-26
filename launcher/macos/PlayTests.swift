@@ -141,15 +141,21 @@ enum PlayTests {
         let saves = support.appendingPathComponent("Saves")
         precondition(MacPlay.sourceData(.winmac, home: home).path == saves.path)
         precondition(MacPlay.sourceData(.vodka, home: home).path == home.appendingPathComponent(".cache/vodka-macos/data").path)
-        for dir in ["title/saves", "Backups/old", ".copying-1-title"] {
+        for dir in ["title/saves/SARC0015~aa", "title/saves/temp", "Backups/old", ".copying-1-title"] {
             try fm.createDirectory(at: saves.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
-        try Data([7]).write(to: saves.appendingPathComponent("title/saves/one"))
+        for name in ["one", "SARC0015~aa/save", "SARC0016~bb", "temp/half", "title.inuse"] {
+            try Data([7]).write(to: saves.appendingPathComponent("title/saves/\(name)"))
+        }
         let session = tmp.appendingPathComponent("winmac session")
         try MacPlay.prepare(session: session, client: client, sourceData: saves)
         let data = session.appendingPathComponent("data")
         let copied = try Data(contentsOf: data.appendingPathComponent("title/saves/one"))
         precondition(copied == Data([7]))
+        // No save game: the game starts a new one, whose prologue VI:MP ends. The player's own stay where they are.
+        let kept = try fm.contentsOfDirectory(atPath: data.appendingPathComponent("title/saves").path)
+        precondition(kept == ["one"], "\(kept)")
+        precondition(fm.fileExists(atPath: saves.appendingPathComponent("title/saves/SARC0015~aa/save").path))
         precondition(!fm.fileExists(atPath: data.appendingPathComponent("Backups").path))
         precondition(!fm.fileExists(atPath: data.appendingPathComponent(".copying-1-title").path))
         let moved = tmp.appendingPathComponent("moved saves")
