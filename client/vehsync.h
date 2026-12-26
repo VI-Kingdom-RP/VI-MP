@@ -85,6 +85,7 @@ struct Copy {
     // What we last put on it (read from it first).
     vehstate::State have;
     bool haveRead = false;
+    uint8_t doorsFell = 0;      // its doors that fell onto the ground here once
     bool partsSettled = false;  // its parts compared once since it was made: what breaks after that breaks live
     uint64_t partsAfter = 0;  // not before: it was just made or dressed
     uint64_t lightsAt = 0, lightsSaidAt = 0;
@@ -338,7 +339,7 @@ bool readParts(Vehicle v, uint8_t (&b)[vehstate::kParts], uint8_t doorsWere = 0)
 // smash: a window broken now breaks (SMASH_VEHICLE_WINDOW, its glass falls) and is added to `smashed`; else it is
 // removed (REMOVE_VEHICLE_WINDOW), as on a copy just made.
 int putParts(Vehicle v, const uint8_t (&have0)[vehstate::kParts], const uint8_t (&want)[vehstate::kParts], bool made,
-             bool smash, uint8_t& smashed) {
+             bool smash, uint8_t& smashed, uint8_t& fell) {
     __try {
         uint8_t have[vehstate::kParts];
         std::memcpy(have, have0, sizeof have);
@@ -364,7 +365,10 @@ int putParts(Vehicle v, const uint8_t (&have0)[vehstate::kParts], const uint8_t 
                 // vanishing from the copy instead of falling (synctest 19-12, detach lane). A copy just made lacks it
                 // from the start (TRUE): a fallen door stays on the ground, and one fell each time such a car's copy was
                 // made again, as it came near (synctest 21-12, a heap of doors by the detach lane).
-                gta::invoke<void>(0x5E39287F699930DFull, v, i, made ? TRUE : FALSE);  // SET_VEHICLE_DOOR_BROKEN
+                // One that fell from this copy before and was repaired (`fell`) goes with no door on the ground either:
+                // each repair and break left one more there (26-12).
+                gta::invoke<void>(0x5E39287F699930DFull, v, i, made || (fell & bit) ? TRUE : FALSE);  // SET_VEHICLE_DOOR_BROKEN
+                if (!made) fell |= bit;
                 ++calls;
             } else if (!broken && ((want[vehstate::kDoorsOpen] ^ have[vehstate::kDoorsOpen]) & bit)) {
                 if (want[vehstate::kDoorsOpen] & bit) gta::invoke<void>(0x5B98DBEDAAF31C6Dull, v, i, FALSE, FALSE);  // SET_VEHICLE_DOOR_OPEN
@@ -1337,7 +1341,7 @@ void repairAndBreak(Ped me, uint16_t net, Copy& c, const vehstate::State& want, 
             const bool smash = vehstate::smashLive(now - c.since) && !g_noSmash.count(modelOf(c.v));
             const bool engineSet = repaired || std::abs(to[vehstate::kEngine] - c.have.parts[vehstate::kEngine]) >= 8;
             if (engineSet && g_srvVehHits && !g_hurtBroken) lookHurt(me, c);  // what we shot off it since the last look
-            int calls = putParts(c.v, c.have.parts, to, !c.partsSettled, smash, smashed);
+            int calls = putParts(c.v, c.have.parts, to, !c.partsSettled, smash, smashed, c.doorsFell);
             if (calls < 0) {
                 g_partsBroken = true;
                 logf("veh state: parts off: a vehicle setter failed (guarded)");
