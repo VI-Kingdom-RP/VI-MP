@@ -1,4 +1,4 @@
-// The in-game native console. ` (the key left of 1) opens it; type a native's
+// The in-game native console. The key left of 1 (` on a US keyboard) opens it; type a native's
 // name and its arguments and the result shows. Every line and result also goes
 // to vimp-natives.log, so trying out unnamed natives leaves a record to name
 // them from. Keys don't reach the game or the client while it is open.
@@ -35,6 +35,7 @@ constexpr uint32_t kText = 0xE8EAF2FF, kDim = 0x9AA0B4FF, kAccent = 0xFF3E9AFF, 
 
 bool g_open;
 bool g_allowed;  // allowConsole: this server lets us use it
+bool g_typingElsewhere;
 std::string g_input;
 size_t g_cursor;
 std::vector<Line> g_lines;
@@ -626,7 +627,7 @@ void draw() {
     drawRect(0, 0, 1, kH, 0x0B0E14F0);
     drawRect(0, kH, 1, 0.003f, kAccent);
     drawText("NATIVE CONSOLE", 0.01f, 0.008f, 0.016f, kAccent, 0);
-    drawText("help lists the commands   Tab completes   Up/Down history   PgUp/PgDn scroll   ` or Esc closes",
+    drawText("help lists the commands   Tab completes   Up/Down history   PgUp/PgDn scroll   Esc closes",
              0.99f, 0.008f, 0.014f, kDim, 2);
     int rows = static_cast<int>((kH - 0.085f) / kLine);
     int last = static_cast<int>(g_lines.size()) - g_scroll;
@@ -720,8 +721,9 @@ void consoleMain() {
 
 void consoleStart() { registerScript(reinterpret_cast<HMODULE>(&__ImageBase), consoleMain); }
 bool consoleOpen() { return g_open; }
-bool consoleAllowed() { return g_allowed; }
-void allowConsole(bool on) {
+bool consoleKeyTaken() { return g_open || (g_allowed && !g_typingElsewhere); }
+void allowConsole(bool on, bool typing) {
+    g_typingElsewhere = typing;
     if (on == g_allowed) return;
     g_allowed = on;
     if (on) return;

@@ -952,7 +952,7 @@ VI:MP carries 48 kHz Opus voice over UDP; the voice chat itself is a resource th
 | Key | Used by |
 |---|---|
 | `F5` – `F10` | Game layer (larp / VODKA modes, cursor lock, camera, performance panel, settings) |
-| `` ` `` (`OEM_3`) | The native console, where the server allows it ([`vimp_dev_tools`](SERVER-API.md)); elsewhere the key is free |
+| The key left of 1 (`` ` ``, `OEM_3`, on a US keyboard; `º` or `\|`, `OEM_5`, on a Spanish one) | The native console, where the server allows it ([`vimp_dev_tools`](SERVER-API.md)); elsewhere the key is free |
 | `F2`, `F3`, `F8`, `F11`, `T`, `N` | Default VI:MP keys (configurable in `vimp.ini`; `F8` is hidden from the game layer) |
 
 ---

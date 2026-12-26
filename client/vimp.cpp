@@ -10974,7 +10974,7 @@ void tick() {
 void devToolsStep() {
     const bool open = server_endpoint::devToolsOpen(scripts::serverConvar("vimp_dev_tools"), g_myId >= 0,
                                                     server_endpoint::loopback(g_server, g_serverLen));
-    vimp::host::allowConsole(open);
+    vimp::host::allowConsole(open, ui::g_typing || ui::g_consoleOpen || ui::g_menuOpen || nui::keyboardTaken());
     if (open == g_devTools) return;
     g_devTools = open;
     if (!open) g_entsShown = false;

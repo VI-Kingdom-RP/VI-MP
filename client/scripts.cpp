@@ -3766,10 +3766,12 @@ int h_key_mapping(lua_State* L) {
     // Keys the game layer or the host take for themselves, whatever a resource binds: the key does both. 13-12: the
     // staff panel on F6 also toggled VODKA's cursor lock, so every other panel left the cursor on screen once closed.
     struct Taken { int vk; const char* what; };
-    static const Taken kTaken[] = {
+    const Taken kTaken[] = {
         {VK_F5, "VODKA's on-foot mode"}, {VK_F6, "VODKA's cursor lock"},
         {VK_F7, "VODKA's first person"}, {VK_F8, "VODKA's vehicle camera"}, {VK_F9, "the layer's performance panel"},
-        {VK_F10, "the layer's settings menu"}, {VK_OEM_3, "VI:MP's native console"},
+        {VK_F10, "the layer's settings menu"}, 
+        // The key left of 1, whatever its code in this keyboard's layout.
+        {static_cast<int>(MapVirtualKeyW(0x29, MAPVK_VSC_TO_VK)), "VI:MP's native console"},
     };
     for (const Taken& t : kTaken)
         if (t.vk == vk)
