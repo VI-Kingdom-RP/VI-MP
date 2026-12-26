@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <string>
 
@@ -181,6 +182,30 @@ bool lua(const char* code) {
     return ok;
 }
 
+// What the scripts of every resource may hold together (Memory): past it, an error the script can catch.
+void memory() {
+    script_sandbox::Memory m;
+    m.limit = size_t{8} << 20;
+    lua_State *a = luaL_newstate(), *b = luaL_newstate();
+    for (lua_State* L : {a, b}) {
+        script_sandbox::limitMemory(L, m);
+        script_sandbox::open(L);
+    }
+    check(m.used > 0 && m.used < (size_t{1} << 20), "memory: counted");
+    const char* hog = "kept = {} local ok, e = pcall(function() for i = 1, 1e9 do kept[i] = ('x'):rep(100000) .. i end end) "
+                      "return not ok and e";
+    check(luaL_dostring(a, hog) == LUA_OK && !strcmp(luaL_optstring(a, -1, ""), "not enough memory"), "memory: a hog gets an error");
+    check(m.used <= m.limit && m.used > m.limit / 2, "memory: never past the limit");
+    check(luaL_dostring(b, "local s = ('y'):rep(3 * 1024 * 1024)") != LUA_OK, "memory: the limit is of all together");
+    lua_settop(b, 0);
+    check(luaL_dostring(a, "kept = nil return 1") == LUA_OK, "memory: the state goes on after it");
+    lua_gc(a, LUA_GCCOLLECT, 0);
+    check(luaL_dostring(b, "local s = ('y'):rep(3 * 1024 * 1024) return #s") == LUA_OK, "memory: what is let go can be used again");
+    lua_close(a);
+    lua_close(b);
+    check(m.used < (size_t{1} << 16), "memory: a closed state gives it back");
+}
+
 void sandbox() {
     check(lua("return io == nil"), "no io");
     check(lua("return package == nil and require == nil"), "no package, no require");
@@ -215,6 +240,7 @@ int main() {
     budget();
     untyped();
     sandbox();
+    memory();
     if (g_failed) {
         printf("%d check(s) failed\n", g_failed);
         return 1;
