@@ -429,6 +429,7 @@ namespace console {
 constexpr uint8_t KIND_DEVTOOLS_ASK = 58, KIND_DEVTOOLS = 59;
 void onDevtools(const std::vector<uint8_t>& body);
 }
+bool g_devTools = false;  // this server lets us use the test tools (devToolsStep)
 bool nuiDevtoolsOff() { return serverui::says(scripts::serverConvar("vimp_nui_devtools")) == 0; }
 bool gameInFront();
 namespace drops {  // drops.h
@@ -3529,7 +3530,8 @@ void applySnapshotEntries(const std::vector<wire::QuantEntry>& entries, uint64_t
 
 void onDatagram(const uint8_t* b, size_t n, uint64_t now) {
     if (n < 3 || b[0] != 'V' || b[1] != 'M') return;
-    if (g_leftByChoice) return;  // the server is well and what it sent before our BYE still comes: nothing of it is ours
+    // We left, or were put out: the server is well and what it sent before still comes. Nothing of it is ours.
+    if (g_leftByChoice || g_lost.out) return;
     std::vector<uint8_t> unwrapped;
     if (b[2] == TOKEN_WRAP) {
         uint32_t tok = 0;
@@ -3712,7 +3714,9 @@ void onDatagram(const uint8_t* b, size_t n, uint64_t now) {
             const size_t len = r.get<uint16_t>();
             if (len && len <= r.n && len <= 512) why.assign(reinterpret_cast<const char*>(r.p), len);
         }
-        if (r.ok && g_refused != why) logf("refused: %s", why.c_str());
+        if (!r.ok) break;
+        if (why.empty()) why = "The server gave no reason.";  // empty would mean not refused, and we would join again
+        if (g_refused != why) logf("refused: %s", why.c_str());
         g_refused = why;
         g_connecting.clear();
         break;
@@ -7466,7 +7470,7 @@ void line(float& y, const char* text, uint32_t rgba = 0xFFFFFFE6u) {
 void drawDebug(Ped me, uint64_t now) {
     if (GetAsyncKeyState(g_cfg.debugKey) & 1) g_debugShown = !g_debugShown;
     if (!g_cfg.debug || !g_debugShown) return;
-    int rows = 10 + static_cast<int>(g_remotes.size()) * 2;
+    int rows = 10 + (g_devTools ? static_cast<int>(g_remotes.size()) * 2 : 0);
     ::vimp::gamehost::GameRenderer::rect(0.005f, 0.04f, 0.50f, 0.021f * rows + 0.01f, 0x000000A8u);
     float y = 0.045f;
     char b[320];
@@ -7501,6 +7505,7 @@ void drawDebug(Ped me, uint64_t now) {
     }
     line(y, g_mirrorLine.c_str(), 0xA0FFA0FFu);
     for (auto& [id, rm] : g_remotes) {
+        if (!g_devTools) break;               // who is near and where: only where the server allows it
         if (rm.kind == ENTITY_PED) continue;  // shared people: too many for the panel
         Pose p;
         bool have = poseAt(rm, renderTime(rm, now), p);
@@ -10155,7 +10160,7 @@ void observeStep(Ped me, uint64_t now) {
         if (id == kMirrorId || rm.kind != ENTITY_PLAYER || !rm.spawned) continue;
         Vector3 them = entity_view::coords(rm.ped, FALSE), mine = entity_view::coords(me, FALSE);
         float dx = them.x - mine.x, dy = them.y - mine.y;
-        if (g_cfg.observeMove && dx * dx + dy * dy > 40.f * 40.f && now - lastMove > 3000) {
+        if (g_cfg.observeMove && g_devTools && dx * dx + dy * dy > 40.f * 40.f && now - lastMove > 3000) {
             ENTITY::SET_ENTITY_COORDS(me, vec(them.x + 6.f, them.y + 6.f, them.z), FALSE, FALSE, FALSE, TRUE, -1.0f);
             logf("observe: moved beside player %u (%s) at %.1f %.1f %.1f", id, rm.name.c_str(), them.x, them.y, them.z);
             lastMove = now;
@@ -10405,14 +10410,17 @@ const char* scriptPedAnim(Entity ped, const scriptpeds::Anim& a) {
 
 // conn_lost: the countdown ran out. A BYE (the server would drop us anyway), the other players' copies taken away, our
 // lanes reset; no more HELLOs (g_lost.dropped).
-// Also the pause menu's Disconnect (g_leftByChoice).
+// Also the pause menu's Disconnect (g_leftByChoice), and the server putting us out (g_lost.out: it has dropped us
+// already, so no BYE).
 void netDisconnect(uint64_t now) {
     if (g_leftByChoice)
         logf("net: disconnected: the player left the server");
+    else if (g_lost.out)
+        logf("net: disconnected: the server put us out (%s)", g_refused.c_str());
     else
         logf("net: the server sent nothing for %llu s: disconnected%s", (unsigned long long)((now - g_lastHeard) / 1000),
              " (join again from the launcher)");
-    sendMsg(Writer(BYE));
+    if (!g_lost.out) sendMsg(Writer(BYE));
     for (auto it = g_remotes.begin(); it != g_remotes.end();) {
         if (it->first == kMirrorId) { ++it; continue; }
         deletePed(it->second);
@@ -10876,8 +10884,21 @@ void tick() {
 }
 
 
+// The tools that call the game for whoever sits at it (the native console and vimp-natives.run, the F8 console's test
+// commands, the marks over other players, dev=1's bench) work only where the server says so (vimp_dev_tools).
+void devToolsStep() {
+    const bool open = server_endpoint::devToolsOpen(scripts::serverConvar("vimp_dev_tools"), g_myId >= 0,
+                                                    server_endpoint::loopback(g_server, g_serverLen));
+    vimp::host::allowConsole(open, ui::g_typing || ui::g_consoleOpen || ui::g_menuOpen || nui::keyboardTaken());
+    if (open == g_devTools) return;
+    g_devTools = open;
+    if (!open) g_entsShown = false;
+    logf("dev tools: %s", open ? "on: this server allows them (vimp_dev_tools)" : "off");
+}
+
 void tickBody() {
     uint64_t now = nowMs();
+    devToolsStep();
     if (standin::Stood s = g_standIn.pass(now, g_myId); s.sent)
         logf("still: our game stood for %llu ms: our last poses were said %d times meanwhile, so the others keep seeing us",
              static_cast<unsigned long long>(s.ms), s.sent);
@@ -10900,6 +10921,7 @@ void tickBody() {
     pausekeep::step(me, now);
     g_step = "receive";
     receiveAll(now);
+    devToolsStep();  // the server may just have said it
     if (g_clock.have) g_shownClock.step(g_clock.offset, now);
     g_step = "chat";
     chatQueueStep();  // lines typed since the last tick (natives only work here)
@@ -10949,6 +10971,8 @@ void tickBody() {
     g_step = "personal";
     personalStep(me, now);
 
+    // The server put us out while we play: leave now. The join screen says why (g_refused), and no HELLO goes out.
+    if (g_lost.putOut(g_myId >= 0, !g_refused.empty())) netDisconnect(now);
     // The server dropped us (a long stall: a ped being made waits up to 300 frames) or restarted: join again.
     if (g_myId >= 0 && g_lastFromServer && now - g_lastFromServer > 8000) {
         logf("the server has sent nothing for %llu s: joining again", (unsigned long long)((now - g_lastFromServer) / 1000));
@@ -11380,8 +11404,8 @@ void tickBody() {
     }
 
     mirrorReport(now);
-    if (g_cfg.autotest && me.valid()) autotestStep(me, now);
-    if (g_cfg.topCam > 0 && me.valid()) topCamStep(me, now);
+    if (g_cfg.autotest && g_devTools && me.valid()) autotestStep(me, now);
+    if (g_cfg.topCam > 0 && g_devTools && me.valid()) topCamStep(me, now);
     if (g_cfg.observe && me.valid()) observeStep(me, now);
     if (me.valid()) {
         if (!pedread::read(me, pedread::State::in_any_vehicle)) calibrate(me, now);
@@ -12009,6 +12033,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         nuisurf::ending();
         vimp::gamehost::unregister_scripts(vimp::gamehost::script_lifecycle(), module);
         if (g_sock != INVALID_SOCKET) closesocket(g_sock);
+        if (!reserved) integrity::unwatchDlls();  // Windows calls it for every DLL
         if (!reserved) gameHudRestore();
         if (!reserved) slowmo::restoreCinematics();  // else the game keeps pointers into this module
         if (!reserved) playerbones::shutdown();
