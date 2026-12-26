@@ -245,11 +245,11 @@ struct Picture {
     int done() {
         if (k == 1) return publish(bmp);
         g.Flush(Gdiplus::FlushIntentionSync);
-        Gdiplus::Bitmap small(w, h, PixelFormat32bppARGB);
+        Gdiplus::Bitmap reduced(w, h, PixelFormat32bppARGB);
         Gdiplus::BitmapData in{}, out{};
         Gdiplus::Rect all(0, 0, w * k, h * k), fit(0, 0, w, h);
         if (bmp.LockBits(&all, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB, &in) != Gdiplus::Ok) return -1;
-        if (small.LockBits(&fit, Gdiplus::ImageLockModeWrite, PixelFormat32bppARGB, &out) != Gdiplus::Ok) {
+        if (reduced.LockBits(&fit, Gdiplus::ImageLockModeWrite, PixelFormat32bppARGB, &out) != Gdiplus::Ok) {
             bmp.UnlockBits(&in);
             return -1;
         }
@@ -271,9 +271,9 @@ struct Picture {
                 to[x] = v;
             }
         }
-        small.UnlockBits(&out);
+        reduced.UnlockBits(&out);
         bmp.UnlockBits(&in);
-        return publish(small);
+        return publish(reduced);
     }
 };
 
