@@ -116,7 +116,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | D8 | Engine on and off | Untested | A copy has its engine on or off as its owner's. Before, every copy was made with its engine on and a parked one kept running. Not yet checked in the game | 75 |
 | D9 | Radio station | Untested | The copy's radio plays its driver's station, changes with it and goes off when they turn it off or get out; who sits in the car hears it too. Which song, and where in it, is each game's own. Whoever takes the wheel tunes it as always. Not yet checked in the game | 65 |
 | D10 | Body and engine health, smoke, fire under the hood | Done | | 100 |
-| D11 | Dents, bumpers and panels falling off | Partial | Two players verified visible dents through streaming, driver changes and reconnects while the server retained the vehicle. Broken doors fall to the ground; a copy made with a door already gone drops none (#500). Loose panels and detached bumpers still need separate state. | 60 |
+| D11 | Dents, bumpers and panels falling off | Partial | Two players verified visible dents through streaming, driver changes and reconnects while the server retained the vehicle. Broken doors fall to the ground; a copy made with a door already gone drops none (#500). Bumpers, wings, mirrors, spoiler and exhaust that come off fall from the copy too, are missing on one made later and come back with a repair: not yet checked in the game. A panel that hangs without falling is each game's own | 75 |
 | D12 | Burst tyres, broken windows | Done | | 100 |
 | D13 | The car blows up | Done | | 100 |
 | D14 | A car on fire | Untested | The copy burns while its driver's car does | 70 |

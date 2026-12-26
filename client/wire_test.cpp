@@ -712,6 +712,26 @@ void phase0AndPolishChecks() {
     check(vehstate::gearOrder(false, 3, true, false) == 0 && vehstate::gearOrder(false, 3, false, false) == -1 &&
               vehstate::gearOrder(false, 2, true, false) == -1,
           "K5: let down again only where we raised it");
+    // D11: parts that came off.
+    {
+        vehstate::State a, b, back;
+        a.flags2 = b.flags2 = vehstate::kBodyKnown | vehstate::kRadioKnown;
+        a.radioStation = b.radioStation = 3;
+        a.flags3 = b.flags3 = vehstate::kEngineKnown;
+        b.loose = 0x1003;  // both bumpers and the last one
+        const auto whole = vehstate::data(a), lost = vehstate::data(b);
+        check(lost.size() == whole.size() + 2 && vehstate::read(lost, back) && back == b, "D11: they go and come back the same");
+        check(vehstate::read(whole, back) && back == a, "D11: nothing is added for a whole one");
+        check(vehstate::differs(a, b) && vehstate::intact(a) && !vehstate::intact(b), "D11: losing one is sent, and said again");
+        auto cut = lost;
+        cut.pop_back();
+        check(vehstate::read(cut, back) && back == a, "D11: cut short: taken as not said");
+        check(!vehstate::looseRepair(0, a) && !vehstate::looseRepair(0x1003, b) && vehstate::looseRepair(0x1003, a),
+              "D11: whole again: the copy is repaired");
+        a.parts[vehstate::kBody] = 200;
+        check(!vehstate::looseRepair(0x1003, a), "D11: not while its owner's is damaged");
+        check(vehstate::kLooseCount <= 16, "D11: one bit each");
+    }
     // K4: the searchlight.
     {
         vehstate::RadioWatch r;

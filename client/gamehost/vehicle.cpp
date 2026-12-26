@@ -74,6 +74,28 @@ bool play_vehicle_radio(EntityRef v, int station) {
 
 void release_vehicle_radio(EntityRef v) { _UNNAMED::_0x4ED9D3B85094E07B(Vehicle{v.first, v.second}); }
 
+// Read in the exe (1.0.2.1). 0xD336C4798690C1D2 (entity, bone index; game+0x3C0EBB0): that bone's piece of the vehicle is off;
+// false for a bone with no piece and for a vehicle with none broken yet. 0x6794003CE830F2E7 (entity, bone index, vanish;
+// game+0x3C05E80) takes it off; only the piece's own bone does, and bone 0 means something else (every piece): never
+// asked for. The game's scripts call it on vehicles, beside SET_VEHICLE_DOOR_BROKEN.
+uint16_t vehicle_parts_off(EntityRef v, const uint32_t* bones, int count) {
+    const Vehicle car{v.first, v.second};
+    uint16_t off = 0;
+    for (int i = 0; i < count && i < 16; ++i) {
+        const int at = ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME(car, static_cast<int>(bones[i]));
+        if (at > 0 && _UNNAMED::_0xD336C4798690C1D2(car, at)) off = static_cast<uint16_t>(off | 1 << i);
+    }
+    return off;
+}
+
+bool break_vehicle_part(EntityRef v, uint32_t bone, bool vanish) {
+    const Vehicle car{v.first, v.second};
+    const int at = ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME(car, static_cast<int>(bone));
+    if (at <= 0 || _UNNAMED::_0xD336C4798690C1D2(car, at)) return false;
+    _UNNAMED::_0x6794003CE830F2E7(car, at, vanish ? TRUE : FALSE);
+    return true;
+}
+
 void set_vehicle_density_this_frame(float normal, float random, float parked) {
     VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(normal);
     VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(random);

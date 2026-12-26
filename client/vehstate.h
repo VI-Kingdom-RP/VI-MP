@@ -39,7 +39,14 @@ constexpr uint8_t kWrecked = 1, kHorn = 2, kEngineOn = 4, kSirenAudio = 8, kDoor
 // bit 2: kEngineOn is what the sender's game says of the engine. Without it (0.3.9 and before) kEngineOn only said that
 // the sender sat in a vehicle whose engine was not wrecked, so its absence did not mean a stopped engine.
 // bit 3: the landing gear is up or going up (K5). bit 4: the searchlight is on (K4).
-constexpr uint8_t kRoofDown = 1, kOnFire = 2, kEngineKnown = 4, kGearUp = 8, kSearchlight = 16;
+// bit 5: parts have come off (D11): a u16 follows, one bit for each of kLooseBones.
+constexpr uint8_t kRoofDown = 1, kOnFire = 2, kEngineKnown = 4, kGearUp = 8, kSearchlight = 16, kPartsOff = 32;
+// Joaat of the bones of the parts that can come off and are neither doors, windows nor wheels: bumper_f, bumper_r,
+// wing_lf, wing_rf, wing_lr, wing_rr, mirror_l, mirror_r, spoiler, exhaust, misc_a, misc_b, misc_c. Only ever added to at
+// the end: a part's place here is its bit.
+constexpr uint32_t kLooseBones[] = {0xE7A4B1F5, 0x8D48FD33, 0x1D4BD50D, 0xE89F6975, 0xD4C24393, 0xC696A560, 0x5A323121,
+                                    0x70E8DE62, 0x8CB81681, 0x80116E55, 0x81840D59, 0xAFC5E9DC, 0xDCE14416};
+constexpr int kLooseCount = sizeof kLooseBones / sizeof kLooseBones[0];
 constexpr uint8_t kDirtSteps = 15;  // dirt is sent in 16 steps: a car gets dirty slowly, so a step is minutes of driving
 
 struct State {
@@ -50,10 +57,11 @@ struct State {
     uint8_t flags2 = 0;                               // kWrecked | kHorn | kEngineOn | kSirenAudio | kDoorsLocked | kRadioKnown
     uint32_t radioStation = 0;                        // S7: station index+1 or hash (sent when flags2 & kRadioKnown)
     uint8_t dirt = 0, flags3 = 0;                     // with flags2 & kBodyKnown: dirt 0..kDirtSteps, kRoofDown
+    uint16_t loose = 0;                               // D11: kLooseBones come off (sent with flags3 & kPartsOff)
     bool operator==(const State& o) const {
         return std::memcmp(parts, o.parts, sizeof parts) == 0 && flags == o.flags && preset == o.preset &&
                paintPri == o.paintPri && paintSec == o.paintSec && flags2 == o.flags2 && radioStation == o.radioStation &&
-               dirt == o.dirt && flags3 == o.flags3;
+               dirt == o.dirt && flags3 == o.flags3 && loose == o.loose;
     }
     bool operator!=(const State& o) const { return !(*this == o); }
 };
@@ -78,7 +86,11 @@ inline std::vector<uint8_t> data(const State& s) {
         }
         if (f2 & kBodyKnown) {
             d.push_back(s.dirt > kDirtSteps ? kDirtSteps : s.dirt);
-            d.push_back(s.flags3);
+            d.push_back(static_cast<uint8_t>(s.loose ? s.flags3 | kPartsOff : s.flags3 & ~kPartsOff));
+            if (s.loose) {
+                d.push_back(static_cast<uint8_t>(s.loose));
+                d.push_back(static_cast<uint8_t>(s.loose >> 8));
+            }
         }
     }
     return d;
@@ -105,10 +117,13 @@ inline bool read(const std::vector<uint8_t>& d, State& s) {
         at3 += 4;
     }
     s.dirt = s.flags3 = 0;
+    s.loose = 0;
     if (s.flags2 & kBodyKnown) {
         if (d.size() >= at3 + 2) {
             s.dirt = d[at3] > kDirtSteps ? kDirtSteps : d[at3];
-            s.flags3 = d[at3 + 1];
+            s.flags3 = static_cast<uint8_t>(d[at3 + 1] & ~kPartsOff);  // said by `loose`
+            if ((d[at3 + 1] & kPartsOff) && d.size() >= at3 + 4)
+                s.loose = static_cast<uint16_t>(d[at3 + 2] | d[at3 + 3] << 8);
         } else {
             s.flags2 = static_cast<uint8_t>(s.flags2 & ~kBodyKnown);  // cut short: taken as not said
         }
@@ -188,7 +203,7 @@ inline int gearOrder(bool wantUp, int state, bool raisedByUs, bool atOnce) {
 
 // Nothing broken, nothing open, nothing burning out, not blown up.
 inline bool intact(const State& s) {
-    return std::memcmp(s.parts, State{}.parts, kParts) == 0 && !(s.flags & kBurnout) && !(s.flags2 & kWrecked);
+    return std::memcmp(s.parts, State{}.parts, kParts) == 0 && !(s.flags & kBurnout) && !(s.flags2 & kWrecked) && !s.loose;
 }
 
 // Worth sending: health wobbles by a point or two, so a change under 8 (of 250) of it alone is not.
@@ -197,7 +212,7 @@ inline bool differs(const State& a, const State& b) {
     return std::memcmp(a.parts, b.parts, kBody) != 0 || far8(a.parts[kBody], b.parts[kBody]) ||
            far8(a.parts[kEngine], b.parts[kEngine]) || a.flags != b.flags || a.preset != b.preset || a.paintPri != b.paintPri ||
            a.paintSec != b.paintSec || a.flags2 != b.flags2 || a.radioStation != b.radioStation || a.dirt != b.dirt ||
-           a.flags3 != b.flags3;
+           a.flags3 != b.flags3 || a.loose != b.loose;
 }
 
 // A copy that has `have` cannot get to `want` part by part: something broken there is whole again here (a repair),
@@ -206,6 +221,11 @@ inline bool needsRepair(const uint8_t (&have)[kParts], const uint8_t (&want)[kPa
     for (int i : {kDoorsBroken, kTyres, kWindows})
         if (have[i] & ~want[i]) return true;
     return want[kBody] == 250 && want[kEngine] == 250 && (have[kBody] <= 242 || have[kEngine] <= 242);
+}
+
+// D11: a copy that lost parts its owner's has again, with the owner's whole: the game's repair puts them back.
+inline bool looseRepair(uint16_t have, const State& want) {
+    return (have & ~want.loose) && want.parts[kBody] == 250 && want.parts[kEngine] == 250;
 }
 
 // C12: windows and tyres we break on a copy of someone else's vehicle (KIND_VEH_HIT, after HELLO_VEH_HITS). Only the six
