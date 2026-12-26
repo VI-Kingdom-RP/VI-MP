@@ -309,6 +309,8 @@ void applySiren(Vehicle v) {
 // The title's own queries and setters (bit = door, wheel or window index). Guarded: one that fails turns them off.
 bool g_partsBroken = false;
 
+bool tyreBurst(Vehicle v, int i) { return gta::invoke<BOOL>(0x0522993D57192214ull, v, i, FALSE) != FALSE; }  // IS_VEHICLE_TYRE_BURST
+
 // doorsWere: the doors open at the last look (vehstate::doorOpen).
 bool askParts(Vehicle v, uint8_t (&b)[vehstate::kParts], uint8_t doorsWere) {
     __try {
@@ -319,7 +321,7 @@ bool askParts(Vehicle v, uint8_t (&b)[vehstate::kParts], uint8_t doorsWere) {
             // game+0x4AA78D0), 0 for a door the model lacks.
             if (vehstate::doorOpen(gta::invoke<float>(0x098A5D55219FEBD4ull, v, i), (doorsWere & bit) != 0)) b[vehstate::kDoorsOpen] |= bit;
             if (gta::invoke<BOOL>(0xFD52CBFD168644A9ull, v, i)) b[vehstate::kDoorsBroken] |= bit;  // IS_VEHICLE_DOOR_BROKEN
-            if (gta::invoke<BOOL>(0x0522993D57192214ull, v, i, FALSE)) b[vehstate::kTyres] |= bit;  // IS_VEHICLE_TYRE_BURST
+            if (tyreBurst(v, i)) b[vehstate::kTyres] |= bit;
             if (!gta::invoke<BOOL>(0xC1FA4ED3F186EF59ull, v, i)) b[vehstate::kWindows] |= bit;      // IS_VEHICLE_WINDOW_INTACT
         }
         b[vehstate::kBody] = vehstate::health(gta::invoke<float>(0x81CC3E91BDEEC47Aull, v));    // GET_VEHICLE_BODY_HEALTH
@@ -454,7 +456,7 @@ int burstAgain(Vehicle v, uint8_t mask) {
     __try {
         int n = 0;
         for (int i = 0; i < 6; ++i)
-            if ((mask & (1 << i)) && !gta::invoke<BOOL>(0x0522993D57192214ull, v, i, FALSE)) {  // IS_VEHICLE_TYRE_BURST
+            if ((mask & (1 << i)) && !tyreBurst(v, i)) {
                 burstTyre(v, i);
                 ++n;
             }
@@ -484,7 +486,7 @@ int breakOurs(Vehicle v, uint8_t windows, uint8_t tyres, uint8_t engine, uint8_t
                 gta::invoke<void>(0x6E20D1C36CF323AEull, v, i);  // SMASH_VEHICLE_WINDOW
                 ++calls;
             }
-            if ((tyres & (1 << i)) && !gta::invoke<BOOL>(0x0522993D57192214ull, v, i, FALSE)) {  // IS_VEHICLE_TYRE_BURST
+            if ((tyres & (1 << i)) && !tyreBurst(v, i)) {
                 gta::invoke<void>(0x7EBEF0D1E7E88C8Dull, v, i, FALSE, 1000.f);  // SET_VEHICLE_TYRE_BURST
                 ++calls;
             }

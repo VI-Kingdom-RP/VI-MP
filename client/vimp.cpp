@@ -7975,7 +7975,7 @@ void homeStep(Ped me, uint64_t now) {
         g_homeUntil = now;  // its player walks it: no more of this
         return;
     }
-    if (ENTITY::GET_ENTITY_SPEED(me) < 0.3f || pedread::read(me, pedread::State::in_any_vehicle)) return;
+    if (vimp::gamehost::entity_speed({me.a, me.b}) < 0.3f || pedread::read(me, pedread::State::in_any_vehicle)) return;
     ++g_homeStops;
     TASK::CLEAR_PED_TASKS_IMMEDIATELY(me, FALSE, FALSE);
     if (g_homeStops > 2) TASK::TASK_STAND_STILL(me, 500);  // it goes on after the clear alone
