@@ -128,9 +128,22 @@ inline bool init() {
         {L"Barlow Condensed ExtraBold", Gdiplus::FontStyleRegular},
         {L"Barlow Condensed Black", Gdiplus::FontStyleItalic},
     };
+    std::vector<Gdiplus::FontFamily> families(std::max(0, g_fonts->GetFamilyCount()));
+    int listed = 0;
+    if (!families.empty()) g_fonts->GetFamilies(static_cast<int>(families.size()), families.data(), &listed);
     for (int i = 0; i < kFonts; ++i) {
         auto* f = new Gdiplus::FontFamily(want[i].family, g_fonts);
-        if (f->GetLastStatus() != Gdiplus::Ok || !f->IsStyleAvailable(want[i].style)) {
+        bool found = f->GetLastStatus() == Gdiplus::Ok;  // asked once: reading it clears it
+        // Wine does not find a family by name when its only face is bold or italic, but lists it.
+        for (int k = 0; k < listed && !found; ++k) {
+            wchar_t name[LF_FACESIZE] = {};
+            if (families[k].GetFamilyName(name) != Gdiplus::Ok || _wcsicmp(name, want[i].family) != 0) continue;
+            delete f;
+            f = families[k].Clone();
+            found = f != nullptr;
+            break;
+        }
+        if (!found || !f->IsStyleAvailable(want[i].style)) {
             say("ui: font family not found: " + narrow(want[i].family));
             return false;
         }
@@ -198,6 +211,72 @@ inline int publish(Gdiplus::Bitmap& bmp) {
     return ::vimp::gamehost::GameRenderer::loadTexture(narrow(path).c_str());
 }
 
+// GDI+ under Wine takes the antialiasing mode and fills with hard edges. Asked once, by drawing a slanted edge.
+inline bool hardEdges() {
+    static const bool hard = [] {
+        Gdiplus::Bitmap bmp(8, 8, PixelFormat32bppARGB);
+        Gdiplus::Graphics g(&bmp);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        Gdiplus::SolidBrush ink(Gdiplus::Color(255, 255, 255, 255));
+        Gdiplus::PointF p[3] = {{0, 0}, {7, 0}, {0, 5}};
+        g.FillPolygon(&ink, p, 3);
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x) {
+                Gdiplus::Color c;
+                bmp.GetPixel(x, y, &c);
+                if (c.GetA() != 0 && c.GetA() != 255) return false;
+            }
+        return true;
+    }();
+    return hard;
+}
+
+// A picture of w x h to draw on with `g`. With hard edges it is drawn four times as big, and made small in done().
+struct Picture {
+    int w, h, k;
+    Gdiplus::Bitmap bmp;
+    Gdiplus::Graphics g;
+    Picture(int w_, int h_)
+        : w(w_), h(h_), k(hardEdges() ? 4 : 1), bmp(w_ * k, h_ * k, PixelFormat32bppARGB), g(&bmp) {
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+        if (k > 1) g.ScaleTransform(static_cast<Gdiplus::REAL>(k), static_cast<Gdiplus::REAL>(k));
+    }
+    int done() {
+        if (k == 1) return publish(bmp);
+        g.Flush(Gdiplus::FlushIntentionSync);
+        Gdiplus::Bitmap small(w, h, PixelFormat32bppARGB);
+        Gdiplus::BitmapData in{}, out{};
+        Gdiplus::Rect all(0, 0, w * k, h * k), fit(0, 0, w, h);
+        if (bmp.LockBits(&all, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB, &in) != Gdiplus::Ok) return -1;
+        if (small.LockBits(&fit, Gdiplus::ImageLockModeWrite, PixelFormat32bppARGB, &out) != Gdiplus::Ok) {
+            bmp.UnlockBits(&in);
+            return -1;
+        }
+        for (int y = 0; y < h; ++y) {
+            auto* to = reinterpret_cast<uint32_t*>(static_cast<BYTE*>(out.Scan0) + y * out.Stride);
+            for (int x = 0; x < w; ++x) {
+                // The mean of k x k pixels, each colour weighted by its alpha.
+                uint32_t a = 0, c[3] = {};
+                for (int j = 0; j < k; ++j) {
+                    auto* from = reinterpret_cast<const uint32_t*>(static_cast<const BYTE*>(in.Scan0) + (y * k + j) * in.Stride) + x * k;
+                    for (int i = 0; i < k; ++i) {
+                        const uint32_t p = from[i], pa = p >> 24;
+                        a += pa;
+                        for (int n = 0; n < 3; ++n) c[n] += ((p >> (8 * n)) & 0xFF) * pa;
+                    }
+                }
+                uint32_t v = (a / (k * k)) << 24;
+                for (int n = 0; a && n < 3; ++n) v |= (c[n] / a) << (8 * n);
+                to[x] = v;
+            }
+        }
+        small.UnlockBits(&out);
+        bmp.UnlockBits(&in);
+        return publish(small);
+    }
+};
+
 inline bool mayRender() { return g_made < kPerFrame && g_textures < kMaxTextures; }
 
 // ---- text ---------------------------------------------------------------------------------------------
@@ -253,10 +332,8 @@ inline const Tex* textTex(const std::string& s, Font f, int px, int track, uint3
     t.pad = px / 4 + 2;
     t.w = static_cast<int>(t.adv) + 2 * t.pad;
     t.h = static_cast<int>(std::ceil(px * 1.2f)) + t.pad;
-    Gdiplus::Bitmap bmp(t.w, t.h, PixelFormat32bppARGB);
-    Gdiplus::Graphics g(&bmp);
-    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    Picture pic(t.w, t.h);
+    Gdiplus::Graphics& g = pic.g;
     Gdiplus::StringFormat fmt(Gdiplus::StringFormat::GenericTypographic());
     Gdiplus::GraphicsPath path;
     auto em = static_cast<Gdiplus::REAL>(px);
@@ -283,7 +360,7 @@ inline const Tex* textTex(const std::string& s, Font f, int px, int track, uint3
     }
     Gdiplus::SolidBrush ink(Gdiplus::Color(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF));
     g.FillPath(&ink, &path);
-    t.id = publish(bmp);
+    t.id = pic.done();
     return &(g_tex[k] = t);
 }
 
@@ -319,10 +396,8 @@ inline int shapeTex(int kind, int w, int h, uint32_t rgb) {
     auto it = g_shapes.find(k);
     if (it != g_shapes.end()) return it->second;
     if (!init() || !mayRender() || w <= 0 || h <= 0) return -1;
-    Gdiplus::Bitmap bmp(w, h, PixelFormat32bppARGB);
-    Gdiplus::Graphics g(&bmp);
-    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    Picture pic(w, h);
+    Gdiplus::Graphics& g = pic.g;
     Gdiplus::SolidBrush ink(Gdiplus::Color(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF));
     auto l = static_cast<Gdiplus::REAL>(lean(static_cast<float>(h)));
     auto fw = static_cast<Gdiplus::REAL>(w), fh = static_cast<Gdiplus::REAL>(h);
@@ -333,7 +408,7 @@ inline int shapeTex(int kind, int w, int h, uint32_t rgb) {
         Gdiplus::PointF p[3] = {{0, 0}, {fw, 0}, {0, fh}};
         g.FillPolygon(&ink, p, 3);
     }
-    return g_shapes[k] = publish(bmp);
+    return g_shapes[k] = pic.done();
 }
 
 // A parallelogram whose box is (x, y, w, h).
@@ -391,10 +466,8 @@ inline float logo(float x, float y, float size, uint32_t rgb, bool mono, float a
         t.adv = std::ceil(vi + gapL + d + sk + gapR + mp);
         t.w = static_cast<int>(t.adv) + 2 * t.pad;
         t.h = static_cast<int>(std::ceil(px * 1.2f)) + 2;
-        Gdiplus::Bitmap bmp(t.w, t.h, PixelFormat32bppARGB);
-        Gdiplus::Graphics g(&bmp);
-        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-        g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+        Picture pic(t.w, t.h);
+        Gdiplus::Graphics& g = pic.g;
         Gdiplus::StringFormat fmt(Gdiplus::StringFormat::GenericTypographic());
         Gdiplus::GraphicsPath path;
         auto em = static_cast<Gdiplus::REAL>(px);
@@ -412,7 +485,7 @@ inline float logo(float x, float y, float size, uint32_t rgb, bool mono, float a
         Gdiplus::PointF a2[4] = {{dx + sk, y2}, {dx + sk + d, y2}, {dx + d, y2 + d}, {dx, y2 + d}};
         g.FillPolygon(&top, a1, 4);
         g.FillPolygon(&low, a2, 4);
-        t.id = publish(bmp);
+        t.id = pic.done();
         it = g_logos.emplace(k, t).first;
     }
     const Tex& t = it->second;

@@ -57,9 +57,9 @@ Graphics are WinMac's: its script's defaults and what F10 saved. The launcher's 
 settings are for VODKA and are hidden with WinMac; what is chosen in WinMac.app's own Settings page is not read.
 Its shader cache is shared, not copied.
 
-**Tried once**, on 2026-12-26: Apple M5 Pro, macOS 27.0.1, WinMac 0.1.18, a public server. The world was up 44 s
-after the start and the session stayed connected for over 6 minutes at 30 FPS, with models streaming and the server's
-pages loaded. This is read from the logs; the picture, the keyboard and the mouse were not checked. What was seen:
+**Tried in three sessions**, on 2026-12-26: Apple M5 Pro, macOS 27.0.1, WinMac 0.1.18, a public server, started by a
+test program with the launcher's code, not from the launcher's window. The world was up 44 s after the start, the longest
+session stayed connected for over 6 minutes, and the game ran at 27 to 30 FPS. What was seen:
 
 - **Clients up to 0.3.10-beta.2 stay on the loading screen.** WinMac's Wine does not keep the whole thread block behind
   `gs`: `GetCurrentFiber()` gives a wrong value, so a script never gave its turn back to the game. Later clients read it
@@ -70,8 +70,11 @@ pages loaded. This is read from the logs; the picture, the keyboard and the mous
 - **Enter once after joining.** `menu:Enter` was still pressing 2.7 s after the server's welcome, before the world showed.
 - **Nothing VI:MP draws itself was visible**: names over players, the status bar, the player list, notifications. WinMac's
   `dxgi` makes no Direct3D 10 device, and Wine's Direct2D needs one (`overlay: no Direct2D DC target`). Later clients
-  then paint the same things in memory (`paintSoft` in `client/host/overlay.cpp`). Such a window does show under WinMac's
-  Wine, checked with a small program; the change itself has not been seen in the game yet.
+  then paint the same things in memory (`paintSoft` in `client/host/overlay.cpp`). In the third
+  session the player list, the status bar and the voice hint were on the screen; no other player was near to see a name.
+- **Letters too wide for their boxes.** Wine does not find VI:MP's typeface by name when its only face is bold
+  (`ui: font family not found: Barlow Condensed`), and its GDI+ draws hard edges. `client/ui_kit.h` works around both;
+  checked with `ui_preview` under Wine 9, not in the game yet.
 
 For an offline beta.8 compatibility package, supply the official beta.8 Windows ZIP:
 
