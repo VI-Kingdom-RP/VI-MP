@@ -758,6 +758,13 @@ void phase0AndPolishChecks() {
     }
     // K4: the searchlight.
     {
+        vehstate::RadioWatch r;
+        check(!r.set(0, 1000), "D9: a new copy's radio is left alone");
+        check(!r.set(4, 1000) && !r.set(5, 1300) && !r.set(5, 1600), "D9: not while its driver goes through the stations");
+        check(r.set(5, 1700) && r.plays == 5 && !r.set(5, 9000), "D9: the one they stay on, once");
+        check(!r.set(0, 9100) && r.set(0, 9500) && r.plays == 0, "D9: and off");
+    }
+    {
         vehstate::SearchlightWatch s;
         check(!s.set(false, true, 1000) && !s.set(false, false, 2000), "K4: one we did not light is left on");
         check(s.set(true, false, 3000) && s.lit && !s.set(true, true, 3100), "K4: lit as its pilot's, once");
@@ -796,6 +803,23 @@ void vehStateChecks() {
     check(vehstate::brokenHere(0b0100, 0, 0, 0b0100) == 0, "C12: told once");
     check(vehstate::brokenHere(0b0001, 0b0001, 0, 0) == 0, "C12: a window its owner just repaired is not a hit");
     check(vehstate::brokenHere(0xC0, 0, 0, 0) == 0, "C12: windows a VEHSTATE does not carry are not told");
+    vehstate::HurtWatch hurtBy;
+    hurtBy.look(240, true);
+    check(hurtBy.tell(false) == 0 && hurtBy.tell(false) == 0, "C12: the first look at a copy's engine is no hit");
+    hurtBy.look(220, true);
+    check(hurtBy.tell(false) == 0 && hurtBy.tell(false) == 20 && hurtBy.tell(false) == 0, "C12: what we shot off is told once, a look later");
+    hurtBy.look(200, false);
+    check(hurtBy.tell(false) == 0 && hurtBy.tell(false) == 0, "C12: a crash is not our hit");
+    hurtBy.put(150);
+    hurtBy.look(150, true);
+    hurtBy.look(250, true);
+    check(hurtBy.tell(false) == 0 && hurtBy.tell(false) == 0, "C12: its owner's state put on the copy is not a hit, nor is a repair");
+    hurtBy.look(100, true);
+    check(hurtBy.tell(false) == 0 && hurtBy.tell(true) == 0 && hurtBy.tell(false) == 0, "C12: what our explosion did is its owner's game's");
+    uint16_t last = 0;
+    check(vehstate::turns({30, 10, 20}, last, 2) == std::vector<uint16_t>({10, 20}) && last == 20, "the street: a few at a time");
+    check(vehstate::turns({30, 10, 20}, last, 2) == std::vector<uint16_t>({30, 10}), "the street: round and round");
+    check(vehstate::turns({40}, last, 2) == std::vector<uint16_t>({40}) && vehstate::turns({}, last, 2).empty(), "the street: few cars, or none");
     check(!vehstate::smashLive(1500) && vehstate::smashLive(vehstate::kSmashAfterMs),
           "C12: a copy just made has its windows removed, a live one smashed");
     vehstate::State lit, back;

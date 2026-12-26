@@ -6,6 +6,7 @@
 // veh_status_tick), GPL-3.0-or-later, Copyright (c) the ReVIvedMP contributors. Changed: written in C++, with the
 // flags and the preset beside them, and the test for a repair.
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -177,6 +178,23 @@ struct EngineWatch {
     }
 };
 
+// What a copy's radio plays: its driver's station (D9), its place in the game's list and 1; 0: off, or nobody drives it. A
+// driver goes through the stations quickly: one that has stayed for kRadioMs is put on.
+constexpr uint64_t kRadioMs = 400;
+struct RadioWatch {
+    uint32_t want = 0, plays = 0;
+    uint64_t since = 0;
+    bool set(uint32_t station, uint64_t now) {
+        if (station != want) {
+            want = station;
+            since = now;
+        }
+        if (want == plays || now - since < kRadioMs) return false;
+        plays = want;
+        return true;
+    }
+};
+
 // A copy's searchlight as its owner's (K4), tried as the engine is. Only one we lit is put out.
 struct SearchlightWatch {
     EngineWatch watch;
@@ -235,6 +253,41 @@ constexpr uint8_t kHitMask = 0x3F;
 // by its owner (`want`) and not told already (`told`). A bit its owner just repaired is still in `have`: not a hit.
 inline uint8_t brokenHere(uint8_t real, uint8_t have, uint8_t want, uint8_t told) {
     return static_cast<uint8_t>(real & ~have & ~want & ~told & kHitMask);
+}
+
+// C12: the health our shots take from the engine or the petrol tank of a copy, told to its owner in KIND_VEH_HIT.
+// Looked at now and then: a drop while the game says we damaged the copy is ours, and is told a look later, unless an
+// explosion of ours was near in time: that one is shown, and hurts the car, in its owner's game too.
+constexpr uint64_t kBlastMs = 1500;
+struct HurtWatch {
+    uint8_t last = 250, fresh = 0, owed = 0;
+    bool known = false;
+    void look(uint8_t real, bool byUs) {
+        if (known && byUs && real < last) fresh = static_cast<uint8_t>(fresh + (last - real) > 250 ? 250 : fresh + (last - real));
+        last = real;
+        known = true;
+    }
+    // Its health was set here as its owner's: not a hit.
+    void put(uint8_t to) {
+        last = to;
+        known = true;
+    }
+    uint8_t tell(bool blast) {
+        const uint8_t t = blast ? 0 : owed;
+        owed = blast ? 0 : fresh;
+        fresh = 0;
+        return t;
+    }
+};
+
+// Which of the street's cars are read now: `n` of them after the one read last, round and round, so each has its turn.
+inline std::vector<uint16_t> turns(std::vector<uint16_t> nets, uint16_t& last, size_t n) {
+    std::sort(nets.begin(), nets.end());
+    auto at = std::upper_bound(nets.begin(), nets.end(), last);
+    std::rotate(nets.begin(), at, nets.end());
+    if (nets.size() > n) nets.resize(n);
+    if (!nets.empty()) last = nets.back();
+    return nets;
 }
 
 // D2: a door's bit from how far it is open (0 shut, 1 fully open). The game's own "fully open" is over 0.99: a trunk or
