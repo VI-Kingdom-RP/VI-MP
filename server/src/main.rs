@@ -853,12 +853,12 @@ fn handle_in_batch(scripts: Option<&mut Scripts>, core: &mut Core, ins: Vec<Scri
                     core.tell_explosion(from, t, data);
                 }
             }
-            ScriptIn::VehicleDamage { from, net, generation, windows, tyres } => {
+            ScriptIn::VehicleDamage { from, net, generation, hit } => {
                 let Some(e) = core.entity_view(net).filter(|e| e.generation == generation) else { continue };
-                if core.hit_of_canceled_explosion(from, net) || rt.vehicle_damage_event(from, &e, windows, tyres) {
+                if core.hit_of_canceled_explosion(from, net) || rt.vehicle_damage_event(from, &e, &hit) {
                     core.hurt_canceled();
                 } else {
-                    core.deliver_veh_hit(from, net, generation, windows, tyres);
+                    core.deliver_veh_hit(from, net, generation, hit);
                 }
             }
             ScriptIn::PropSet { from, prop } => {

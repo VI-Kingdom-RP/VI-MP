@@ -1432,6 +1432,21 @@
       "example": "SetEntityDistanceCullingRadius(vehNetId, 800.0)"
     },
     {
+      "name": "GetPlayerWantedLevel",
+      "category": "Players & Identity",
+      "side": "server",
+      "origin": "fivem",
+      "params": [
+        {"name": "player", "type": "integer", "desc": "Server player ID."}
+      ],
+      "returns": [
+        {"name": "stars", "type": "integer", "desc": "0 to 5."}
+      ],
+      "summary": "The wanted stars a player's own game shows them.",
+      "notes": "0 for a client that does not say them (0.3.9 and older).",
+      "example": "print(GetPlayerWantedLevel(source))"
+    },
+    {
       "name": "SetPlayerRoutingBucket",
       "category": "Routing",
       "side": "server",
@@ -4774,9 +4789,9 @@
       "cancelable": true,
       "params": [
         {"name": "sender", "type": "integer", "desc": "Player server ID who broke them."},
-        {"name": "data", "type": "table", "desc": "{ hitGlobalId = vehicleNetId, owner = playerId, model = '0x...', posX, posY, posZ, windows = bits, tyres = bits }."}
+        {"name": "data", "type": "table", "desc": "{ hitGlobalId = vehicleNetId, owner = playerId, model = '0x...', posX, posY, posZ, windows = bits, tyres = bits, engineDamage, tankDamage }. engineDamage and tankDamage: health lost, 1.0 all of it."}
       ],
-      "summary": "Fired before windows or tyres a player broke on someone else's vehicle are broken for everyone; cancelable.",
+      "summary": "Fired before what a player shot on someone else's vehicle (windows, tyres, engine, petrol tank) reaches everyone; cancelable.",
       "notes": "VI:MP only. Damage a player does to a vehicle of their own does not raise it.",
       "example": "AddEventHandler('vehicleDamageEvent', function(sender, ev)\n    if ev.tyres ~= 0 then CancelEvent() end\nend)"
     },
