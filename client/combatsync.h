@@ -816,7 +816,6 @@ void step(Ped me, uint64_t now) {
         if (!ownerDead && t.tamed == 2) {  // its player lives and it did not die: as it was
             t.tamed = -1;
             tame(id, rm);
-            else ENTITY::SET_ENTITY_INVINCIBLE(rm.ped, TRUE);
         }
         GameCopy g;
         g.ped = rm.ped;
