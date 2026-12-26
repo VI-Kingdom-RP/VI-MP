@@ -137,9 +137,11 @@ vimp play 203.0.113.10:7788 --password P
 `vimp play` copies the client into `<larp>\mods` when it changed, then starts larp with the
 server, your name and freeroam. Graphics and controls are larp's own (its F10 menu and settings.ini): VI:MP does
 not set them. Intro movies are always skipped (the game's own `-skipToIIS`). The client stays in `mods`
-after (larp or VODKA opened on their own load it offline: F2 lists the servers). Only when another mod's
-`ViceHook.dll` or another multiplayer's client (AmericasM's `americasm.asi`, which cannot share a game with VI:MP) is
-there, a small `vimp mods-guard` takes VI:MP out again when the game closes and puts theirs back. Your
+after (larp or VODKA opened on their own load it offline: F2 lists the servers). VI:MP plays
+alone: any other mod, trainer or folder in `mods` waits in `mods.vimp-saved`, beside it, while the game runs, and a
+small `vimp mods-guard` puts it back when the game closes (after a crash, the launcher does the next time it opens).
+With other mods there the client leaves `mods` after the game too, so a game opened without VI:MP has only yours. If
+you update a mod while you play, the new one stays and the old one is kept in `mods.vimp-saved`. Your
 in-game settings stay. `vimp play --after-pid N` first waits for that process to close (what F2 > Servers uses).
 Freeroam ends the prologue and puts you at the server's spawn point. `--save` starts freeroam from your save,
 `--story` plays your save as it is. A launcher can call it with `--wait` and its own `LARP_*` variables, which are
@@ -163,7 +165,7 @@ in Explorer: send that file to whoever helps you (Discord, a GitHub issue). It h
 - `vimp-launcher.log`: what the launcher did, one line each: every Connect, every line `vimp play` said, when the
   game's process was seen and when it closed, every notice. It starts over past 1 MB (the previous one is kept as
   `vimp-launcher.old.log`).
-- `mods-guard.log` and `mods-installed.txt`: whether the guard saw the game and when it took the client out.
+- `mods-guard.log` and `mods-installed.txt`: whether the guard saw the game, what is set aside and when it was put back.
 - The newest `vimp-play-<profile>.log` files from the game folder (what the build printed while starting the game),
   the client's `vimp.ini` and newest logs (`client-vimp.log`, `client-vimp-switch.log`...), and the newest `.log` files
   of the build's `mods` folder (other mods', or an older VI:MP's). No `client-vimp.log` means the game never loaded the client.

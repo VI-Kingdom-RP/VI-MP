@@ -85,6 +85,9 @@ fn is_ours(name: &str) -> bool {
         || n.starts_with("vimp-") && [".log", ".txt", ".csv", ".jsonl", ".run"].iter().any(|e| n.ends_with(e))
 }
 
+/// The folder of the F8 console's binds and of the files its `exec` runs (client/console.h).
+pub const CONSOLE: &str = "vimp-console";
+
 /// Moves what an older client left in the layer's mods to the data folder. Of two files of one name (two layers had
 /// VI:MP, each with its settings) the one changed last is used and the other is kept in `old`. A file a game still
 /// holds stays for the next time. The names moved.
@@ -94,29 +97,40 @@ pub fn adopt(rt: &Runtime) -> Vec<String> {
     if std::fs::create_dir_all(&data).is_err() || same(&data, &rt.mods) {
         return Vec::new();
     }
+    let mut moved = bring(&rt.mods, &data, &data.join("old"), is_ours);
+    let console = rt.mods.join(CONSOLE);
+    if console.is_dir() && std::fs::create_dir_all(data.join(CONSOLE)).is_ok() {
+        moved.extend(bring(&console, &data.join(CONSOLE), &data.join("old").join(CONSOLE), |_| true));
+        let _ = std::fs::remove_dir(&console); // only when nothing stayed in it
+    }
+    moved.sort();
+    moved
+}
+
+/// Moves the files of `from` that `take` says to `to`; of two of one name, the one that loses goes to `old`.
+fn bring(from: &Path, to: &Path, old: &Path, take: fn(&str) -> bool) -> Vec<String> {
     let mut moved = Vec::new();
-    for e in std::fs::read_dir(&rt.mods).into_iter().flatten().flatten() {
+    for e in std::fs::read_dir(from).into_iter().flatten().flatten() {
         let name = e.file_name();
-        if !is_ours(&name.to_string_lossy()) || !e.path().is_file() {
+        if !take(&name.to_string_lossy()) || !e.path().is_file() {
             continue;
         }
-        let (src, dst, old) = (e.path(), data.join(&name), data.join("old"));
+        let (src, dst) = (e.path(), to.join(&name));
         let r = if !dst.exists() {
             move_file(&src, &dst)
         } else if changed(&src) >= changed(&dst) {
-            std::fs::create_dir_all(&old).and_then(|()| move_file(&dst, &old.join(&name))).and_then(|()| {
+            std::fs::create_dir_all(old).and_then(|()| move_file(&dst, &old.join(&name))).and_then(|()| {
                 move_file(&src, &dst).inspect_err(|_| {
                     let _ = move_file(&old.join(&name), &dst);
                 })
             })
         } else {
-            std::fs::create_dir_all(&old).and_then(|()| move_file(&src, &old.join(&name)))
+            std::fs::create_dir_all(old).and_then(|()| move_file(&src, &old.join(&name)))
         };
         if r.is_ok() {
             moved.push(name.to_string_lossy().into_owned());
         }
     }
-    moved.sort();
     moved
 }
 
@@ -143,14 +157,21 @@ pub fn date(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
-/// After going back to a VI:MP that keeps its files in the layer's mods: the player's settings go there too, and
-/// vimp.dll comes out (a client beside vimp.asi stays off anyway). The data folder keeps its copy.
+/// After going back to a VI:MP that keeps its files in the layer's mods: the player's settings and binds go there
+/// too, and vimp.dll comes out (a client beside vimp.asi stays off anyway). The data folder keeps its copy.
 pub fn hand_back(rt: &Runtime) -> std::io::Result<()> {
     let (from, to) = (current_ini(rt), rt.mods.join("vimp.ini"));
     if from.is_file() && from != to {
         std::fs::create_dir_all(&rt.mods)?;
         std::fs::copy(&from, &to)?;
         set_changed(&to, changed(&from))?;
+    }
+    let (from, to) = (dir(rt).join(CONSOLE), rt.mods.join(CONSOLE));
+    if from.is_dir() && !to.exists() {
+        std::fs::create_dir_all(&to)?;
+        for e in std::fs::read_dir(&from)?.flatten().filter(|e| e.path().is_file()) {
+            std::fs::copy(e.path(), to.join(e.file_name()))?;
+        }
     }
     let _ = std::fs::remove_file(rt.mods.join(crate::CLIENT)); // a game that holds it: it stays, off
     Ok(())
