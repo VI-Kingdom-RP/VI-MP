@@ -3020,7 +3020,7 @@ int l_get_vehicle_drivetrain(lua_State* L) {
         lua_pushstring(L, reason);
         return 2;
     }
-    lua_createtable(L, 0, 14);
+    lua_createtable(L, 0, 16);
     const std::pair<const char*, int> whole[] = {{"gear", r.gear}, {"nextGear", r.next}, {"gears", static_cast<int>(r.ratios.size())}};
     for (const auto& f : whole) { lua_pushinteger(L, f.second); lua_setfield(L, -2, f.first); }
     const std::pair<const char*, float> numbers[] = {
@@ -3030,10 +3030,22 @@ int l_get_vehicle_drivetrain(lua_State* L) {
     if (r.turbo >= 0) { lua_pushnumber(L, r.turbo); lua_setfield(L, -2, "turbo"); }
     lua_pushboolean(L, r.hasReverse); lua_setfield(L, -2, "hasReverse");
     lua_pushboolean(L, r.electric); lua_setfield(L, -2, "electric");
+    if (r.watched) { lua_pushnumber(L, r.wheelRpm); lua_setfield(L, -2, "wheelRpm"); }
+    lua_pushboolean(L, r.slipping); lua_setfield(L, -2, "slipping");
     lua_createtable(L, static_cast<int>(r.ratios.size()), 0);
     for (size_t i = 0; i < r.ratios.size(); ++i) { lua_pushnumber(L, r.ratios[i]); lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1)); }
     lua_setfield(L, -2, "ratios");
     return 1;
+}
+
+int l_set_vehicle_clutch(lua_State* L) {
+    const Entity v = entityOf(luaL_checkinteger(L, 1));
+    const float value = static_cast<float>(luaL_checknumber(L, 2));
+    const char* reason = g_env.setClutch ? g_env.setClutch(v, value) : "not available";
+    lua_pushboolean(L, !reason);
+    if (!reason) return 1;
+    lua_pushstring(L, reason);
+    return 2;
 }
 
 // Garage storage uses the same opaque VDF1 bytes as the built-in vehicle sync.
@@ -4271,6 +4283,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         {"SetVehicleTuningPart", l_set_vehicle_tuning_part},
         {"GetTuningPartSlot", l_get_tuning_part_slot},
         {"GetVehicleDrivetrain", l_get_vehicle_drivetrain},
+        {"SetVehicleClutch", l_set_vehicle_clutch},
         {"GetVehicleDeformationData", l_get_vehicle_deformation},
         {"SetVehicleDeformationData", l_set_vehicle_deformation},
         {"SetIdleCamEnabled", l_set_idle_cam_enabled},
@@ -4841,7 +4854,7 @@ void tick() {
     // In-game mode the game stays in front: keys count unless a page holds the keyboard (without keepInput).
     static bool wasFocused = false;
     const bool front = gameFocused(), taken = g_env.keysTaken && g_env.keysTaken();
-    const bool gameKeys = nui::ingame() ? front && !nui::keyboardTaken()
+    const bool gameKeys = nui::ingame() || nuisurf::launcherShown() ? front && !nui::keyboardTaken()
                                          : front || (nui::focused() && nui::keepingInput() && nui::helperFocused());
     const bool focused = keyheld::steady(gameKeys && !taken, wasFocused);
     // Keep the existing key mappings' focus and stale-key rules unchanged. A
