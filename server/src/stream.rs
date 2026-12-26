@@ -373,13 +373,19 @@ mod tests {
             std::fs::write(dir.join(format!("stream/addon/{name}.zft")), name).unwrap();
             res.push((name.to_string(), dir));
         }
+        // A car's texture bank keeps its own manifest entry and hash alongside the combined list.
+        std::fs::write(d.join("car-b/stream/paint.ttpf"), b"RDS5paint").unwrap();
         let mut log = Vec::new();
         let mut cache = HashCache::default();
         let i = StreamIndex::build(&res, Limits::default(), &mut cache, &mut log);
         assert!(log.iter().any(|l| l.contains("broken/stream/vehiclecontent.zmt: left out")), "{log:?}");
         assert!(log.iter().any(|l| l.contains("one list from car-a, car-b (1 vehicle(s) added to the first)")), "{log:?}");
         // One entry for the list, and every resource's other files.
-        assert_eq!(i.files.len(), 4);
+        assert_eq!(i.files.len(), 5);
+        let bank = i.files.iter().find(|f| f.path == "paint.ttpf").unwrap();
+        assert_eq!(bank.resource, "car-b");
+        assert_eq!(bank.sha, sha256::sha256(b"RDS5paint"));
+        assert!(i.by_hash.contains_key(&bank.sha));
         let f = i.files.iter().find(|f| f.path == "vehiclecontent.zmt").unwrap();
         let made = &i.made[&f.sha];
         assert_eq!((made.len() as u64, sha256::sha256(made)), (f.size, f.sha));

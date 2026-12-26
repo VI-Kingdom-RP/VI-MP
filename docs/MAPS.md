@@ -165,6 +165,11 @@ metadata files and the vehicles the others add. Its log says
 is left out, with the reason. The players' launcher and game need nothing new for it, but the launcher has to keep
 the `addon` folder (0.3.10 and later).
 
+A converted car can also ship a [texture bank](#texture-banks) such as `stream/paint.ttpf` if the model
+references its keys. The server lists the bank separately from the merged vehicle list. The client loads banks
+outside the model index, so check `vimp_stream.log` for the texture count. Neither the client model summary nor
+a server manifest entry confirms a bank loaded. Vehicle textures still need an in-game test.
+
 ### Streaming and data-file Lua API
 
 - **Server:** `GetStreamRevision()`, `GetStreamedFiles([resource])`, `GetStreamedVehicles()`,
