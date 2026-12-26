@@ -1495,6 +1495,7 @@ struct Remote : anim::CopyFight {
     // 2 does not (the motion states below then); whether it is on, and when its head is checked.
     int crouchTask = 0;
     bool crouchTaskOn = false;
+    int crouchTaskFails = 0;
     uint64_t crouchTaskCheckAt = 0, crouchTaskCheckUntil = 0;
     crouch::Verify crouchVerify;
     crouch::Keep crouchKeep;  // a crouched copy with an aim: its crouch given again and again
@@ -4268,6 +4269,7 @@ void forgetBodyPlayback(Remote& rm) {
     rm.crouchChecked = false;
     rm.crouchTask = 0;
     rm.crouchTaskOn = false;
+    rm.crouchTaskFails = 0;
     rm.crouchTaskCheckAt = rm.crouchTaskCheckUntil = 0;
     rm.crouchVerify = {};
     rm.crouchHold = {};
