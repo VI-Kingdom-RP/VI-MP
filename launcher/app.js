@@ -77,6 +77,10 @@
   const webview = window.chrome && window.chrome.webview;
   const mac = window.vimpPlatform === 'macos';
   if (mac) document.documentElement.classList.add('macos');
+  // Drawn inside the running game (F2, cli/src/ingame.rs) instead of in the launcher's window. The same page: what
+  // differs is what cannot be done with the game open, and the host answers for that (window.rs `game_rule`).
+  const inGame = window.vimpInGame === true;
+  if (inGame) document.documentElement.classList.add('ingame');
   const send = (m) => (window.ipc ? window.ipc.postMessage(JSON.stringify(m)) : webview ? webview.postMessage(m) : sample(m));
 
   // ---- languages ----
@@ -541,13 +545,14 @@
     if (mac) can = macCanPlay(s) && !st.session;
     if (starting()) return `<div class="connect no busy" id="connect" title="${esc(t('session.starting.hint'))}"><span>${esc(t('session.starting.btn'))}</span></div>`;
     if (playingOn(s)) return `<div class="connect no in" id="connect"><span>${esc(t('session.ingame.btn'))}</span></div>`;
+    if (can && st.restart && s && st.restart.addr === s.addr) return `<div class="connect again" id="connect"><span>${esc(t('ingame.again'))}</span><small>${esc(t('key.enter'))}</small></div>`;
     return `<div class="connect ${can ? '' : 'no'}" id="connect"><span>${esc(t(mac ? (can ? 'mac.play_vodka' : 'mac.play_unavailable') : !alive(s) ? 'detail.connect.noanswer' : can ? 'detail.connect' : 'detail.connect.full'))}</span><small>${can ? esc(t('key.enter')) : ''}</small></div>`;
   }
   // The footer's first words while a game of ours runs: what it is doing, and on which server.
   function sessionFooter() {
     const x = st.session;
     if (!x || !['starting', 'ingame', 'running'].includes(x.stage)) return '';
-    const name = x.name || x.addr || '';
+    const name = x.name || (st.servers.find((s) => s.addr === x.addr) || {}).name || x.addr || '';
     return `<span class="sess ${x.stage}" title="${esc(t(`session.${x.stage}.hint`))}"><i class="p"></i>${th(`session.${x.stage}`, { name })}</span>`;
   }
   // A Connect that must wait says why, once, instead of starting a second game.
@@ -556,6 +561,18 @@
     if (!starting() && !playingOn(s)) return false;
     window.vimp.notice({ kind: 'info', text: t(starting() ? 'session.starting.hint' : 'session.ingame.hint') });
     return true;
+  };
+
+  // In the game, Connect closes it and opens it again on the server: the first press says so, the second one does it.
+  const RESTART_WAIT = 6000;
+  const mustConfirm = (addr, name) => {
+    if (!inGame) return false;
+    const armed = st.restart && st.restart.addr === addr;
+    if (st.restart) clearTimeout(st.restart.timer);
+    st.restart = armed ? null : { addr, timer: setTimeout(() => { st.restart = null; if (st.view === 'all') drawDetail(); }, RESTART_WAIT) };
+    if (!armed) window.vimp.notice({ kind: 'info', text: t('ingame.restart', { name }) });
+    if (st.view === 'all') drawDetail();
+    return !armed;
   };
 
   // A server's name over its banner: long names get a smaller size (and at most two lines, see .photo h2),
@@ -1266,6 +1283,8 @@
   const suReach = (i) => i <= st.setup.step || [...Array(i).keys()].every(suOk);
   const suCanNext = () => !st.setup.pending && suOk(st.setup.step);
   function openSetup(manual) {
+    // The quick setup looks for the game and asks Windows for folders: the launcher's window does it.
+    if (inGame) { if (manual) window.vimp.notice({ kind: 'info', text: t('ingame.no.browse') }); return; }
     const v = st.info.settings || {};
     if (st.micOn) micTest(false);
     st.setupSeen = true;
@@ -1554,6 +1573,8 @@
   }
   function drawUpdate() {
     const u = st.update || {}, bar = $('#updbar');
+    // An update closes the game first: here the footer says there is one, and no more.
+    if (inGame) { bar.hidden = true; return; }
     const busy = ['downloading', 'installing', 'restarting'].includes(u.status);
     if (u.status === 'updated') {
       bar.hidden = false;
@@ -1688,6 +1709,7 @@
     if (!s || !alive(s) || s.players >= s.slots || waitForGame(s)) return;
     const password = $('#join-pw');
     if (s.locked && (!password || !password.value)) { password?.focus(); return window.vimp.notice({ kind: 'info', text: t('toast.password', { name: s.name }) }); }
+    if (mustConfirm(s.addr, s.name)) return;
     startJoin(s);
     const payload = { cmd: 'play', launcherLanguage: pickLang(I18N.pref), id: s.id, serverName: s.name, resources: (s.resources || []).join('\n') };
     if (s.locked) {
@@ -1798,7 +1820,7 @@
   const direct = () => {
     if (mac) return;
     const a = $('#direct').value.trim();
-    if (!a || waitForGame(null)) return;
+    if (!a || waitForGame(null) || mustConfirm(a, a)) return;
     toggleDirect(false);
     startJoin({ name: a, addr: a, resources: [] });
     send({ cmd: 'direct', launcherLanguage: pickLang(I18N.pref), addr: a, serverName: a });
@@ -1877,7 +1899,7 @@
       if (tg.closest('#h-save')) return saveHost(false);
       if (tg.closest('#h-start')) return saveHost(true);
       if (tg.closest('#h-stop')) return send({ cmd: 'host_stop' });
-      if (tg.closest('#h-play')) { const h = st.info.hosting; if (waitForGame(null)) return; return send({ cmd: 'play', launcherLanguage: pickLang(I18N.pref), id: `127.0.0.1:${h.port}`, password: f.password || '' }); }
+      if (tg.closest('#h-play')) { const h = st.info.hosting; if (waitForGame(null) || mustConfirm(`127.0.0.1:${h.port}`, h.name)) return; return send({ cmd: 'play', launcherLanguage: pickLang(I18N.pref), id: `127.0.0.1:${h.port}`, password: f.password || '' }); }
       if (tg.closest('#h-showpw')) { const i = $('#h-password'); i.type = i.type === 'password' ? 'text' : 'password'; tg.closest('#h-showpw').textContent = t(i.type === 'password' ? 'host.password.show' : 'host.password.hide'); return; }
       if (tg.closest('#h-adv')) { readHost(); f.errors = {}; f.advOpen = st.advOpen = !f.advOpen; return drawHost(); }
       if (tg.closest('#h-advreset')) { const a = f.advanced || { tickHz: [10, 20, 30], range: [50, 300, 1000] }; $('#h-hz').value = a.tickHz[1]; $('#h-range').value = a.range[1]; return; }
@@ -1980,6 +2002,10 @@
       return;
     }
     if (e.key === 'Escape' && !$('#modemenu').hidden) { toggleModes(false); return; }
+    // Nothing of the page's is open: Escape goes back to the game.
+    if (inGame && e.key === 'Escape' && $('#profiles').hidden && !st.confirm && !(e.target.closest && e.target.closest('#addsrv'))) {
+      return send({ cmd: 'win', what: 'close' });
+    }
     if (e.target.id === 'new-profile') {
       if (e.key === 'Enter' && e.target.value.trim()) { send({ cmd: 'profile', name: e.target.value.trim() }); $('#profiles').hidden = true; }
       if (e.key === 'Escape') $('#profiles').hidden = true;

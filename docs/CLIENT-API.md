@@ -203,6 +203,7 @@ The default timeout is 5,000 ms unless the server replicates `vimp_callback_time
 | `RestoreVehicleTuning(vehicle, token)` | Target vehicle, capture token | `true` or `nil, reason` | Submit an equipment difference for the same model, kit and preset. |
 | `ReleaseVehicleTuning(token)` | Capture token | Boolean | Discard a capture. Returns false for an unknown token. |
 | `GetVehicleDrivetrain(vehicle)` | Vehicle handle | Table or `nil, reason` | Read [the engine and the gearbox](#vehicle-drivetrain): gear, ratios, maximum rpm, load, temperature. Read-only. |
+| `SetVehicleClutch(vehicle, clutch)` | Vehicle handle, `0.0` open to `1.0` engaged | `true` or `false, reason` | Holds [the clutch](#vehicle-drivetrain) there for 250 ms: call it every frame to keep it. `1.0` gives it back to the game, which closes it by itself. One vehicle at a time. |
 | `GetVehicleDeformationData(vehicle)` | Vehicle handle | Binary Lua string or `nil, reason` | Capture the current body shape in [VDF1](PROTOCOL.md#vehicle-deformation). |
 | `SetVehicleDeformationData(vehicle, data)` | Vehicle handle, binary string from the getter | `true` or `false, reason` | Restore the shape on a local vehicle or one this client controls. See [Vehicle deformation](#vehicle-deformation). |
 | `VimpBuildingDoor(entity [, mode [, expectedDoorId [, ratio]]])` | `entity: entity`, `mode?: 'read' \| 'unlock' \| 'lock' \| 'clear' \| 'move'` (default `'read'`), `expectedDoorId?: integer` (64-bit door ID filter, `0` = any), `ratio?: number` (target open ratio for `'move'`, default `0.0`) | `doorId: integer, locked: boolean, openRatio: number` (or nothing if entity is not a building door) | **VI:MP extension:** inspects or controls a GTA VI building door purely via game natives (`GetDoorFromEntity`, `RequestSetDoorFlags`, `ClearDoorFlagsRequest`, `IsLockedDoor`, `GetDoorOpenRatio`, `SetDoorOpenRatio`, `CloseDoor`). Local to this client. |
@@ -303,6 +304,8 @@ game build.
 | `gears`, `hasReverse` | integer, boolean | Forward gears, and whether there is a reverse |
 | `ratios`, `finalDrive` | array of numbers, number | Ratio of each forward gear, and the final drive |
 | `clutch` | number | `1` engaged, `0` open |
+| `slipping` | boolean | The clutch slips: the engine and the wheels turn at different speeds |
+| `wheelRpm` | number or `nil` | The engine speed the wheels ask for in the current gear, equal to `rpm` once the clutch holds. Only for the last vehicle given to `SetVehicleClutch` |
 | `rpm`, `idleRpm`, `maxRpm` | number | Engine speed now, at idle, and its maximum |
 | `load` | number | Engine load as the game keeps it, about -0.9 at idle and 1 at full throttle; the sum when there is more than one engine |
 | `temperature` | number | Engine temperature in Celsius; the mean when there is more than one engine |
@@ -321,6 +324,22 @@ The same data under FiveM's names, `0` when the vehicle cannot be read:
 | `GetVehicleGearRatio(vehicle, gear)` | Ratio of a forward gear, without the final drive; `0.0` for any other |
 
 `GetVehicleTurboPressure` is not offered: the game keeps the level of the turbo's sound, not a pressure.
+
+`SetVehicleClutch(vehicle, clutch)` holds the clutch of one vehicle, for a clutch pedal in a manual gearbox. With it open
+the engine revs freely and the car gets no drive. Let go (`1.0`, or 250 ms without a call) and the game closes it in about
+0.1 to 0.2 s. A call for another vehicle lets go of the one before. It returns `false` and a reason for a vehicle
+that cannot be read or has no clutch, a value outside 0 to 1, or another game build. It is local: nothing is sent to other players.
+
+```lua
+-- Hold the mouse's back button to open the clutch.
+CreateThread(function()
+    while true do
+        Wait(0)
+        local vehicle = GetVehiclePedIsIn(PlayerPedId(), false)
+        if vehicle ~= 0 and IsRawKeyDown(0x05) then SetVehicleClutch(vehicle, 0.0) end
+    end
+end)
+```
 
 ### Vehicle tuning
 
@@ -799,7 +818,7 @@ end)
 
 ### Resource settings in F2
 
-Client Lua can add personal preferences to the existing F2 menu:
+Client Lua can add personal preferences to the in-game settings menu (Shift + F2):
 
 ```lua
 local showPanel = true
@@ -1119,7 +1138,7 @@ Located in `<game-layer>\mods\vimp.ini` beside `vimp.asi` (see `client/vimp.ini.
 | `personal_pages` | `1` | `0` \| `1` | Enable/disable personal HUD pages from `resources.vimp.app`. |
 | `theme` | *(last installed)* | name \| `none` | Active personal UI color theme. |
 | `console` / `console_key` | `1` / `F8` | bool / key | Enable/key for the F8 developer console. |
-| `menu_key` | `F2` | key | In-game VI:MP settings menu key. |
+| `menu_key` | `F2` | key | Opens the launcher in the game; with Shift, the settings menu. |
 | `players_key` | `F3` | key | Player list key (the list is on while the server runs `playerlist`). |
 | `debug` / `debug_key` | `0` / `F11` | bool / key | Debug panel & test commands toggle/key. |
 | `prompt_debug` | `0` | `0` \| `1` | Log native prompt diagnostics and label hashes. |
