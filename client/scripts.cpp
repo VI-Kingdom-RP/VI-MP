@@ -201,6 +201,7 @@ bool g_enabled = true;
 bool g_latent = false;
 latent::Outbox g_latentOut;
 latent::Inbox g_latentIn;
+script_sandbox::Memory g_luaMemory;  // of every resource together; before g_vms, whose states count in it
 std::vector<std::unique_ptr<Vm>> g_vms;
 resource_draw::Frame g_drawFrame;
 resource_settings::Registry g_settings;
@@ -1081,6 +1082,36 @@ bool refusedNative(uint64_t id) {
     return false;
 }
 
+// Natives that would last beyond the server the player is on, or only harm: the story's save and statistics, the photos
+// on the player's disk, the game's own crash and network-failure calls, its report menu and its settings from the cloud.
+// A resource that calls one gets what a failed call gives (nothing, 0 or false) and goes on; the log says it once each.
+constexpr uint64_t kKeptFromScripts[] = {
+    0x25B9A814D864F969ull,  // _QUEUE_SAVEGAME_OPERATION
+    0xCD98285EC4AEF8CAull,  // STAT_ID_SET_BOOL
+    0xEF3A1097B7E42095ull,  // STAT_ID_SET_FLOAT
+    0x6A19A1115B220A20ull,  // STAT_ID_SET_INT
+    0x5C29F6C6B5B81C71ull,  // _STAT_ID_INCREMENT_FLOAT
+    0xFB320DA195FE7B16ull,  // _STAT_ID_INCREMENT_INT
+    0xFB5814D79144F589ull,  // STAT_SET_CHEAT_IS_ACTIVE
+    0x8949756EA89C6027ull,  // SAVE_HIGH_QUALITY_PHOTO
+    0x8FF02DDB3D89C6BEull,  // VI_CRASH_NOW_INT
+    0x2F379AA0F02C1306ull,  // VI_CRASH_NOW_STRING
+    0x12B59CE98E74147Full,  // NETWORK_BAIL
+    0x450048896ACC781Dull,  // OPEN_REPORTUGC_MENU
+    0x62D6FDFEA82F839Eull,  // SET_CLOUD_SETTINGS_OVERRIDE
+};
+
+bool keptFromScripts(const NativeDef* d) {
+    static std::set<uint64_t> said;
+    for (uint64_t k : kKeptFromScripts) {
+        if (k != d->id) continue;
+        if (said.insert(k).second)
+            logLine(std::string("scripts: ") + d->name + " is kept from resources (docs/SECURITY.md): the call did nothing");
+        return true;
+    }
+    return false;
+}
+
 void forgetBlip(Vm* vm, int handle) {
     auto it = vm->blips.find(handle);
     if (it == vm->blips.end()) return;
@@ -1149,6 +1180,12 @@ constexpr uint64_t kWarpIntoVehicle = 0xEE3A097B6582F6EBull;  // TASK_WARP_PED_I
 int callTyped(lua_State* L, const NativeDef* d, int first, Vm* owner = nullptr) {
     // Before anything is pushed or allocated, so the Lua error jumps over nothing.
     if (refusedNative(d->id)) return luaL_error(L, "%s is not available: it hangs the game with these arguments", d->name);
+    if (keptFromScripts(d)) {
+        if (d->ret == '-') return 0;
+        if (d->ret == 'b') lua_pushboolean(L, 0);
+        else lua_pushinteger(L, 0);
+        return 1;
+    }
     if (g_env.pedTakesOrders && givesOrder(d) && !g_env.pedTakesOrders(entityOf(lua_tointeger(L, first)))) return 0;
     if (d->id == kSetEntityHealth && g_env.takesHealth && !g_env.takesHealth(entityOf(lua_tointeger(L, first)))) return 0;
     if (setsWorld(d->name)) g_worldTouchedAt.store(GetTickCount64(), std::memory_order_relaxed);
@@ -4097,6 +4134,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
     lua_State* L = luaL_newstate();
     vm->L = L;
     Vm* raw = vm.get();
+    script_sandbox::limitMemory(L, g_luaMemory);
     script_sandbox::open(L);
     // msgpack, json
     lua_newtable(L);

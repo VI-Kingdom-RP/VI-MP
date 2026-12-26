@@ -905,6 +905,9 @@ int settingTest() {
         assert(not pcall(RegisterVimpSetting, "a", "Label", "number", false))
         assert(not pcall(RegisterVimpSetting, "a", "Label", "boolean", 1))
         assert(not pcall(GetVimpSetting, "missing"))
+        -- kept from resources: the call does nothing and the script goes on
+        assert(StatIdSetInt(1, 2) == false and QueueSavegameOperation(0) == false and ViCrashNowInt(1) == nil)
+        assert(Citizen.InvokeNative(0x25B9A814D864F969, 0) == false)
         assert(not pcall(SetResourceKvp, "__vimp_setting:show", "1"))
         assert(not pcall(GetResourceKvpString, "__vimp_setting:show"))
         RegisterVimpSetting("show", "Show panel", "boolean", false)

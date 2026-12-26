@@ -201,6 +201,12 @@ Server resources can send Lua scripts and HTML pages to the players' games, as i
   after you have seen where it goes. What you write goes to that server and is not encrypted on the way.
 - Natives called from scripts get copies of the strings they are given and only their own result buffers, and a
   native that returns text is read only from readable memory.
+- **Some natives are kept from resources**, in any language (`kKeptFromScripts`, `client/scripts.cpp`): saving the
+  story's game, writing its statistics, marking it as cheated, saving photos to the player's disk, the game's own crash
+  and network-failure calls, its report menu and its settings from the cloud. The call does nothing, gives nothing, 0 or
+  false, and the log says so once.
+- The Lua of every resource together holds at most 1 GB, as its JavaScript does. Past it a script gets Lua's "not enough
+  memory" error, and the player's PC keeps its own.
 - A client resource can [take a photo of the game frame](CLIENT-API.md#game-frame-capture) without opening a
   page or asking for confirmation. It can include game HUD text and other content already rendered into the
   game. The API does not capture the desktop or upload anything by itself. A resource can forward the image
@@ -246,7 +252,13 @@ What a server's client files look like on the way and in the cache (`proto/src/s
   that player, in VI:MP or in FiveM. What must stay secret belongs in server scripts, which are never sent.
 - A client older than `HELLO_SEAL` is still sent the file key in the clear, as before.
 
-Pages run in WebView2 (`cli/src/nui.rs`), which also checks resource names and page paths. Even so, only join
+Pages run in WebView2 (`cli/src/nui.rs`), which also checks resource names and page paths. A page cannot download a file
+to the player's disk (0.3.10-beta.2 and before could, into the Downloads folder, without asking), and the links it hands
+to the player's browser are at most one a second and six a minute.
+
+What a page can still do: it can send requests to any address, the programs that listen on the player's PC and the
+devices of their network included. It reads an answer only where the other side allows it, as any web page. A Lua script that never ends freezes the game until the player closes it (JavaScript and
+C# are stopped after 10 seconds). Even so, only join
 servers you trust, as with any game that runs server-provided scripts. Server-side resources are code the server's
 owner chose to run, with the server's rights.
 

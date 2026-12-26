@@ -855,6 +855,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
             open_external(&url);
             false
         })
+        .with_download_started_handler(|url, _path| {
+            // A page must not put files on the player's disk: the window is not even one they see.
+            eprintln!("vimp nui: a page's download was refused: {:?}", url.chars().take(200).collect::<String>());
+            false
+        })
         .with_devtools(std::env::var_os("VIMP_NUI_DEVTOOLS").is_some())
         .with_url("http://nui.localhost/");
     // In-game mode: the window is off-screen, so Chromium must not count it as hidden (it would stop drawing and
@@ -1927,19 +1932,34 @@ fn is_own_page(url: &str) -> bool {
     })
 }
 
-/// Hands an allowed address to Windows, at most one a second (a page cannot open a flood of tabs).
+/// How many addresses the pages may hand to Windows: one a second, and OPENS_PER_MINUTE in any minute.
+#[derive(Default)]
+struct OpenGate(std::collections::VecDeque<std::time::Instant>);
+
+const OPENS_PER_MINUTE: usize = 6;
+
+impl OpenGate {
+    fn pass(&mut self, now: std::time::Instant) -> bool {
+        while self.0.front().is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(60)) {
+            self.0.pop_front();
+        }
+        if self.0.len() >= OPENS_PER_MINUTE || self.0.back().is_some_and(|t| now.duration_since(*t) < Duration::from_secs(1)) {
+            return false;
+        }
+        self.0.push_back(now);
+        true
+    }
+}
+
+/// Hands an allowed address to Windows, as often as `OpenGate` lets it (a page cannot open a flood of tabs).
 fn open_external(url: &str) {
-    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    static GATE: Mutex<OpenGate> = Mutex::new(OpenGate(std::collections::VecDeque::new()));
     if !external_link_allowed(url) {
         eprintln!("vimp nui: not opening {:?}: only https, http and discord links", url.chars().take(200).collect::<String>());
         return;
     }
-    {
-        let mut last = LAST.lock().unwrap();
-        if last.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
-            return;
-        }
-        *last = Some(std::time::Instant::now());
+    if !GATE.lock().unwrap().pass(std::time::Instant::now()) {
+        return;
     }
     if !crate::window::open_url(url) {
         eprintln!("vimp nui: Windows could not open {url}");
@@ -3169,6 +3189,16 @@ mod tests {
         for bad in ["a", "My-hud", "-a", "a.b", "a/b", &"x".repeat(49)] {
             assert!(!valid_personal_name(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_page_opens_a_few_addresses_a_minute() {
+        let (mut gate, start) = (OpenGate::default(), std::time::Instant::now());
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        assert!(gate.pass(at(0)) && !gate.pass(at(900)) && gate.pass(at(1000)));
+        let more = (2..60).filter(|s| gate.pass(at(s * 1000))).count();
+        assert_eq!(more, OPENS_PER_MINUTE - 2);
+        assert!(gate.pass(at(60_000)) && !gate.pass(at(60_500)));
     }
 
     #[test]

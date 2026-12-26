@@ -140,7 +140,7 @@ The frames on the socket are `u32 length`, then `u8 kind` and its fields (each `
 ### Links out of a page
 
 A page cannot open a browser window of its own. `window.open(url)`, a link with `target="_blank"`, or
-`window.invokeNative('openUrl', url)` hands the address to Windows instead (as the launcher's links do), so a
+`window.invokeNative('openUrl', url)` hands the address to Windows instead (as the launcher's links do; at most one a second and six a minute), so a
 Discord invite opens the Discord app, or the default browser if Discord is not installed:
 
 ```js
