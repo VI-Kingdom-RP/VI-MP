@@ -183,6 +183,14 @@ impl StreamIndex {
                 if !is_early_addon(&file.path) {
                     return Err(format!("put {name} directly under addon/"));
                 }
+                if name.ends_with(".zft") {
+                    use std::io::Read;
+                    let mut header = [0u8; 0x110];
+                    std::fs::File::open(&file.disk).and_then(|mut f| f.read_exact(&mut header)).map_err(|e| format!("{name}: {e}"))?;
+                    if !fragment_root(&header, file.size) {
+                        return Err(format!("{name} has an invalid RSC8 header or drawable array"));
+                    }
+                }
                 if let Some(model) = name.strip_suffix("_vehicleinfo.zmt") {
                     let data = std::fs::read(&file.disk).map_err(|e| format!("{name}: {e}"))?;
                     if sha256::sha256(&data) != file.sha {
@@ -340,6 +348,31 @@ impl StreamIndex {
     }
 }
 
+/// Loose resources have a 16-byte prefix. Virtual pointers start at the following byte.
+fn resource_length(header: &[u8], size: u64) -> Option<usize> {
+    if header.len() < 16 || !header.starts_with(b"RSC8") || header[4] == 0 || header[5..8] != [0x1f, 0, 0] {
+        return None;
+    }
+    let system = u32::from_le_bytes(header[8..12].try_into().ok()?);
+    let graphics = u32::from_le_bytes(header[12..16].try_into().ok()?);
+    let length = system & 0x7fff_fff0;
+    if ((system & 15) << 4 | (graphics & 15)) != u32::from(header[4]) || 16 + u64::from(length) + u64::from(graphics & !15) != size {
+        return None;
+    }
+    Some(length as usize)
+}
+
+/// A fragment's drawable pointer must cover the whole array, never a name string in the root.
+/// The 0x100-byte root and 0x110-byte entries follow vicerpf's docs/FORMAT.md, Type 3.
+fn fragment_root(header: &[u8; 0x110], size: u64) -> bool {
+    let Some(length) = resource_length(header, size) else { return false };
+    let root = &header[16..];
+    let address = u64::from_le_bytes(root[0x18..0x20].try_into().unwrap());
+    let count = u16::from_le_bytes(root[0x30..0x32].try_into().unwrap());
+    count != 0 && (0x5000_0100..0x6000_0000).contains(&address) && address % 16 == 0
+        && address - 0x5000_0000 + 0x110 * u64::from(count) <= length as u64
+}
+
 /// Basic identity check for decoded PRD0 data. Check candidate preset records in instance blocks only.
 /// The authoring tool must validate the records and their companion files.
 fn model_records(data: &[u8], model: u32) -> Option<HashSet<u32>> {
@@ -351,6 +384,12 @@ fn model_records(data: &[u8], model: u32) -> Option<HashSet<u32>> {
         }
         data.get(start..start.checked_add(size)?)
     }
+    let data = if data.starts_with(b"RSC8") {
+        let length = resource_length(data, data.len() as u64)?;
+        data.get(16..16 + length)?
+    } else {
+        data
+    };
     if data.len() < 0x50 || &data[16..24] != b"0DRP\x7a\0\0\0" {
         return None;
     }
@@ -527,9 +566,14 @@ mod tests {
             let addon = root.join("stream/pack/addon");
             fs::create_dir_all(&addon).unwrap();
             fs::write(root.join("fxmanifest.lua"), format!("fx_version 'cerulean'\nvehicle_addon '{id}'\n")).unwrap();
-            for ext in [".zft", "_mid.zft", "_hi.zft", ".ttpf"] {
-                fs::write(addon.join(format!("{id}{ext}")), id).unwrap();
+            let mut fragment = vec![0; 0x220];
+            fragment[..16].copy_from_slice(b"RSC8\x62\x1f\0\0\x16\x02\0\0\x02\0\0\0");
+            fragment[0x28..0x30].copy_from_slice(&0x5000_0100u64.to_le_bytes());
+            fragment[0x40] = 1;
+            for ext in [".zft", "_mid.zft", "_hi.zft"] {
+                fs::write(addon.join(format!("{id}{ext}")), &fragment).unwrap();
             }
+            fs::write(root.join(format!("stream/{id}.ttpf")), id).unwrap();
             let mut info = vec![0u8; 96 + 0x90];
             info[16..20].copy_from_slice(b"0DRP");
             for (offset, word) in [
@@ -577,8 +621,23 @@ mod tests {
         assert!(build(&resources[..2], limits).1.contains("already registered"));
         fs::write(&path, &original).unwrap();
         let folder = a.dir.join("stream/pack/addon");
+        let hi = folder.join("new-sedan_hi.zft");
+        let good = fs::read(&hi).unwrap();
+        let mut bad = good.clone();
+        bad[0x28..0x30].copy_from_slice(&0x5000_0060u64.to_le_bytes());
+        fs::write(&hi, &bad).unwrap();
+        let (malformed, log) = build(&resources[..2], limits);
+        assert_eq!(malformed.revision, ordinary.revision);
+        assert!(log.contains("invalid RSC8 header or drawable array"));
+        fs::write(&hi, good).unwrap();
         let definition = folder.join("new-sedan_vehicleinfo.zmt");
         let mut collision = fs::read(&definition).unwrap();
+        let mut wrapped = b"RSC8\x01\x1f\0\0\xf0\0\0\0\x01\0\0\0".to_vec();
+        wrapped.extend_from_slice(&collision);
+        fs::write(&definition, &wrapped).unwrap();
+        assert_eq!(build(&resources[..2], limits).0.files.len(), one.files.len());
+        wrapped[8] = 0;
+        assert!(model_records(&wrapped, joaat("new-sedan")).is_none());
         collision[104..108].copy_from_slice(&joaat("new-coupe_kit").to_le_bytes());
         fs::write(&definition, collision).unwrap();
         let (conflict, log) = build(&resources, limits);

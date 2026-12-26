@@ -189,7 +189,10 @@ is omitted. Inspect the server log for `vehicle_addon stream left out` and check
 Stopping the resource rebuilds the list without it. Rejoin from the launcher for a clean test after changes.
 
 This experimental path checks the list structure, two common definition names and a candidate model preset
-in a decoded PRD0 v122 file. It rejects shared preset or referenced kit IDs across declared add-ons.
+in a decoded PRD0 v122 file, with or without a loose RSC8 header. All three fragments must have an
+RSC8 header with consistent sizes and a drawable array within the virtual segment. This checks
+the [documented root layout](https://github.com/0x000NULL/vicerpf/blob/5cd1f9806bdfc3ed7de1d45b9a544567e201e6a6/docs/FORMAT.md#L894-L913).
+It rejects shared preset or referenced kit IDs across declared add-ons.
 It cannot check identities inside original game files. The author must verify base completeness, kit, handling, physics, dependencies
 and the actual spawn in game. Do not use a list containing only custom models or a JSON sidecar renamed to
 `.zmt`. Older servers ignore the directive and can still stream its files, so check server support first.
