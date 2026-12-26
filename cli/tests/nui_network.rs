@@ -45,6 +45,12 @@ addEventListener('message', async e => {
 say('ready');
 </script></body></html>"#;
 
+/// Whether this PC's WebView2 asks. 158 (GitHub's runners, 2026-12-25) holds the request and asks nobody; 159 asks.
+fn webview_asks() -> bool {
+    let version = wry::webview_version().unwrap();
+    version.split('.').next().unwrap().parse::<u32>().unwrap() >= 159
+}
+
 /// A web server on every address of this PC: its port and the request lines it got.
 fn device() -> (u16, Arc<Mutex<Vec<String>>>) {
     let l = TcpListener::bind("0.0.0.0:0").unwrap();
@@ -108,6 +114,16 @@ fn a_page_reaches_the_players_pc_only_when_allowed() {
     page(&mut h);
     let mut hosts = vec![format!("127.0.0.1:{port}"), format!("localhost:{port}")];
     hosts.extend(lan.filter(|ip| ip.starts_with("192.168.") || ip.starts_with("10.")).map(|ip| format!("{ip}:{port}")));
+    if !webview_asks() {
+        for host in &hosts {
+            for how in ["fetch", "ws", "frame", "worker", "blank", "data"] {
+                go(&mut h, how, host, "held");
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        assert!(got.lock().unwrap().is_empty(), "nothing reaches it: {:?}", got.lock().unwrap());
+        return;
+    }
     for host in &hosts {
         for (how, end) in [("fetch", "refused"), ("ws", "closed"), ("frame", "loaded"), ("worker", "refused"), ("blank", "refused"), ("data", "tried")] {
             go(&mut h, how, host, "blocked");
@@ -156,7 +172,9 @@ fn a_dui_never_reaches_the_players_pc() {
     assert_eq!(said(&mut h), "ready");
     for (how, end) in [("fetch", "refused"), ("ws", "closed"), ("frame", "loaded")] {
         h.send(TO_DUI_MESSAGE, &["1", &format!(r#"{{"how":"{how}","host":"127.0.0.1:{port}","tag":"{how}"}}"#)]);
-        assert_eq!(said(&mut h), end);
+        if webview_asks() {
+            assert_eq!(said(&mut h), end);
+        }
     }
     h.send(TO_DUI_URL, &["1", &format!("http://127.0.0.1:{port}/gone")]);
     assert_eq!(h.next(FROM_DUI_FAILED)[0], "1");

@@ -2872,7 +2872,8 @@ const SURFACE_BROWSER_ARGS: &str = " --disable-backgrounding-occluded-windows --
 
 /// Chromium asks before a page reaches the player's PC or network (Local Network Access): WebView2 has it, turned off by
 /// a switch of its own, and hands the question to nui_media.rs. The pages without a player to ask (CreateDui) are
-/// refused. A WebView2 too old for it ignores this. cli/tests/nui_network.rs tells when a new one stops asking.
+/// refused. WebView2 158 holds such a request for good and asks nobody, 159 asks; one too old for the check ignores this.
+/// cli/tests/nui_network.rs tells when a new one stops asking.
 const ASK_LOCAL_NETWORK: &str = " --enable-features=msWebViewAllowLocalNetworkAccessChecks,\
 LocalNetworkAccessChecks:LocalNetworkAccessChecksWarn/false,LocalNetworkAccessChecksWebSockets";
 

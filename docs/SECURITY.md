@@ -260,7 +260,8 @@ to the player's browser are at most one a second and six a minute.
 (a router, a camera, a printer) waits until the player allows it in the F2 menu, for that server and that resource
 ([NUI.md](NUI.md#the-players-own-network)). It covers requests, WebSockets, frames and workers. The pages of `CreateDui`
 have no player to ask and are refused. Chromium does the check (its Local Network Access, which WebView2 has turned off
-and `ASK_LOCAL_NETWORK` in `cli/src/nui.rs` turns on), so a WebView2 too old to have it does not ask. The switch is not
+and `ASK_LOCAL_NETWORK` in `cli/src/nui.rs` turns on), so a WebView2 too old to have it does not ask. WebView2 158 holds the
+request and never asks: nothing gets out, and the page waits until the player's WebView2 updates itself (159 asks). The switch is not
 documented by Microsoft: `cli/tests/nui_network.rs` fails if a new WebView2 stops asking. On a server that is itself on
 the player's PC or network nobody is asked, as its pages fetch from it. A DUI may not open such an address either, but
 one sent to a site whose name leads there, or that is redirected there, still sends that one request.
