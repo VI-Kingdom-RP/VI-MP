@@ -68,7 +68,7 @@ pub fn surface_bytes(width: u32, height: u32) -> usize {
 
 // Bound externally supplied CEF frames before making a mapping or allocating staging. Accept 8K UHD
 // and DCI, but not a full 16k-square allocation just because the device supports that texture size.
-const MAX_DIRECT_PIXELS: usize = 8192 * 4320;
+pub(crate) const MAX_DIRECT_PIXELS: usize = 8192 * 4320;
 const MAX_TEXTURE_DIMENSION: u32 = 16384;
 
 struct FrameLayout {
