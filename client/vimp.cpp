@@ -1542,6 +1542,7 @@ struct MyVehicle {
     bool haveAng = false;
     uint64_t parkAsked = 0;  // when we told the server we leave it parked (KIND_PARK); 0: not yet
     bool deleted = false;    // a script of the server's deleted it (GONE for one of ours): goes at the next step
+    uint64_t unnamedAt = 0;  // connected and still without an entity since then, or since we last claimed it again
 };
 std::map<uint16_t, MyVehicle> g_myVehicles;  // by our own number for it (the CLAIM's local)
 // The mirror's copy of our vehicle `local`.
@@ -2129,6 +2130,23 @@ void claimAnew(uint16_t local) {
 void askWheel(uint16_t net) {
     std::vector<uint8_t> body{static_cast<uint8_t>(net & 0xFF), static_cast<uint8_t>(net >> 8), static_cast<uint8_t>(-1), 1};
     sendBlob(12, body);  // KIND_SEAT_REQUEST: the wheel, taking the car
+}
+
+// A car of ours the server has given no entity: it refuses a claim past the player's limit without a word, and nobody
+// asked again, so its driver rode along the road on nothing for everyone else (a motorbike on Staging, 2026-12-26: over
+// a minute). Asked again every 3 s.
+void claimAgain(uint16_t local, MyVehicle& mv, uint64_t now) {
+    if (mv.net) {
+        mv.unnamedAt = 0;
+        return;
+    }
+    for (auto& [net, r] : g_reclaim)
+        if (r.local == local) return;  // asked back under its old entity: reclaimStep's
+    if (!mv.unnamedAt) mv.unnamedAt = now;
+    if (now - mv.unnamedAt < 3000) return;
+    mv.unnamedAt = now;
+    logf("our vehicle %u: the server gave it no entity in 3 s, the others do not see it: claimed again", local);
+    claimAnew(local);
 }
 
 // Entities that never came back (an older server, or it was removed): claimed anew.
@@ -2751,6 +2769,14 @@ void onItem(const Item& it, uint64_t now) {
             }
             auto mv = g_myVehicles.find(it.local);
             if (mv != g_myVehicles.end()) {
+                if (mv->second.net && mv->second.net != it.net) {  // claimed twice (claimAgain): the first answer stands
+                    Item gone;
+                    gone.kind = ITEM_GONE;
+                    gone.net = it.net;
+                    g_relSend.push(gone);
+                    logf("our vehicle %u is entity %u already: entity %u let go", it.local, mv->second.net, it.net);
+                    break;
+                }
                 mv->second.net = it.net;
                 // Its maker drives it until the server says otherwise (it sends OWNER only on a hand-over): without
                 // this, a SEAT line first would leave it at "owner server" in ents and the log.
@@ -8632,6 +8658,7 @@ void sendStage2(Ped me, uint64_t now) {
             it = g_myVehicles.erase(it);
             continue;
         }
+        if (connected) claimAgain(local, mv, now);
         Pose vp;
         vp.pos[0] = at.x;
         vp.pos[1] = at.y;

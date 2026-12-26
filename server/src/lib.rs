@@ -3160,8 +3160,15 @@ impl Core {
                 } else {
                     0
                 };
-                let limit = if npc { self.cfg.npc_max.min(MAX_NPC_CLAIMS) } else { MAX_CLAIMS + extra_veh };
+                // A car somebody gets into (numbered up to 250; shared traffic from 0x5000) still fits when the cars
+                // handed to them have filled the limit: refused, the others would see its driver ride on nothing.
+                let own_car = !npc && (1..=250).contains(&local);
+                let spare = if own_car && extra_veh > 0 { MAX_CLAIMS } else { 0 };
+                let limit = if npc { self.cfg.npc_max.min(MAX_NPC_CLAIMS) } else { MAX_CLAIMS + extra_veh + spare };
                 if kind == ENTITY_PLAYER || claimed >= limit {
+                    if own_car {
+                        self.log.push(format!("claim: a vehicle of player {id} refused: it owns {claimed} of {limit}"));
+                    }
                     return;
                 }
                 if npc && !self.players.get(&id).is_some_and(|p| p.npcs) {

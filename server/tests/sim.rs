@@ -5730,6 +5730,33 @@ fn traffic_claims_expand_vehicle_quota() {
     assert_eq!(w.cl[a].mine.len(), 22, "all 22 traffic/vehicle claims accepted");
 }
 
+/// A player whose limit is full of shared traffic still gets an entity for the car they get into (the others saw them
+/// ride on nothing), and what is refused after that is said in the log.
+#[test]
+fn own_car_fits_past_shared_traffic() {
+    use vimp_proto::{blob, ENTITY_VEHICLE};
+    let mut w = World::new(Conditions::PERFECT, 47);
+    w.core.cfg.worldsync = true;
+    w.core.cfg.traffic_max = 2;
+    w.core.cfg.parked_max = 2;
+    let a = w.add("Ana");
+    w.run(400, |w| w.walk(a, at(0.0)));
+    w.cl[a].send_blob(blob::KIND_HELLO_TRAFFIC, &[]);
+    w.run(400, |w| w.walk(a, at(0.0)));
+    for i in 1..=30u16 {
+        w.cl[a].claim(0x5000 + i, ENTITY_VEHICLE);
+    }
+    w.run(800, |w| w.walk(a, at(0.0)));
+    assert_eq!(w.cl[a].mine.len(), 20, "shared traffic stops at the limit");
+    assert!(!w.core.log.iter().any(|l| l.starts_with("claim:")), "and quietly");
+    for i in 1..=17u16 {
+        w.cl[a].claim(i, ENTITY_VEHICLE);
+    }
+    w.run(800, |w| w.walk(a, at(0.0)));
+    assert_eq!(w.cl[a].mine.len(), 36, "cars they get into still fit, 16 of them");
+    assert!(w.core.log.iter().any(|l| l.starts_with("claim:") && l.contains("36 of 36")), "{:?}", w.core.log);
+}
+
 /// basic-gamemode and spawnmanager run on the client, where no test starts them: their manifest loads and every
 /// Lua file of theirs compiles.
 #[test]
