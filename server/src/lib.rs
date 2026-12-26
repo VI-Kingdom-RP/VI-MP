@@ -185,6 +185,8 @@ pub struct Config {
     /// Seen within range_in metres, until beyond range_out (`Config::set_range`).
     pub range_in: f32,
     pub range_out: f32,
+    /// vimp_aircraft_range: how far a plane or a helicopter with a pilot is seen, with everyone in it. At least range_in.
+    pub aircraft_range: f32,
     /// The name the server list shows.
     pub name: String,
     /// Where freeroam players start (x, y, z, heading); None: where their game puts them.
@@ -315,6 +317,7 @@ impl Default for Config {
             tick_hz: DEFAULT_TICK_HZ,
             range_in: DEFAULT_RANGE,
             range_out: DEFAULT_RANGE + RANGE_HYSTERESIS,
+            aircraft_range: DEFAULT_AIRCRAFT_RANGE,
             name: "VI:MP".into(),
             spawn: None,
             password: None,
@@ -354,6 +357,10 @@ impl Default for Config {
         }
     }
 }
+
+/// `Config::aircraft_range`: at 190 m/s a jet crosses the 300 m of the others in under 2 s.
+pub const DEFAULT_AIRCRAFT_RANGE: f32 = 1500.0;
+pub const MAX_AIRCRAFT_RANGE: f32 = 2400.0;
 
 impl Config {
     /// Sets the tick rate within MIN_TICK_HZ..=MAX_TICK_HZ; returns what it set.
@@ -959,6 +966,8 @@ struct Entity {
     bucket: i32,
     /// How far away observers can see this entity. Goes away with the network ID.
     culling_radius: Option<f32>,
+    /// A plane or a helicopter with a pilot, or a player in one: seen from aircraft_range. Worked out each tick.
+    flying: bool,
     /// A player's: the fight it is in, as the others are told of it.
     fight: combat::Fight,
     /// A shared person's: its shots passed on (`combat::judge_shot`).
@@ -992,6 +1001,7 @@ impl Entity {
             kept_since: None,
             bucket: entities::DEFAULT_BUCKET,
             culling_radius: None,
+            flying: false,
             fight: combat::Fight::default(),
             shots: combat::Bucket::new(combat::SHOT_BURST),
         }
@@ -2540,6 +2550,10 @@ impl Core {
         let Some((_, my)) = me.pose else { return true };
         let from = self.watched_pose(to).map_or(f32::INFINITY, |w| w.dist2(pose));
         let mut every = entities::rate_interval_ms(my.dist2(pose).min(from));
+        // Five a second is 38 m between two poses of a jet: 10 a second as far as it is seen.
+        if every > 100 && self.entities.get(&net).is_some_and(|e| e.flying) {
+            every = 100;
+        }
         // What it aims at (its WEAPON node: aiming, and the point within 12 m of this one) comes in full.
         if every > 0 && me.nodes.get(&NODE_WEAPON).and_then(|(_, d)| sync::aim_point(d)).is_some_and(|a| {
             let d = [a[0] - pose.pos[0], a[1] - pose.pos[1], a[2] - pose.pos[2]];
@@ -2987,6 +3001,26 @@ impl Core {
         at.is_some_and(|at| self.explosions.was_canceled(self.now, from, at))
     }
 
+    /// `Entity::flying` of every entity: aircraft their owner's game says fly (AIRCRAFT) with someone at the controls, and
+    /// the players in their seats. One left standing is seen from as far as a car.
+    fn mark_flying(&mut self) {
+        let mut aboard: Vec<u16> = Vec::new();
+        for e in self.entities.values_mut() {
+            let flies = e.kind == ENTITY_VEHICLE
+                && e.seats.contains_key(&-1)
+                && e.nodes.get(&vimp_proto::NODE_AIRCRAFT).is_some_and(|(_, d)| d.get(2).is_some_and(|f| f & vimp_proto::AIRCRAFT_FLIES != 0));
+            e.flying = flies;
+            if flies {
+                aboard.extend(e.seats.values().map(|s| s.0));
+            }
+        }
+        for id in aboard {
+            if let Some(e) = self.entities.get_mut(&id).filter(|e| e.kind == ENTITY_PLAYER) {
+                e.flying = true;
+            }
+        }
+    }
+
     /// The players that see `net` now, ascending (not its owner: it never sees its own).
     fn seers_of(&self, net: u16) -> Vec<u16> {
         // The cached seers can still contain players who have changed buckets since the previous tick.
@@ -3122,7 +3156,9 @@ impl Core {
                         let now = self.now;
                         let fair = self.players.get_mut(&id).is_some_and(|p| p.explosions.take(now, world::EXPLOSION_RATE, world::EXPLOSION_BURST));
                         let Some((at, _, _)) = vimp_proto::read_explosion(&data) else { return };
-                        if net != id || !fair || !self.explosions.take(now, at, from) {
+                        let flies = self.entities.get(&id).is_some_and(|e| e.flying);
+                        let reach = if flies { world::EXPLOSION_REACH_M.max(self.cfg.aircraft_range) } else { world::EXPLOSION_REACH_M };
+                        if net != id || !fair || !self.explosions.take(now, at, from, reach) {
                             return;
                         }
                         if self.script_damage {
@@ -5337,6 +5373,7 @@ impl Core {
         let mut sc = std::mem::take(&mut self.scratch);
         sc.ids.clear();
         sc.ids.extend(self.players.keys().copied());
+        self.mark_flying();
         // Entities by place, for who is in range of whom (a world of few entities is scanned as it was).
         let grid_on = self.entities.len() >= self.grid_min;
         if grid_on {
@@ -5344,7 +5381,7 @@ impl Core {
             sc.custom_range.clear();
             self.grid.rebuild(self.entities.iter().filter_map(|(&net, e)| {
                 let (_, pose) = e.pose?;
-                if e.culling_radius.is_some() {
+                if e.culling_radius.is_some() || e.flying {
                     sc.custom_range.push(net);
                     return None;
                 }
@@ -5401,10 +5438,12 @@ impl Core {
                 // A player with no pose yet sees everyone; then within range, with hysteresis.
                 // How near it is to them, or to the player they watch.
                 let near = me.map(|me| me.dist2(&pose).min(watched.map_or(f32::INFINITY, |w| w.dist2(&pose))));
+                // A script's word for the entity, then for the observer; then how far an aircraft is seen.
+                let own = e.culling_radius.or_else(|| (e.flying && p.culling_radius.is_none()).then(|| self.cfg.aircraft_range.max(rin)));
                 let radius = if p.sees.contains(&net) {
-                    e.culling_radius.map_or(rout, |r| r + RANGE_HYSTERESIS)
+                    own.map_or(rout, |r| r + RANGE_HYSTERESIS)
                 } else {
-                    e.culling_radius.unwrap_or(rin)
+                    own.unwrap_or(rin)
                 };
                 let keep = near.is_none_or(|d| d <= radius * radius);
                 if !keep {

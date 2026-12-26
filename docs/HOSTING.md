@@ -219,6 +219,7 @@ The settings most servers touch (all of them, with defaults, are in
 | `vimp_big_map_key` | not set: `M` | The key that opens and closes the game's full map in freeroam. `none` leaves M to your resources. Game 1.0.2.1 only; a key other than M that a player chose stays theirs |
 | `vimp_map_reveal` | not set: lifted in a new game | `on` lifts the fog over the whole map for every player, also over their own save; `off` keeps it for every player. Game 1.0.2.1 only |
 | `vimp_range` | `300` | Metres within which players see each other (50 to 1000) |
+| `vimp_aircraft_range` | `1500` | Metres within which a plane or a helicopter with a pilot is seen, with everyone in it (50 to 2400; never less than `vimp_range`) |
 | `vimp_tick_hz` | `20` | Snapshots a second (10 to 128) |
 | `setr vimp_pose_hz` | `20` | Only for clients before 0.3.3: poses a second they send. Newer clients always send 30 |
 | `setr vimp_error_blend_ms` | `200` | A late pose's step is eased out over this many ms instead of being followed at once; `0` follows it at once, as before ([sync rates](SERVER-API.md#sync-rates)) |

@@ -1528,6 +1528,12 @@ struct Remote : anim::CopyFight {
     Ped blipPed;
 };
 
+// AIRCRAFT (docs/PROTOCOL.md; its first two bytes are not read by anyone), and how far away its copies are drawn:
+// vimp_aircraft_range's largest and its 50 m more.
+constexpr uint8_t NODE_FLIES = 18;
+constexpr uint8_t kAircraftFlies = 1;
+constexpr int kAircraftDrawM = 2500;
+
 // Our own vehicles: one we drive (or drove) gets a network id from the server and we send its pose.
 struct MyVehicle {
     Vehicle veh;
@@ -1543,6 +1549,9 @@ struct MyVehicle {
     bool haveAng = false;
     uint64_t parkAsked = 0;  // when we told the server we leave it parked (KIND_PARK); 0: not yet
     bool deleted = false;    // a script of the server's deleted it (GONE for one of ours): goes at the next step
+    uint64_t fliesOf = 0;    // the model `flies` was asked of
+    bool flies = false;      // a plane or a helicopter
+    uint16_t fliesSaid = 0;  // the number the server was told so for (NODE_AIRCRAFT)
 };
 std::map<uint16_t, MyVehicle> g_myVehicles;  // by our own number for it (the CLAIM's local)
 // The mirror's copy of our vehicle `local`.
@@ -4826,6 +4835,8 @@ bool trySpawnVehicle(uint16_t id, Remote& rm, uint64_t now) {
     rm.ped = v;
     rm.spawned = true;
     rm.spawnedModel = model;
+    // Shown from farther than a car (vimp_aircraft_range): the game has to draw it there too.
+    if (vimp::gamehost::vehicle_model_flies(model)) vimp::gamehost::set_vehicle_draw_distance({v.a, v.b}, kAircraftDrawM);
     {
         char what[32];
         snprintf(what, sizeof what, "vehicle %u", id);
@@ -4999,7 +5010,8 @@ void driveVehicle(uint16_t id, Remote& rm, uint64_t now, const Vector3& observer
         rm.carRideH = rm.carRideH > 0.0f ? rm.carRideH * 0.9f + curAgl * 0.1f : curAgl;
     }
     if (rm.carBoat < 0) {
-        rm.carBoat = gta::invoke<BOOL>(0xA48BC4EA86630383ull, static_cast<uint32_t>(modelOf(rm.ped))) ? 1 : 0;  // IS_THIS_MODEL_A_BOAT
+        // IS_THIS_MODEL_A_BOAT, by the model's whole 64-bit key: cut to 32 bits it found no model, and no boat was one.
+        rm.carBoat = gta::invoke<BOOL>(0xA48BC4EA86630383ull, modelOf(rm.ped)) ? 1 : 0;
         rm.carBike = rm.carBoat ? std::nullopt : bikeModel(rm.spawnedModel);
     }
     bool isBoat = rm.carBoat == 1;
@@ -8678,6 +8690,10 @@ void sendStage2(Ped me, uint64_t now) {
             it = g_myVehicles.erase(it);
             continue;
         }
+        if (mv.fliesOf != mv.model) {
+            mv.fliesOf = mv.model;
+            mv.flies = mv.model && vimp::gamehost::vehicle_model_flies(mv.model);
+        }
         Pose vp;
         vp.pos[0] = at.x;
         vp.pos[1] = at.y;
@@ -8697,7 +8713,9 @@ void sendStage2(Ped me, uint64_t now) {
         if (mv.prevT && now > mv.prevT) {
             float dt = static_cast<float>(now - mv.prevT) / 1000.0f;
             for (int k = 0; k < 3; ++k) vp.vel[k] = (vp.pos[k] - mv.prev[k]) / dt;
-            if (vp.vel[0] * vp.vel[0] + vp.vel[1] * vp.vel[1] > 200.f * 200.f) vp.vel[0] = vp.vel[1] = vp.vel[2] = 0;
+            // Put somewhere else. A jet flies at 190 m/s, and one frame's velocity reads up to a third more.
+            const float most = mv.flies ? 320.f : 200.f;
+            if (vp.vel[0] * vp.vel[0] + vp.vel[1] * vp.vel[1] > most * most) vp.vel[0] = vp.vel[1] = vp.vel[2] = 0;
             // Its spin: how fast pitch, roll and heading turned since the last pass (rad/s), the short way round, as
             // its velocity is measured. A turn of over 15 rad/s (2.4 a second) is the car being put somewhere, not a
             // spin: none is sent then.
@@ -8721,6 +8739,11 @@ void sendStage2(Ped me, uint64_t now) {
                 std::memcpy(d.data(), &mv.model, 8);
                 pushNode(mv.net, NODE_APPEARANCE, d);
                 mv.modelSent = true;
+            }
+            if (mv.flies && mv.fliesSaid != mv.net) {  // the server shows it from farther away
+                mv.fliesSaid = mv.net;
+                pushNode(mv.net, NODE_FLIES, {0, 0, kAircraftFlies});
+                logf("our vehicle %u: entity %u flies: said to the server", local, mv.net);
             }
             Writer w(MOVE);
             w.put<uint16_t>(mv.net);

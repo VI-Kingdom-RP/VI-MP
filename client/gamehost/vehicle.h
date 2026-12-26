@@ -20,6 +20,10 @@ bool vehicle_searchlight(EntityRef vehicle);
 // Gives a vehicle that has none the game's record of vehicle weapons: only for one whose owner's has its light on, or
 // to put out a light we lit.
 void set_vehicle_searchlight(EntityRef vehicle, bool on);
+// Whether a model, by its whole 64-bit key, is a plane or a helicopter.
+bool vehicle_model_flies(std::uint64_t model);
+// How far away the game still draws it, in metres.
+void set_vehicle_draw_distance(EntityRef vehicle, int metres);
 // Turns a vehicle's radio on at a station, by its place in the game's list (GET_PLAYER_RADIO_STATION_INDEX). False: no such
 // station, or it has no radio. A player who tunes it later has the last word.
 bool play_vehicle_radio(EntityRef vehicle, int station);
