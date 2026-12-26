@@ -111,6 +111,7 @@ struct Copy {
     uint8_t indicators = 0;     // what its driver's were when last set here
     uint64_t indicatorsAt = 0;  // when the copy's indicators were last set
     uint32_t radio = 0;
+    uint16_t loose = 0;  // D11: the parts taken off it here as its owner's
     // C12: windows and tyres broken here that we told its owner of (KIND_VEH_HIT), and when we last looked.
     uint8_t toldWindows = 0, toldTyres = 0;
     uint64_t hitScanAt = 0;
@@ -615,6 +616,7 @@ bool readPolish(Vehicle v, Ped me, vehstate::State& st) {
         st.flags3 |= vehstate::kEngineKnown;
         if (vehstate::gearUp(gta::invoke<int>(kGearState, v))) st.flags3 |= vehstate::kGearUp;
         if (vimp::gamehost::vehicle_searchlight({v.a, v.b})) st.flags3 |= vehstate::kSearchlight;
+        st.loose = vimp::gamehost::vehicle_parts_off({v.a, v.b}, vehstate::kLooseBones, vehstate::kLooseCount);
         int lockSt = v == g_doorLockHere ? g_doorLockWas : gta::invoke<int>(0xB0DB962C379802EBull, v);  // GET_VEHICLE_DOOR_LOCK_STATUS
         if (lockSt >= 2) st.flags2 |= vehstate::kDoorsLocked;
         if (pedread::in_vehicle(me, v)) {
@@ -1024,6 +1026,7 @@ void ours(Ped me, uint64_t now) {
             constexpr uint8_t body = vehstate::kWrecked | vehstate::kBodyKnown;
             st.flags2 = static_cast<uint8_t>((st.flags2 & ~body) | (k.st.flags2 & body));
             st.dirt = k.st.dirt;
+            st.loose = k.st.loose;
             st.flags3 = static_cast<uint8_t>((k.st.flags3 & ~vehstate::kEngineKnown) | (st.flags3 & vehstate::kEngineKnown));
         }
         if (!(k.read == mv.veh)) {
@@ -1160,6 +1163,30 @@ void watchBoarding(Ped me, uint64_t now) {
     }
 }
 
+// D11: the bumpers, wings, mirrors and other parts its owner's lost come off the copy too. They fall, as a door does, but
+// on a copy just made they are gone from the start.
+void looseUp(uint16_t net, Copy& c, uint16_t want) {
+    const uint16_t todo = static_cast<uint16_t>(want & ~c.loose);
+    c.loose |= want;
+    if (!todo || g_polishBroken) return;
+    int off = 0;
+    __try {
+        for (int i = 0; i < vehstate::kLooseCount; ++i)
+            if (todo & 1 << i) off += vimp::gamehost::break_vehicle_part({c.v.a, c.v.b}, vehstate::kLooseBones[i], !c.partsSettled) ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_polishBroken = true;
+        ++g_polishErrors;
+        logf("veh polish: off: taking a part off a copy failed (guarded)");
+        return;
+    }
+    static int lines = 0;
+    if (lines < 40) {
+        ++lines;
+        logf("veh polish: copy of vehicle %u: parts 0x%04X off as its owner's (%d taken off here%s)", net, todo, off,
+             c.partsSettled ? "" : ", made so");
+    }
+}
+
 // The parts and the burnout on a copy: only what differs from what we last put on it.
 void repairAndBreak(uint16_t net, Copy& c, const vehstate::State& want, uint64_t now) {
     if (now - c.since < 1500 || now < c.partsAfter) return;
@@ -1167,6 +1194,11 @@ void repairAndBreak(uint16_t net, Copy& c, const vehstate::State& want, uint64_t
         if (!c.haveRead) {
             if (!readParts(c.v, c.have.parts)) return;
             c.haveRead = true;
+            c.loose = 0;  // looked at again, each on the vehicle itself
+        }
+        if (now >= c.busyUntil && vehstate::looseRepair(c.loose, want)) {
+            c.have.parts[vehstate::kBody] = 0;  // so that it is repaired below, however little else was broken
+            c.loose = 0;
         }
         // C12: what we told its owner of and it now says is broken was broken here already: nothing to put on.
         for (auto [k, told] : {std::pair<int, uint8_t*>{vehstate::kWindows, &c.toldWindows}, {vehstate::kTyres, &c.toldTyres}}) {
@@ -1207,6 +1239,7 @@ void repairAndBreak(uint16_t net, Copy& c, const vehstate::State& want, uint64_t
                 c.smashCheckAt = now + 1000;
             }
             if (repaired) {
+                c.loose = 0;
                 tuningsync::invalidate(net, now);
                 deformationsync::invalidate(net, now);
                 c.toldWindows = c.toldTyres = 0;  // whole again
@@ -1219,6 +1252,7 @@ void repairAndBreak(uint16_t net, Copy& c, const vehstate::State& want, uint64_t
                      busy ? " (doors left: someone gets in or out)" : "", c.partsSettled ? "" : " (made so)");
             }
         }
+        looseUp(net, c, want.loose);
         c.partsSettled = true;
     }
 }

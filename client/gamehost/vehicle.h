@@ -17,6 +17,10 @@ bool vehicle_searchlight(EntityRef vehicle);
 // Gives a vehicle that has none the game's record of vehicle weapons: only for one whose owner's has its light on, or
 // to put out a light we lit.
 void set_vehicle_searchlight(EntityRef vehicle, bool on);
+// Which of these bones' parts have come off it: bit i, bones[i] (joaat of the name). A part it never had has not.
+uint16_t vehicle_parts_off(EntityRef vehicle, const uint32_t* bones, int count);
+// Takes one off. vanish: gone at once, else it falls. False: it has no such part, or it is off already.
+bool break_vehicle_part(EntityRef vehicle, uint32_t bone, bool vanish);
 // Apply only for the current frame, in the game's normal/random/parked order.
 void set_vehicle_density_this_frame(float normal, float random, float parked);
 
