@@ -827,6 +827,10 @@ It is always on; an older client or server takes no part.
   `integrity: <player> would be refused: ...` to its log, once for each different list. A client that sent no report
   is then named only when it says this server's version or a newer one: an older one,
   let in only when `vimp_min_client_version` was lowered, may be from before the check.
+- The server says it before the game starts too: `/info.json` holds `"allowMods":true` when `vimp_allow_mods` is
+  true, and `"allowedFiles"` with what `vimp_allowed_files` names (at most 200; both left out when there is nothing
+  to say). The launcher reads them before it sets the player's mods aside, and sets everything aside for a server
+  that does not answer or does not send them.
 - A player whose address is the server's own machine (loopback) is never put out for its files: the log says what
   would have been refused.
 - The report is the client's word. It finds a trainer dropped in mods, a changed `vimp.asi` and a DLL injected into
