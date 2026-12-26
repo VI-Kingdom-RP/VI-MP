@@ -3851,7 +3851,16 @@ bool gameFocused();
 // FiveM's IsRawKey* functions (rawkeys.h): read once a frame by the tick, from a script's first ask on.
 rawkeys::State g_raw;
 bool g_rawFocused = false;  // whether keys counted at the latest tick
-bool asyncHeld(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+// From win32u: user32's GetAsyncKeyState answers "up" for every key, to us too, while the host keeps the keyboard from
+// the game (host/input.cpp), and SetGameKeyboardBlocked takes the keys from the game only.
+bool asyncHeld(int vk) {
+    using KeyFn = SHORT(WINAPI*)(int);
+    static const KeyFn direct = [] {
+        const HMODULE m = GetModuleHandleW(L"win32u.dll");
+        return m ? reinterpret_cast<KeyFn>(GetProcAddress(m, "NtUserGetAsyncKeyState")) : nullptr;
+    }();
+    return ((direct ? direct(vk) : GetAsyncKeyState(vk)) & 0x8000) != 0;
+}
 
 // raw_key(vk, ask, evenDisabled): ask 0 down, 1 pressed, 2 released, 3 up.
 int h_raw_key(lua_State* L) {
@@ -4914,7 +4923,7 @@ void tick() {
     rawkeys::frame(g_raw, focused, asyncHeld);
     for (size_t i = 0; i < g_keys.size(); ++i) {
         KeyMap k = g_keys[i];
-        const bool held = (GetAsyncKeyState(k.vk) & 0x8000) != 0;
+        const bool held = asyncHeld(k.vk);
         bool down = keyheld::down(held, focused, g_keys[i].stale);
         const int index = k.raw ? keyheld::movementIndex(k.vk) : -1;
         if (index >= 0) {
