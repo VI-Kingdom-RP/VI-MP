@@ -22,6 +22,7 @@
 #include "loadscreen.h"
 #include "kvp_namespace.h"
 #include "script_sandbox.h"
+#include "script_watch.h"
 #include "scripterror.h"
 #include "scripts.h"
 #include "gamehost/natives.h"
@@ -1561,7 +1562,7 @@ bool callIn(Vm* vm, const char* kind, const std::string& what, const char* fn, F
     }
     int n = push(L);
     const int64_t t0 = qpcNow();
-    if (lua_pcall(L, n, nres, 0) != LUA_OK) {
+    if (script_watch::call(L, n, nres) != LUA_OK) {
         charge(vm, t0);
         reportError(vm->name, lua_tostring(L, -1) ? lua_tostring(L, -1) : "?");
         lua_pop(L, 1);
@@ -1949,7 +1950,7 @@ int callOther(lua_State* L, const char* fn, const std::string& target, const std
     lua_pushlstring(O, c.data(), c.size());
     size_t depth = prof::kOff;  // no ProfCall: luaL_error below leaves without destructors
     if (g_prof.on()) depth = g_prof.enter(target, (c.empty() ? "function from " : "export [" + a + "] from ") + vmOf(L)->name, profNow());
-    const int called = lua_pcall(O, 3, 1, 0);
+    const int called = script_watch::call(O, 3, 1);
     if (depth != prof::kOff) g_prof.leave(depth, profNow());
     if (called != LUA_OK) {
         std::string e = lua_tostring(O, -1) ? lua_tostring(O, -1) : "?";
@@ -4016,7 +4017,7 @@ bool runtimeLua(const std::string& res, const std::string& op, const std::string
     lua_pushlstring(L, a.data(), a.size());
     lua_pushlstring(L, b.data(), b.size());
     lua_pushlstring(L, payload.data(), payload.size());
-    const bool ok = lua_pcall(L, 4, 1, 0) == LUA_OK;
+    const bool ok = script_watch::call(L, 4, 1) == LUA_OK;
     size_t n = 0;
     const char* r = lua_tolstring(L, -1, &n);
     out.assign(r ? r : (ok ? "" : "?"), r ? n : (ok ? 0 : 1));
@@ -4127,6 +4128,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
     Vm* raw = vm.get();
     script_sandbox::limitMemory(L, g_luaMemory);
     script_sandbox::open(L);
+    script_watch::open(L);
     // msgpack, json
     lua_newtable(L);
     lua_pushcfunction(L, l_pack); lua_setfield(L, -2, "pack");
@@ -4198,14 +4200,14 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
     lua_pushvalue(L, -1);
     int hostRef = luaL_ref(L, LUA_REGISTRYINDEX);  // the prelude takes __host away; the second layer gets it again
     lua_setglobal(L, "__host");
-    if (luaL_loadbuffer(L, kPreludeLua, strlen(kPreludeLua), "@vimp/prelude.lua") != LUA_OK || lua_pcall(L, 0, 0, 0) != LUA_OK) {
+    if (luaL_loadbuffer(L, kPreludeLua, strlen(kPreludeLua), "@vimp/prelude.lua") != LUA_OK || script_watch::call(L, 0, 0) != LUA_OK) {
         reportError(name, std::string("prelude: ") + (lua_tostring(L, -1) ? lua_tostring(L, -1) : "?"));
         lua_close(L);
         return false;
     }
     lua_rawgeti(L, LUA_REGISTRYINDEX, hostRef);
     lua_setglobal(L, "__host");
-    if (luaL_loadbuffer(L, kPreludeCompatLua, strlen(kPreludeCompatLua), "@vimp/prelude_compat.lua") != LUA_OK || lua_pcall(L, 0, 0, 0) != LUA_OK) {
+    if (luaL_loadbuffer(L, kPreludeCompatLua, strlen(kPreludeCompatLua), "@vimp/prelude_compat.lua") != LUA_OK || script_watch::call(L, 0, 0) != LUA_OK) {
         reportError(name, std::string("prelude_compat: ") + (lua_tostring(L, -1) ? lua_tostring(L, -1) : "?"));
         lua_close(L);
         return false;
@@ -4219,7 +4221,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         lua_rawgeti(L, LUA_REGISTRYINDEX, hostRef);
         lua_setglobal(L, "__host");
         if (luaL_loadbuffer(L, kPreludeRuntimesLua, strlen(kPreludeRuntimesLua), "@vimp/prelude_runtimes.lua") != LUA_OK ||
-            lua_pcall(L, 0, 0, 0) != LUA_OK) {
+            script_watch::call(L, 0, 0) != LUA_OK) {
             reportError(name, std::string("prelude_runtimes: ") + (lua_tostring(L, -1) ? lua_tostring(L, -1) : "?"));
             lua_pop(L, 1);
             lua_pushnil(L);
@@ -4372,7 +4374,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         lua_getglobal(L, "__vimp_load");
         lua_pushlstring(L, f->second.data(), f->second.size());
         lua_pushstring(L, chunkName.c_str());
-        if (lua_pcall(L, 2, 2, 0) != LUA_OK || lua_isnil(L, -2)) {
+        if (script_watch::call(L, 2, 2) != LUA_OK || lua_isnil(L, -2)) {
             reportError(name, lua_tostring(L, -1) ? lua_tostring(L, -1) : "?");
             lua_pop(L, 2);
             continue;
@@ -4383,7 +4385,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         lua_insert(L, -2);
         const int64_t t0 = qpcNow();
         const size_t depth = g_prof.on() ? g_prof.enter(name, "load [" + path + "]", profNow()) : prof::kOff;
-        const int ran = lua_pcall(L, 1, 0, 0);
+        const int ran = script_watch::call(L, 1, 0);
         if (depth != prof::kOff) g_prof.leave(depth, profNow());
         charge(raw, t0);
         if (ran != LUA_OK) {

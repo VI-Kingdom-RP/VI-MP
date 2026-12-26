@@ -282,9 +282,23 @@ Downloads folder, without asking): `cli/src/nui.rs` refuses it in WebView2, and 
 download handler, as `experiments/nui-cef/cef_host.cpp` is. The links a page hands to the player's browser are at most one
 a second and six a minute.
 
-What a page can still do: it can send requests to any address, the programs that listen on the player's PC and the
-devices of their network included. It reads an answer only where the other side allows it, as any web page. A Lua script that never ends freezes the game until the player closes it (JavaScript and
-C# are stopped after 10 seconds). Even so, only join
+**The player's own PC and network.** A page that reaches for a program on the player's PC or a device of their network
+(a router, a camera, a printer) waits until the player allows it in the F2 menu, for that server and that resource
+([NUI.md](NUI.md#the-players-own-network)). It covers requests, WebSockets, frames and workers. The pages of `CreateDui`
+have no player to ask and are refused. Chromium does the check (its Local Network Access, which WebView2 has turned off
+and `ASK_LOCAL_NETWORK` in `cli/src/nui.rs` turns on), so a WebView2 too old to have it does not ask. WebView2 158 holds the
+request and never asks: nothing gets out, and the page waits until the player's WebView2 updates itself (159 asks). The switch is not
+documented by Microsoft: `cli/tests/nui_network.rs` fails if a new WebView2 stops asking.
+In CEF nobody is asked: `cef_host.cpp` refuses every permission prompt, this one included; it has no test of its own yet. On a server that is itself on
+the player's PC or network nobody is asked in WebView2, as its pages fetch from it. A DUI may not open such an address either, but
+one sent to a site whose name leads there, or that is redirected there, still sends that one request.
+
+**A script that never ends** is stopped after 10 seconds, in every language: JavaScript (`client/js.cpp`), C#
+(`client/cs_link.h`) and Lua (`client/script_watch.h`). In Lua the coroutine that did it ends with an error in the log and
+the rest of the resource goes on. Not stopped: a single library call that does not come back (a hostile
+string pattern) and a loop inside a `__gc` metamethod. Those freeze the game until the player closes it.
+
+What a page can still do is send requests to any address of the Internet, as any web page. Even so, only join
 servers you trust, as with any game that runs server-provided scripts. Server-side resources are code the server's
 owner chose to run, with the server's rights.
 
