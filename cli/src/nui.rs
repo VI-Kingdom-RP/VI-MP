@@ -3613,7 +3613,7 @@ if(window.MutationObserver)new MutationObserver(function(ms){ms.forEach(function
 pub(crate) const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
      --autoplay-policy=no-user-gesture-required";
 /// The in-game mode's.
-const SURFACE_BROWSER_ARGS: &str = " --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling";
+pub(crate) const SURFACE_BROWSER_ARGS: &str = " --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling";
 
 /// Chromium asks before a page reaches the player's PC or network (Local Network Access): WebView2 has it, turned off by
 /// a switch of its own, and hands the question to nui_media.rs. The pages without a player to ask (CreateDui) are
