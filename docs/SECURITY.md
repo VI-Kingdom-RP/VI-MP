@@ -17,9 +17,9 @@ Everything below is checked against the source; file references are to this repo
 | `vimp.exe play` | the window, or you in a terminal | no (from the window) | puts the client into the game layer's `mods` folder and starts the layer (`cli/src/main.rs`) |
 | `vimp.exe mods-guard` | `vimp play`, only when another mod's file had to be set aside | no | waits until the game closes, then takes the client back out of `mods` and puts back any file it replaced; then exits. `vimp play` prints its pid and log path; it writes `mods-guard.log` beside `config.ini` (`cli/src/modguard.rs`) |
 | the game layer (`larp.exe`, `vodka.exe`, `victory.exe`...) | `vimp play` | its own | the program that runs the game; VI:MP starts it the way its own launcher would (`cli/src/runtime.rs`) |
-| `vimp.exe servers --public --tsv` | `vimp.asi`, inside the game (F2 > Servers) | no | reads the public list and asks each server for players and ping, prints them and exits (`cli/src/main.rs`, `client/lobby.h`) |
-| `vimp.exe play <server> --after-pid <game>` | `vimp.asi`, when you pick a server in F2 | no | waits for that game to close, then starts it again on the server, as Connect does |
-| `vimp.exe nui` | `vimp.asi`, inside the game | a transparent page over the game | shows a server resource's HTML page (WebView2), talking to the game over a local-only socket (`cli/src/nui.rs`, `client/nui.cpp`) |
+| `vimp.exe servers --public --tsv` | `vimp.dll`, inside the game (F2 > Servers) | no | reads the public list and asks each server for players and ping, prints them and exits (`cli/src/main.rs`, `client/lobby.h`) |
+| `vimp.exe play <server> --after-pid <game>` | `vimp.dll`, when you pick a server in F2 | no | waits for that game to close, then starts it again on the server, as Connect does |
+| `vimp.exe nui` | `vimp.dll`, inside the game | a transparent page over the game | shows a server resource's HTML page (WebView2), talking to the game over a local-only socket (`cli/src/nui.rs`, `client/nui.cpp`) |
 | `vimp-server.exe` | the window's Host server screen, `vimp host`, or you | no (from the window) | the server you host; it stops when the window closes; output in `server.log` (`cli/src/window.rs`) |
 | `curl.exe`, `tar.exe` (Windows' own, from System32) | the updater | no | download a release over HTTPS and unzip it; they run for seconds (`cli/src/update.rs`) |
 
@@ -30,21 +30,24 @@ Every program VI:MP starts is one of these, started with ordinary user rights.
 - **`%APPDATA%\ViMP\`** (or beside `vimp.exe` if a `config.ini` is there, a portable copy): `config.ini` (your
   settings), `mods-installed.txt` (what `vimp play` put into a game, so it can be taken out), `mods-guard.log`, and
   `server\` (the Host server screen's `server.cfg`, its `resources\` and `server.log`).
+- **`%APPDATA%\ViMP\client\`**: what the client writes in the game, one folder for every game layer: `vimp.ini` (your
+  in-game settings; never replaced; `nui_host` in it says where `vimp.exe` is), its logs (`vimp.log`,
+  `vimp-host.log`...), what you answered to a page that asked for your microphone, and client resource key-value data,
+  in a separate file for each configured server address and resource. Old unscoped files are left on disk but not
+  imported automatically because they do not identify which server wrote them. `old\` holds the files of a second
+  layer that lost to newer ones when VI:MP moved them here from the `mods` folders (`cli/src/clientdata.rs`).
 - **`%LOCALAPPDATA%\ViMP\`**: `webview\` and `nui\` (WebView2's own data for the window and the resource pages), and
   for VIctory-family layers a `<family>\...\data` folder, made once from the layer's, because VIctory refuses data
   inside its own folder.
-- **The game layer's folder**: `vimp.asi` in its `mods` folder. It stays there after the game
+- **The game layer's folder**: `vimp.dll` in its `mods` folder, and nothing else there. It stays there after the game
   (install once), so the layer opened from its own launcher loads VI:MP too: offline, it opens no connection and
   changes nothing in the game until you pick a server in F2 (`client/lobby.h`). `vimp remove` takes it out. When
   another mod's file is in the way (a `ViceHook.dll`, another multiplayer's client such as
   AmericasM's `americasm.asi`), it is there only while a game started by VI:MP runs: the file already there is
   kept as `<name>.vimp-saved` and put back afterwards,
-  `vimp.ini` there once (your in-game settings; never replaced; `nui_host` in it says where `vimp.exe` is), and for a layer with no mods loader of its own,
+  and for a layer with no mods loader of its own,
   VI:MP's loader as `xinput1_4.dll` beside the layer's program. A foreign `xinput1_4.dll` is never overwritten:
-  VI:MP refuses to start instead. `vimp-play-<name>.log` (the layer's output) goes in the layer's folder;
-  `vimp.log` (the client's) in `mods`. Client resource key-value data stays in the client data folder, in a
-  separate file for each configured server address and resource. Old unscoped files are left on disk but not
-  imported automatically because they do not identify which server wrote them.
+  VI:MP refuses to start instead. `vimp-play-<name>.log` (the layer's output) goes in the layer's folder.
 - **`%TEMP%\vimp-update\`**: an update's download, deleted after installing or when the check fails.
 - **The folder `vimp.exe` is in**: an update replaces the release files there (the running ones are renamed to
   `<name>.old` and deleted at the next start). `config.ini`, `vimp.ini` and files already in `server\` are never
@@ -55,7 +58,7 @@ Every program VI:MP starts is one of these, started with ordinary user rights.
 
 - **Server list** (the window, `vimp servers`): small UDP "info" requests from a random local port to your saved
   servers, to ports 7700-7999 and 17900-17999 on `127.0.0.1`, and one broadcast on your local network to port 7788.
-- **Playing**: the game (`vimp.asi`) talks UDP to the one server you connect to, voice chat included.
+- **Playing**: the game (`vimp.dll`) talks UDP to the one server you connect to, voice chat included.
 - **Hosting**: `vimp-server` listens on UDP and TCP (the TCP side answers FiveM-style `info.json`/`players.json`, and
   the pages of resources that call `SetHttpHandler`, which anyone who reaches the port can ask: see below)
   on `127.0.0.1:7788` by default, which only this PC can reach. It listens on `0.0.0.0` (every network) only when you
@@ -64,7 +67,7 @@ Every program VI:MP starts is one of these, started with ordinary user rights.
 - **A resource's web requests** (`SetHttpHandler`, on the server's TCP port): the resource checks its callers itself, with
   a secret header or a signature and never by their IP. Behind a proxy (Cloudflare, Pterodactyl) `req.address` is the
   proxy's IP, the same for every visitor, and anyone can write an `X-Forwarded-For` header.
-- **Resource pages**: `vimp.asi` listens on a random port on `127.0.0.1` only, for its own `vimp nui` window
+- **Resource pages**: `vimp.dll` listens on a random port on `127.0.0.1` only, for its own `vimp nui` window
   (`client/nui.cpp`). The launcher window serves its page from inside `vimp.exe` (`http://vimp.localhost`), not from
   a port.
 - **Updates**: `https://updates.vimp.app/v1/...` to ask for the latest release (on Cloudflare, which sees your IP address
@@ -177,10 +180,10 @@ Nothing else is contacted: no analytics, no telemetry, no crash reporting, no ac
 ### Mod loading into the game
 
 VI:MP does not inject code into a running process. It drops files where the game layer looks for plugins:
-`vimp.asi` in the layer's `mods` folder, which larp and VODKA load themselves, and for layers
+`vimp.dll` in the layer's `mods` folder, which larp and VODKA load themselves, and for layers
 without a loader, VI:MP's `xinput1_4.dll` beside the layer's program, which Windows loads in place of its own
-(a "proxy DLL", which then loads `vimp.asi`). There is no `CreateRemoteThread`,
-`WriteProcessMemory` or `VirtualAllocEx` anywhere in VI:MP. Inside the game, `vimp.asi` hooks game functions (`client/host`) and patches one import of the
+(a "proxy DLL", which then loads `vimp.dll`). There is no `CreateRemoteThread`,
+`WriteProcessMemory` or `VirtualAllocEx` anywhere in VI:MP. Inside the game, `vimp.dll` hooks game functions (`client/host`) and patches one import of the
 game (`GetAsyncKeyState`, `client/phone.h`) so the game does not see the keys that would open its phone
 (`phone_key` in `vimp.ini`).
 
@@ -310,7 +313,7 @@ It never runs anything from the download other than the new `vimp.exe` it just i
 ### Client file integrity
 
 The game client is the files beside `vimp.exe` that `vimp play` copies into the layer's `mods` folder (and the
-loader when the layer needs one): `vimp.asi` and `loader/xinput1_4.dll`. Swapping one of them
+loader when the layer needs one): `vimp.dll` and `loader/xinput1_4.dll`. Swapping one of them
 while the launcher is open would otherwise let a different build join after Connect; the release layout guards that.
 
 - **`client.sha256`**: one line per file: the SHA-256 in lowercase hex, a tab, then the path (forward slashes, as in
@@ -423,7 +426,7 @@ Releases are built by GitHub Actions from this repository (`.github/workflows/re
    confirm the client files the launcher will use:
 
    ```
-   Get-FileHash .\vimp.asi -Algorithm SHA256
+   Get-FileHash .\vimp.dll -Algorithm SHA256
    Get-FileHash .\loader\xinput1_4.dll -Algorithm SHA256
    ```
 
@@ -460,7 +463,7 @@ gains. Fixes go into the next beta and stable release; the release notes credit 
 
 - **Supported versions:** only the latest stable release (and the current beta, if there is one) gets security
   fixes. Update before reporting if you can.
-- **In scope:** VI:MP's own code: the launcher and `vimp.exe`, `vimp.asi`, `vimp-server`, the updater and the
+- **In scope:** VI:MP's own code: the launcher and `vimp.exe`, `vimp.dll`, `vimp-server`, the updater and the
   release workflow. That includes a malicious server attacking the players who join it (through scripts, pages,
   files or network messages), and a malicious player attacking a server. Bugs in the game, larp or other game
   layers or WebView2 belong to those projects.

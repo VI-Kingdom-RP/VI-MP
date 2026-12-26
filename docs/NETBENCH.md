@@ -40,7 +40,7 @@ changed, so this comparison does not isolate detector overhead or establish a pe
   quarter a wide one at highway speed (up to ~55 m/s). Each starts at its own point of its path, 5-65 m from the
   others' centre, so some leave and enter each other's 300 m range.
 - **Games.** Each client runs frames at its own 45-90 fps with a little jitter, sends its pose every 50 ms on
-  average (`--pose-hz`), at most one a frame (as `vimp.asi` does), sets its name, look, three 200-byte outfit parts, weapon and health
+  average (`--pose-hz`), at most one a frame (as `vimp.dll` does), sets its name, look, three 200-byte outfit parts, weapon and health
   nodes on joining, changes its weapon now and then, and a quarter of them send an event (a 12-byte JUMP) on 15 % of
   their poses.
 - **Drawing.** Every client draws every remote it knows on each of its frames, through `vimp_proto::Timeline` played
