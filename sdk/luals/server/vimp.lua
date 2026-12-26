@@ -148,6 +148,12 @@ function GetPlayerPing(playerId) end
 ---@return integer #Current routing bucket ID (0 by default).
 function GetPlayerRoutingBucket(playerId) end
 
+--- The wanted stars a player's own game shows them.
+--- 0 for a client that does not say them (0.3.9 and older).
+---@param player integer #Server player ID.
+---@return integer #0 to 5.
+function GetPlayerWantedLevel(player) end
+
 --- Returns a list of all currently connected player IDs.
 --- Matches FiveM's behavior of returning string IDs.
 ---@return table #Array of connected player server IDs as strings (e.g. {'1', '2'}).

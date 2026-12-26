@@ -313,9 +313,13 @@ you let that one file in and keep the rest out. A name is easy to fake by renami
 not (the log shows its first 12 digits; `Get-FileHash <file>` in PowerShell gives all of it). The `ok` lines also name
 the unsigned files of the game layer's own folders, which are not judged, in case you want to block one.
 
-The launcher sets every other mod aside while VI:MP plays, allowed here or not (`vimp_allow_mods` and
-`vimp_allowed_files` do not change that): an allowed mod in `mods` is only there in a game opened from the layer's
-own launcher.
+Before it starts the game, the launcher asks the server what it allows (`allowMods` and `allowedFiles` in
+`/info.json`) and sets the rest of the player's `mods` aside until the game closes. With `vimp_allow_mods true` the mods
+stay. With `vimp_allowed_files` the files named there stay, with the settings beside them (`mymenu.ini` for
+`mymenu.asi`), and folders go aside. A server that does not answer, or is older than this, is taken as one that allows
+none. Another multiplayer's client (AmericasM, SixM) and another mod's `ViceHook.dll` always go aside: they cannot
+share a game with VI:MP, so a mod that needs `ViceHook.dll` does not work with it even where mods are allowed. Both
+settings are public: anyone who asks the server can read them.
 
 While mods are not allowed:
 

@@ -404,6 +404,8 @@ mod ride_tests {
         let b = ride(0x0102, [0.0, 1.0, 0.0], -2.0);
         assert_eq!((b.len(), &b[..2], &b[8..10], b[17]), (18, &[2, 1][..], &[0x80, 0x3F][..], 0xC0));
         assert_eq!(read_ride(&b), Some((0x0102, [0.0, 1.0, 0.0], -2.0)));
+        assert_eq!((speech(0x2E90C5D5), read_speech(&[0xD5, 0xC5, 0x90, 0x2E, 9])), (vec![0xD5, 0xC5, 0x90, 0x2E], Some(0x2E90C5D5)));
+        assert_eq!((read_speech(&[1, 2, 3]), read_speech(&[0; 4])), (None, None));
         assert_eq!((read_ride(&b[..17]), ride(0, [1.0; 3], 1.0).len(), read_ride(&[0, 0])), (None, 2, Some((0, [0.0; 3], 0.0))));
     }
 }
@@ -429,6 +431,20 @@ pub const EVENT_RELOAD: u8 = 8;
 pub const EVENT_PROJECTILE: u8 = 9;
 /// A player was put somewhere else (a script, a respawn, a loading screen): f32 x, y, z, where (client/blend.h).
 pub const EVENT_TELEPORT: u8 = 10;
+/// A line a player's ped or a shared person says (W11, N11): u32 the joaat of its context (`speech`). Its copies say one
+/// of the same context in their own voice. An older client plays it as nothing.
+pub const EVENT_SPEECH: u8 = 11;
+
+/// EVENT_SPEECH's data.
+pub fn speech(context: u32) -> Vec<u8> {
+    context.to_le_bytes().to_vec()
+}
+
+/// The context of an EVENT_SPEECH; None: not a line.
+pub fn read_speech(b: &[u8]) -> Option<u32> {
+    let c = u32::from_le_bytes(b.get(..4)?.try_into().ok()?);
+    (c != 0).then_some(c)
+}
 
 // MOTION node: one exclusive state (the pose flags stay as they were).
 pub const MOTION_IDLE: u8 = 0;
@@ -1975,7 +1991,7 @@ pub fn read_melee(d: &[u8]) -> Option<(u8, u16, u64, [f32; 3], u32)> {
     Some((phase, target, weapon, [f(0), f(1), f(2)], action))
 }
 
-/// S5: NODE_ACTIVITY data: `u8 kind` (0 none, 1 scenario, 2 phone, 3 converse), `u32 scenario_hash`, `u16 target_net`, `u8 flags`.
+/// S5: NODE_ACTIVITY data: `u8 kind` (0 none, 1 scenario, 2 phone, 3 converse, 4 hands up), `u32 scenario_hash`, `u16 target_net`, `u8 flags`.
 /// For an on-foot player phone, flags encodes its observed state + 1; zero is unspecified.
 pub fn activity(kind: u8, scenario_hash: u32, target_net: u16, flags: u8) -> Vec<u8> {
     let mut v = Vec::with_capacity(8);
@@ -2041,6 +2057,14 @@ pub fn wanted(stars: u8, score: u32, last_seen: [f32; 3], flags: u8) -> Vec<u8> 
     }
     v.push(flags);
     v
+}
+
+/// NODE_WANTED flags: the stars are what the player's own game shows (after 0.3.9; before, they were a guess).
+pub const WANTED_READ: u8 = 1 << 0;
+
+/// The wanted stars a player's game shows; 0 when an older game only guessed them.
+pub fn wanted_stars(d: &[u8]) -> u8 {
+    read_wanted(d).filter(|w| w.3 & WANTED_READ != 0).map_or(0, |w| w.0)
 }
 
 pub fn read_wanted(d: &[u8]) -> Option<(u8, u32, [f32; 3], u8)> {
@@ -2623,6 +2647,13 @@ impl ClockSync {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_stars_read_from_the_game_count() {
+        assert_eq!(wanted_stars(&wanted(3, 900, [1.0, 2.0, 3.0], WANTED_READ)), 3);
+        assert_eq!(wanted_stars(&wanted(3, 900, [1.0, 2.0, 3.0], 0)), 0, "an older game's guess");
+        assert_eq!(wanted_stars(&[3]), 0);
+    }
+
     #[test]
     fn versions_order_releases_above_their_betas() {
         use std::cmp::Ordering::*;

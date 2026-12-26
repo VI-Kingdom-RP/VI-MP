@@ -173,7 +173,7 @@ extern "system" {
 }
 
 /// The scale of the monitor the game is on (what the page window had over the game in the window mode).
-fn game_monitor_scale(game: isize) -> f64 {
+pub(crate) fn game_monitor_scale(game: isize) -> f64 {
     let (mut x, mut y) = (96u32, 96u32);
     // MONITOR_DEFAULTTONEAREST, MDT_EFFECTIVE_DPI
     let ok = unsafe { GetDpiForMonitor(MonitorFromWindow(game, 2), 0, &mut x, &mut y) } == 0;
@@ -181,7 +181,7 @@ fn game_monitor_scale(game: isize) -> f64 {
 }
 
 /// In-game mode: where the page window waits, right of every monitor (Windows.Graphics.Capture reads it there).
-fn off_screen_x() -> i32 {
+pub(crate) fn off_screen_x() -> i32 {
     // SM_XVIRTUALSCREEN + SM_CXVIRTUALSCREEN: the right edge of the desktop.
     unsafe { GetSystemMetrics(76) + GetSystemMetrics(78) + 64 }
 }
@@ -211,7 +211,7 @@ const SW_HIDE: i32 = 0;
 const SW_SHOWNOACTIVATE: i32 = 4;
 
 /// Toggles `WS_EX_NOACTIVATE` so cursor-only `keepInput` clicks do not steal foreground keyboard focus.
-fn set_no_activate(hwnd: isize, on: bool) {
+pub(crate) fn set_no_activate(hwnd: isize, on: bool) {
     if hwnd == 0 {
         return;
     }
@@ -400,7 +400,7 @@ fn class_name(hwnd: isize) -> String {
 }
 
 /// The game's window among the top-level windows of its process (see `game_window_rank`), or 0.
-fn find_game_window(game_pid: u32) -> isize {
+pub(crate) fn find_game_window(game_pid: u32) -> isize {
     if game_pid == 0 {
         return 0;
     }
@@ -489,7 +489,7 @@ fn raise_topmost(me: isize) {
 /// Whether the mouse goes through the window to the game. Through: tao makes the window layered
 /// (WS_EX_TRANSPARENT | WS_EX_LAYERED), and a layered window is not drawn until its attributes are set
 /// (LWA_ALPHA, opaque: the page's own transparency stays).
-fn click_through(window: &tao::window::Window, on: bool) {
+pub(crate) fn click_through(window: &tao::window::Window, on: bool) {
     let _ = window.set_ignore_cursor_events(on);
     if on {
         unsafe { SetLayeredWindowAttributes(window.hwnd() as isize, 0, 255, 2) };
@@ -2194,7 +2194,7 @@ fn install_cfx_nui_protocol(webview: &wry::WebView, files: ResourceStore, native
 
 /// A DevTools protocol call on the root page (in-game mode: the game's input, the focus emulation). Calls go to the
 /// browser in the order made; the answer is not waited for.
-fn cdp(webview: &wry::WebView, method: &str, params: &str) {
+pub(crate) fn cdp(webview: &wry::WebView, method: &str, params: &str) {
     use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
     use windows_core::HSTRING;
     use wry::WebViewExtWindows;
@@ -2214,7 +2214,7 @@ fn cdp(webview: &wry::WebView, method: &str, params: &str) {
 /// In-game mode: the page is drawn at the game's monitor's scale, not at the one of the monitor nearest the
 /// off-screen window (which can be another), so pages look as they do over the game in the window mode.
 /// `scale` 0: back to WebView2's own (the monitor the window is on), for the window mode.
-fn set_page_scale(webview: &wry::WebView, scale: f64) {
+pub(crate) fn set_page_scale(webview: &wry::WebView, scale: f64) {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller3;
     use windows_core::Interface;
     use wry::WebViewExtWindows;
@@ -2328,7 +2328,7 @@ fn devtools_counter(json: &str, field: &str) -> Option<u64> {
 /// right click (Back, Reload, Print...), no browser shortcuts (F5, Ctrl+R, Ctrl+P, Ctrl+F, Alt+Left...), no
 /// zoom (Ctrl+wheel, Ctrl+plus/minus) and no status bar with link addresses. Editing keys (typing, Ctrl+C/V in
 /// a field) still work. `VIMP_NUI_DEVTOOLS` leaves everything as it was, for debugging pages.
-fn game_like(webview: &wry::WebView) {
+pub(crate) fn game_like(webview: &wry::WebView) {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
     use windows_core::Interface;
     use wry::WebViewExtWindows;
@@ -2648,7 +2648,7 @@ fn is_own_page(url: &str) -> bool {
 }
 
 /// Hands an allowed address to Windows, at most one a second (a page cannot open a flood of tabs).
-fn open_external(url: &str) {
+pub(crate) fn open_external(url: &str) {
     static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
     if !external_link_allowed(url) {
         eprintln!("vimp nui: not opening {:?}: only https, http and discord links", url.chars().take(200).collect::<String>());
@@ -3586,7 +3586,7 @@ if(window.MutationObserver)new MutationObserver(function(ms){ms.forEach(function
 
 /// Chromium's arguments in in-game mode. Giving any replaces wry's own, so these are wry's (`--disable-features=...`
 /// and `--autoplay-policy`, without which a page has no sound until the player clicks on one) and ours.
-const SURFACE_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
+pub(crate) const SURFACE_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
      --autoplay-policy=no-user-gesture-required \
      --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling";
 
