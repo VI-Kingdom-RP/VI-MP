@@ -622,6 +622,9 @@ int main(int argc, char** argv) {
         }
         float p[3], v[3], w = 0;
         check(!interp::steady(f, 2, p, v, w), "two poses are too few");
+        const float jet[3] = {0, 190, 0}, still[3] = {}, there[3] = {0, 19, 0}, here[3] = {};
+        check(interp::hermite(here, jet, there, jet, 0.1f, 0.5f, p, v) && std::fabs(p[1] - 9.5f) < 0.1f, "a jet's 19 m between two poses is its way");
+        check(!interp::hermite(here, still, there, jet, 0.1f, 0.5f, p, v), "19 m from a standstill is a teleport");
         f[0].vel[1] = f[1].vel[1] = 0.5f;
         check(!interp::steady(f, 6, p, v, w), "a car that hit a wall is not carried on through it");
         f[0].vel[1] = f[1].vel[1] = 30.0f;

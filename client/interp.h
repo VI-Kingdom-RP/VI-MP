@@ -40,19 +40,29 @@ inline void tangent(const float vel[3], const float secant[3], float out[3]) {
     for (int k = 0; k < 3; ++k) out[k] = ok ? vel[k] : secant[k];
 }
 
+// Whether the way from p0 to p1 in `spanS` seconds was travelled: short, or no longer than both ends' speeds make it (a
+// jet at 190 m/s goes 9.5 m in 50 ms, 19 in 100). Put somewhere else, at most one of the two poses says such a speed.
+inline bool stepOk(const float p0[3], const float v0[3], const float p1[3], const float v1[3], float spanS) {
+    float d2 = 0, a = 0, b = 0;
+    for (int k = 0; k < 3; ++k) {
+        d2 += (p1[k] - p0[k]) * (p1[k] - p0[k]);
+        a += v0[k] * v0[k];
+        b += v1[k] * v1[k];
+    }
+    const float slower = std::sqrt(std::min(a, b)), most = std::isfinite(slower) ? std::max(kMaxStepM, 1.5f * slower * spanS) : kMaxStepM;
+    return d2 <= most * most;
+}
+
 // Whether a span from p0 to p1 lasting `spanS` seconds may be drawn as a curve.
-inline bool hermiteOk(const float p0[3], const float p1[3], float spanS) {
-    if (!(spanS > 0.0f) || spanS > kMaxSpanS) return false;
-    float d2 = 0;
-    for (int k = 0; k < 3; ++k) d2 += (p1[k] - p0[k]) * (p1[k] - p0[k]);
-    return d2 <= kMaxStepM * kMaxStepM;
+inline bool hermiteOk(const float p0[3], const float v0[3], const float p1[3], const float v1[3], float spanS) {
+    return spanS > 0.0f && spanS <= kMaxSpanS && stepOk(p0, v0, p1, v1, spanS);
 }
 
 // The point and velocity at fraction f (0..1) of a span of `spanS` seconds from (p0, v0) to (p1, v1). false: the span
 // is not drawn as a curve (hermiteOk), out untouched.
 inline bool hermite(const float p0[3], const float v0[3], const float p1[3], const float v1[3], float spanS, float f,
                     float pos[3], float vel[3]) {
-    if (!hermiteOk(p0, p1, spanS)) return false;
+    if (!hermiteOk(p0, v0, p1, v1, spanS)) return false;
     if (f < 0) f = 0;
     if (f > 1) f = 1;
     float secant[3], m0[3], m1[3];
@@ -398,11 +408,8 @@ constexpr size_t kSteadyMin = 3;
 inline bool steady(const Fix* f, size_t n, float pos[3], float vel[3], float& rate) {
     size_t used = 0;
     while (used < n && f[used].ago <= kSteadyS && (used == 0 || f[used].ago - f[used - 1].ago <= kSteadyGapS)) {
-        if (used) {
-            float d2 = 0;
-            for (int k = 0; k < 3; ++k) d2 += (f[used].pos[k] - f[used - 1].pos[k]) * (f[used].pos[k] - f[used - 1].pos[k]);
-            if (!(d2 <= kMaxStepM * kMaxStepM)) break;  // put somewhere else
-        }
+        if (used && !stepOk(f[used].pos, f[used].vel, f[used - 1].pos, f[used - 1].vel, f[used].ago - f[used - 1].ago))
+            break;  // put somewhere else
         ++used;
     }
     if (used < kSteadyMin) return false;
