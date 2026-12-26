@@ -15,6 +15,7 @@ pub mod combat;
 pub mod crime;
 pub mod db;
 pub mod deferral;
+pub mod devtools;
 mod deformation;
 pub mod entities;
 pub mod features;

@@ -294,6 +294,12 @@ ensure admin
 # casual copying of the pages. Default: on. Clients before this version ignore it.
 #setr vimp_nui_devtools off
 #add_ace group.admin vimp.nui_devtools allow
+# The game client's test tools: the native console (the key left of 1, which calls any native: make a car, move the
+# player...), its vimp-natives.run file, the F8 console's test commands and the debug marks over other players. Not
+# set: only for a game on this same PC. on: for every player; off: nobody. vimp.dev_tools allows one group whatever
+# this says, from their next join. A tunnel (playit.gg, frp) makes players look local to the server: with one, set off.
+#set vimp_dev_tools off
+#add_ace group.admin vimp.dev_tools allow
 
 # ---------------------------------------------------------------- Server console (not cfg lines)
 # start/stop/restart/ensure <resource>, refresh, say <text>, kick <id|uid:n> [reason],

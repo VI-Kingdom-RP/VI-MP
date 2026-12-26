@@ -365,6 +365,9 @@ What this stops, and what it does not:
   impossible to fake, only more work. It also does not see changes made to the game's memory from another process,
   files the layer's own folders hold (a layer's DLLs differ from one layer and version to the next, so they are
   listed and not judged; `vimp_blocked_files` refuses one by name or hash), or scripts another mod runs.
+- **The client's own test tools are shut on servers.** The native console, `vimp-natives.run`, the F8 console's test
+  commands and `dev=1`'s bench call the game directly, so they work only on a server on the player's own PC or where its
+  owner allows them (`vimp_dev_tools`, or `vimp.dev_tools` in the access lists). A changed client can ignore this.
 - **So a server must not trust the client for what matters.** What a player may do is decided on the server:
   commands and admin rights by ACE, the limits on a client's events and state writes, the flood limits on
   movement and nodes, the distance checks on seats, damage caps and the PvP rule, and the checks a resource makes

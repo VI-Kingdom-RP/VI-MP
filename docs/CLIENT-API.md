@@ -952,7 +952,7 @@ VI:MP carries 48 kHz Opus voice over UDP; the voice chat itself is a resource th
 | Key | Used by |
 |---|---|
 | `F5` – `F10` | Game layer (larp / VODKA modes, cursor lock, camera, performance panel, settings) |
-| `` ` `` (`OEM_3`) | The native console |
+| The key left of 1 (`` ` ``, `OEM_3`, on a US keyboard; `º` or `\|`, `OEM_5`, on a Spanish one) | The native console, where the server allows it ([`vimp_dev_tools`](SERVER-API.md)); elsewhere the key is free |
 | `F2`, `F3`, `F8`, `F11`, `T`, `N` | Default VI:MP keys (configurable in `vimp.ini`; `F8` is hidden from the game layer) |
 
 ---
@@ -1080,6 +1080,8 @@ Press **F8** (configurable via `console_key` in `vimp.ini`) to open the live log
 | `ui_scale <n>` | scale (`0.5..3.0`) | Scales VI:MP's built-in overlay UI. |
 
 ### Debug test commands (require `debug 1`)
+
+Only on your own PC's server or one that allows them ([`vimp_dev_tools`](SERVER-API.md)).
 
 `ents` (dump remote players/vehicles + draw markers), `mark <text>` (timestamped + world-coords marker in `vimp.log`), `clearworld [peds | cars]` (remove local ambient peds/cars within 150 m), `tasks` (log local ped tasks), `scripts [kill <name>]` (list or terminate running game script threads), `controls` (log active control IDs for 15 s).
 
