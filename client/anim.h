@@ -53,7 +53,7 @@ inline uint8_t motionOf(const MotionIn& s) {
 // Persistent tasks belong to the materialized ped. Preserve the remote's desired
 // MOTION / ACTIVITY nodes: they tell the next body whether it still needs a task.
 inline void forgetPersistentTasks(uint8_t& stance, uint8_t& chute, uint32_t& scenario) {
-    if (stance == 4 || stance == 5 || stance == 10) stance = 0; // chute / scenario / emote
+    if (stance == 4 || stance == 5 || stance == 10 || stance == 11) stance = 0; // chute / scenario / emote / hands up
     chute = 0;
     scenario = 0;
 }
@@ -66,8 +66,8 @@ inline void forgetPersistentTasks(uint8_t& stance, uint8_t& chute, uint32_t& sce
 // getting out of a seat, getting up from a ragdoll and a teleport move the ped up at once (10.8, 15.5 and 30 m/s in a
 // game on 2026-12-18), which the copies then played as a jump nobody made. IS_PED_JUMPING still counts then.
 struct JumpDetector {
-    float vz = 2.5f;          // jump_vz (0: IS_PED_JUMPING only)
-    // jump_vz_air (1.2 by default): rising faster than this (1.2 m/s, as sixm's takeoff.rs) is also a jump, but only while the
+    float vz = 2.5f;          // 0: IS_PED_JUMPING only
+    // vzAir: rising faster than this (1.2 m/s, as sixm's takeoff.rs) is also a jump, but only while the
     // ped is in the air and not ragdolling: a standing jump has IS_PED_JUMPING false and rises at 1.2-2.5 m/s, while
     // stairs and slopes make a grounded ped rise at about the same speed (so the ground check is what tells them apart).
     float vzAir = 0.0f;
@@ -134,7 +134,6 @@ struct BoardState {
 };
 
 struct BoardIn {
-    bool enabled = true;     // enter_anim
     uint16_t seatedNet = 0;  // the VEHICLE node: where the remote sits (0 on foot)
     int8_t seatedSeat = 0;
     bool entering = false;   // the MOTION node: the remote is getting into enterNet, seat enterSeat
@@ -350,7 +349,7 @@ inline float blowHeading(float heading, bool atUs, float toUs) { return atUs && 
 // speed than a person runs. It keeps up with a throw (4.5 m/s); 2 m left from before are glided over in 0.5 s.
 constexpr float kSlideMps = 5.0f;
 inline float slideStep(float offM, float k, float playerMps, float dt) { return std::fmin(offM * k, (kSlideMps + playerMps) * dt); }
-// Slid from as far as it is not placed at once (teleport_m). Up to 3 m only, a copy struck 3 m behind its running player
+// Slid from as far as it is not placed at once (teleportM). Up to 3 m only, a copy struck 3 m behind its running player
 // stayed there for the whole reaction, and was 8 m behind at its end (2026-12-23).
 inline bool slides(float offM, float placedM) { return offM <= placedM; }
 
@@ -588,7 +587,7 @@ inline BoardOut boardStep(const BoardParams& k, BoardState& s, const BoardIn& in
     // Out of a car that goes fast: no animation gets it out (kBailMps). Not before its player is: the key alone
     // (MB_LEAVING) comes a moment earlier, and it rides on until then. Nor before its drawn pose is out: taken out to
     // the seat's own spot, it came up through the car's roof.
-    if (in.enabled && in.inAny && in.fast && !in.entering && s.phase != P_BOARDING && !(s.bailAt && now - s.bailAt >= kBailTookMs)) {
+    if (in.inAny && in.fast && !in.entering && s.phase != P_BOARDING && !(s.bailAt && now - s.bailAt >= kBailTookMs)) {
         if (!in.seatedNet) {
             if (in.drawnSeated) {
                 o.hold = true;
@@ -605,7 +604,6 @@ inline BoardOut boardStep(const BoardParams& k, BoardState& s, const BoardIn& in
     }
     switch (s.phase) {
     case P_NONE:
-        if (!in.enabled) return o;
         if (in.entering && in.enterNet && !in.inTarget && !in.inAny && in.vehExists && in.dist < k.nearM &&
             s.refused != in.enterNet) {
             s.phase = P_BOARDING;
@@ -744,7 +742,7 @@ inline int firstFreeSeat(const std::vector<bool>& occupied, int except = -2) {
 // ---- wire --------------------------------------------------------------------------------------
 // NODE_MOTION (6): u8 motion, u8 bits (0 ducking, 1 getting into a vehicle), u16 that vehicle's net id, i8 its seat;
 // then (0.2.8+) u32 t, the shared-clock time of the pose it goes with, so a receiver plays the state when its timeline
-// reaches that pose and not up to delay_max_ms before (an older client reads the first 5 bytes and sends 5).
+// reaches that pose and not up to the whole playback delay before (an older client reads the first 5 bytes and sends 5).
 constexpr uint8_t NODE_MOTION = 6;
 // NODE_CONTROLS (7), on a vehicle: i8 steering (-127 left .. 127 right as the game reads it), u8 throttle, u8 brake,
 // u8 handbrake (0..255); then, after 0.3.9 and only while backing up, u8 how hard (0..255): the game says it as a throttle
@@ -804,7 +802,7 @@ inline bool readMotion(const std::vector<uint8_t>& d, MotionNode& m) {
     return true;
 }
 
-// motion_timeline: when a MOTION node that came is played. Stances (down, ducking, climbing) act on the state its
+// motionDue: when a MOTION node that came is played. Stances (down, ducking, climbing) act on the state its
 // sender had when the receiver's timeline reaches it, at the place the copy is drawn then: applied as it came, a
 // stance began up to the whole playback delay (70-400 ms) before the copy got there. Its time: the sender's (`t`),
 // or for an older sender the newest pose we had when it came (it is sent in the same frame as a pose). One that waited

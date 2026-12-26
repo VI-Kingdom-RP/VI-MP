@@ -1791,8 +1791,11 @@ int tuningTest() {
     env.getDrivetrain = [](Entity v, drivetrain::Readings& out) -> const char* {
         if (!v.valid()) return "invalid vehicle";
         out.gear = -1, out.next = 1, out.hasReverse = true, out.ratios = {3.5f, 2.f}, out.temperature = 90.f, out.maxRpm = 6500.f;
-        out.rpm = 3250.f, out.clutch = 1.f;
+        out.rpm = 3250.f, out.clutch = 1.f, out.watched = true, out.wheelRpm = 1500.f;
         return nullptr;
+    };
+    env.setClutch = [](Entity v, float value) -> const char* {
+        return !v.valid() ? "invalid vehicle" : value == 0.25f ? nullptr : "the clutch goes from 0 to 1";
     };
     env.getTuning = [](Entity, tuning::Snapshot& out) { return tuning::snapshot(shop, out); };
     env.restoreTuning = [](Entity, const tuning::Equipment& saved) {
@@ -1826,6 +1829,12 @@ int tuningTest() {
             for _, bad in ipairs({ 0, 'x', 1.5, {} }) do
                 assert(GetVehicleCurrentGear(bad) == 0 and GetVehicleCurrentRpm(bad) == 0 and GetVehicleGearRatio(bad, 1) == 0)
             end
+            assert(SetVehicleClutch(car, 0.25) == true)
+            local set, whyNot = SetVehicleClutch(car, 2)
+            assert(set == false and whyNot == 'the clutch goes from 0 to 1')
+            assert(select(2, SetVehicleClutch(0, 0.25)) == 'invalid vehicle')
+            assert(not pcall(SetVehicleClutch, car, 'x') and not pcall(SetVehicleClutch, car))
+            assert(d.wheelRpm == 1500 and d.slipping == false)
             local t = assert(GetVehicleTuning(car))
             assert(t.linkedOnly[1] == 99)
             assert(t.model == '0xFEDCBA9876543210' and t.kit == max and t.preset == 1)
