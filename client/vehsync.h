@@ -122,6 +122,9 @@ struct Copy {
     // Windows smashed on it (SMASH_VEHICLE_WINDOW): looked at again at smashCheckAt, and removed if still there.
     uint8_t smashCheck = 0;
     uint64_t smashCheckAt = 0;
+    // Tyres burst on it: looked at again at tyreCheckAt, and burst again if still whole.
+    uint64_t tyreCheckAt = 0;
+    int tyreTries = 0;
 };
 std::map<uint16_t, Copy> g_copies;
 std::map<uint16_t, uint16_t> g_playerCar;  // remote player -> the vehicle its VEHICLE node last named (0: none)
@@ -407,6 +410,21 @@ bool windowsIntact(Vehicle v, uint8_t mask, uint8_t& intact) {
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
+    }
+}
+
+// The tyres of `mask` still whole on `v` are burst again. How many; -1: a native failed.
+int burstAgain(Vehicle v, uint8_t mask) {
+    __try {
+        int n = 0;
+        for (int i = 0; i < 6; ++i)
+            if ((mask & (1 << i)) && !gta::invoke<BOOL>(0x0522993D57192214ull, v, i, FALSE)) {  // IS_VEHICLE_TYRE_BURST
+                gta::invoke<void>(0x7EBEF0D1E7E88C8Dull, v, i, FALSE, 1000.f);  // SET_VEHICLE_TYRE_BURST
+                ++n;
+            }
+        return n;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
     }
 }
 
@@ -1328,6 +1346,13 @@ void repairAndBreak(Ped me, uint16_t net, Copy& c, const vehstate::State& want, 
             }
             c.smashCheck = 0;
         }
+        // The first burst asked of a car just made does nothing here (2026-12-26: the tyre stayed whole for good, though the
+        // log said applied): asked again until it takes.
+        if (c.tyreCheckAt && now >= c.tyreCheckAt) {
+            const int n = burstAgain(c.v, c.have.parts[vehstate::kTyres] & want.parts[vehstate::kTyres]);
+            c.tyreCheckAt = n > 0 && ++c.tyreTries < 6 ? now + 700 : 0;
+            if (n > 0) logf("veh state: vehicle %u: %d tyres had not burst: asked again (%d)", net, n, c.tyreTries);
+        }
         uint8_t to[vehstate::kParts];
         std::memcpy(to, want.parts, sizeof to);
         bool busy = now < c.busyUntil;
@@ -1350,6 +1375,10 @@ void repairAndBreak(Ped me, uint16_t net, Copy& c, const vehstate::State& want, 
             if (smashed) {
                 c.smashCheck |= smashed;
                 c.smashCheckAt = now + 1000;
+            }
+            if (to[vehstate::kTyres] & ~c.have.parts[vehstate::kTyres] || (repaired && to[vehstate::kTyres])) {
+                c.tyreCheckAt = now + 500;
+                c.tyreTries = 0;
             }
             if (engineSet) c.engineHurt.put(to[vehstate::kEngine]);
             if (repaired) c.tankHurt.put(250);
