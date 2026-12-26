@@ -530,6 +530,8 @@ struct Player {
     world: bool,
     /// Its EXPLOSION events, rate limited (`world`).
     explosions: combat::Bucket,
+    /// The particle effects of its scripts (EVENT_EFFECT).
+    effects: combat::Bucket,
     /// Its KIND_STATE writes, rate limited (STATE_RATE).
     state_writes: combat::Bucket,
     /// It said it shares the game's own people (HELLO_NPCS) and was answered: it may claim ENTITY_PED entities.
@@ -2861,6 +2863,7 @@ impl Core {
                 props_held: false,
                 world: false,
                 explosions: combat::Bucket::new(world::EXPLOSION_BURST),
+                effects: combat::Bucket::new(world::EFFECT_BURST),
                 state_writes: combat::Bucket::new(STATE_BURST),
                 npcs: false,
                 bucket: entities::DEFAULT_BUCKET,
@@ -3085,6 +3088,13 @@ impl Core {
                             self.tell_explosion(id, t, data);
                         }
                         return;
+                    }
+                    if event == vimp_proto::EVENT_EFFECT {
+                        let now = self.now;
+                        let fair = self.players.get_mut(&id).is_some_and(|p| p.effects.take(now, world::EFFECT_RATE, world::EFFECT_BURST));
+                        if net != id || !fair || vimp_proto::Effect::read(&data).is_none() {
+                            return;
+                        }
                     }
                     if event == vimp_proto::EVENT_PROJECTILE {
                         let now = self.now;

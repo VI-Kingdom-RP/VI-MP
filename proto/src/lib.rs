@@ -282,6 +282,70 @@ pub fn read_emote(b: &[u8]) -> Option<(u32, u32, u32, u32)> {
     Some((v(0)?, v(1)?, v(2)?, v(3)?)).filter(|e| e.0 != 0 && e.1 != 0)
 }
 
+/// The looped particle effects a player's scripts have going for everyone (client/effects.h): for each, `u8` its number,
+/// then an `Effect`. An older client ignores the node; the server passes it on as any.
+pub const NODE_EFFECTS: u8 = 35;
+/// On a player, from its owner: a particle effect that plays once (`Effect::write`). An older client ignores the kind; an
+/// older server passes it on as any event.
+pub const EVENT_EFFECT: u8 = 12;
+pub const EFFECT_SIZE: usize = 41;
+
+/// A particle effect a script starts: `u32` the asset, `u32` the effect's name (hashes), `u16` what it is on (a net id, 0:
+/// a place in the world), `i16` the bone (-1: none), `f32` x3 where (or the offset), `f32` x3 the turn in radians, `f32` the
+/// scale, `u8` the axes turned over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Effect {
+    pub asset: u32,
+    pub name: u32,
+    pub on: u16,
+    pub bone: i16,
+    pub at: [f32; 3],
+    pub turn: [f32; 3],
+    pub scale: f32,
+    pub axes: u8,
+}
+
+impl Effect {
+    pub fn write(&self) -> Vec<u8> {
+        let mut b = Vec::with_capacity(EFFECT_SIZE);
+        b.extend(self.asset.to_le_bytes());
+        b.extend(self.name.to_le_bytes());
+        b.extend(self.on.to_le_bytes());
+        b.extend(self.bone.to_le_bytes());
+        for v in self.at.iter().chain(&self.turn).chain([&self.scale]) {
+            b.extend(v.to_le_bytes());
+        }
+        b.push(self.axes);
+        b
+    }
+
+    /// None: not one, or one no game can be asked for.
+    pub fn read(b: &[u8]) -> Option<Self> {
+        let u = |i: usize| Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?));
+        let f = |i: usize| u(i).map(f32::from_bits).filter(|v| v.is_finite());
+        let e = Self {
+            asset: u(0)?,
+            name: u(4)?,
+            on: u16::from_le_bytes(b.get(8..10)?.try_into().ok()?),
+            bone: i16::from_le_bytes(b.get(10..12)?.try_into().ok()?),
+            at: [f(12)?, f(16)?, f(20)?],
+            turn: [f(24)?, f(28)?, f(32)?],
+            scale: f(36)?,
+            axes: *b.get(40)?,
+        };
+        (e.asset != 0 && e.name != 0 && e.bone >= -1 && e.scale > 0.0).then_some(e)
+    }
+}
+
+/// NODE_EFFECTS: each one's number and what it is.
+pub fn effects(all: &[(u8, Effect)]) -> Vec<u8> {
+    all.iter().flat_map(|(n, e)| std::iter::once(*n).chain(e.write())).collect()
+}
+
+pub fn read_effects(b: &[u8]) -> Vec<(u8, Effect)> {
+    b.chunks_exact(1 + EFFECT_SIZE).filter_map(|c| Some((c[0], Effect::read(&c[1..])?))).collect()
+}
+
 /// How a NODE_TOW holds what it tows: a trailer's hitch, or a tow truck's hook.
 pub const TOW_TRAILER: u8 = 0;
 pub const TOW_HOOK: u8 = 1;

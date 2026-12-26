@@ -1481,6 +1481,57 @@ if not IS_SERVER then
 				tonumber(blendIn) or 0.0, tonumber(blendOut) or 0.0)
 		end
 	end
+	-- FiveM's particle effects: RequestNamedPtfxAsset, UseParticleFxAsset(asset) before each start, then one of these. The
+	-- turn in degrees, as FiveM's. The Networked ones are seen by the other players too. A looped one returns its handle
+	-- (StopParticleFxLooped and the SetParticleFxLooped... natives take it) and ends with the resource; the others true.
+	-- 0 or false, and why, when it did not start.
+	if host.start_effect then
+		local useAsset, asset = nat('UseParticleFxAsset'), nil
+		function UseParticleFxAsset(name)
+			asset = name
+			if useAsset then useAsset(name) end
+		end
+		UseParticleFxAssetNextCall = UseParticleFxAsset
+		local function xyz(a, i)
+			local v = a[i]
+			if type(v) == 'table' or type(v) == 'vector3' then return v.x + 0.0, v.y + 0.0, v.z + 0.0, i + 1 end
+			return (tonumber(v) or 0) + 0.0, (tonumber(a[i + 1]) or 0) + 0.0, (tonumber(a[i + 2]) or 0) + 0.0, i + 3
+		end
+		local function yes(v) return v == true or (tonumber(v) or 0) ~= 0 end
+		local function starter(looped, shared, onEntity, onBone)
+			local none = looped and 0 or false
+			return function(name, ...)
+				local a, i, entity, bone = {...}, 1, nil, nil
+				local from = asset
+				asset = nil -- FiveM: for the next start only
+				if not from or not name then return none, from and 'no effect named' or 'no asset named (UseParticleFxAsset)' end
+				if onEntity then
+					entity, i = math.tointeger(tonumber(a[1])), 2
+					if not entity or entity == 0 then return none, 'the entity is gone' end
+				end
+				local x, y, z, rx, ry, rz
+				x, y, z, i = xyz(a, i)
+				rx, ry, rz, i = xyz(a, i)
+				if onBone then bone, i = math.tointeger(tonumber(a[i])) or -1, i + 1 end
+				local r, why = host.start_effect(from, name, entity, bone, x, y, z, rx, ry, rz, (tonumber(a[i]) or 1) + 0.0,
+					yes(a[i + 1]), yes(a[i + 2]), yes(a[i + 3]), looped, shared)
+				if not r then return none, why end
+				return looped and r or true
+			end
+		end
+		StartParticleFxLoopedAtCoord = starter(true, false)
+		StartParticleFxLoopedOnEntity = starter(true, false, true)
+		StartParticleFxLoopedOnEntityBone = starter(true, false, true, true)
+		StartParticleFxNonLoopedAtCoord = starter(false, false)
+		StartParticleFxNonLoopedOnEntity = starter(false, false, true)
+		StartParticleFxNonLoopedOnEntityBone = starter(false, false, true, true)
+		StartNetworkedParticleFxLoopedAtCoord = starter(true, true)
+		StartNetworkedParticleFxLoopedOnEntity = starter(true, true, true)
+		StartNetworkedParticleFxLoopedOnEntityBone = starter(true, true, true, true)
+		StartNetworkedParticleFxNonLoopedAtCoord = starter(false, true)
+		StartNetworkedParticleFxNonLoopedOnEntity = starter(false, true, true)
+		StartNetworkedParticleFxNonLoopedOnEntityBone = starter(false, true, true, true)
+	end
 	-- FiveM gives the entity as a second result; the game writes it through a pointer, which a script may still pass
 	-- itself (Citizen.PointerValueEntity()).
 	local freeAimingAt

@@ -92,6 +92,19 @@ struct Env {
     bool (*deletePed)(Entity ped) = nullptr;
     // TaskPlayAnim on such a ped: null when the game was asked to play it, otherwise why not.
     const char* (*playPedAnim)(Entity ped, const scriptpeds::Anim& anim) = nullptr;
+    // StartParticleFx...: a particle effect at a place, or on an entity (at: the offset; bone: -1 none). turn in radians,
+    // axes: the bits turned over. shared: the other players see it too. The handle of a looped one, 1 for one that plays
+    // once; 0 and why not. The looped ones a resource started end with it.
+    struct EffectAsk {
+        uint32_t asset = 0, name = 0;
+        bool attached = false, looped = false, shared = false;
+        Entity on{};
+        int bone = -1;
+        float at[3] = {}, turn[3] = {}, scale = 1;
+        uint8_t axes = 0;
+    };
+    int (*startEffect)(const std::string& resource, const EffectAsk& ask, const char** why) = nullptr;
+    void (*effectsResourceStopped)(const std::string& resource) = nullptr;
     // Whether a ped may be given a task now. False only for a ped CreatePed made that the game keeps simplified (far
     // away): its task natives would close the game.
     bool (*pedTakesOrders)(Entity ped) = nullptr;

@@ -45,6 +45,7 @@
 #include "gamehost/spawn.h"
 #include "gamehost/vehicle.h"
 #include "gamehost/entities.h"
+#include "gamehost/effects.h"
 #include "gamehost/host.h"
 #include "gamehost/renderer.h"
 // Keep SDK value types at existing call sites while GameHost owns the backend.
@@ -130,6 +131,7 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "speclists.h"
 #include "stun.h"
 #include "emote.h"
+#include "effects.h"
 #include "blast.h"
 #include "aim.h"
 #include "reloadsync.h"
@@ -520,6 +522,13 @@ void step(Ped me, uint64_t now);
 void forget(uint16_t id);
 void hello();
 }  // namespace emotesync
+namespace effectsync {  // effectsync.h, after emotesync.h
+bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
+void onEvent(const std::vector<uint8_t>& d, uint64_t now);
+void step(uint64_t now);
+void forget(uint16_t id);
+void hello();
+}  // namespace effectsync
 namespace lookat {  // lookat.h, after gearsync.h
 bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
 void hello();
@@ -3048,6 +3057,7 @@ void onItem(const Item& it, uint64_t now) {
         platesync::forget(it.net);
         pedactivity::forget(it.net);
         emotesync::forget(it.net);
+        effectsync::forget(it.net);
         trafficsync::forget(it.net);
         polishsync::forget(it.net);
         g_controlsVersion.erase(it.net);  // its nodes follow
@@ -3118,6 +3128,7 @@ void onItem(const Item& it, uint64_t now) {
         carry::forgetCarrier(it.net);  // even when GONE and a new ENTITY arrive in the same frame
         pedactivity::forget(it.net);
         emotesync::forget(it.net);
+        effectsync::forget(it.net);
         trafficsync::forget(it.net);
         polishsync::forget(it.net);
         auto f = g_remotes.find(it.net);
@@ -3193,6 +3204,7 @@ void onItem(const Item& it, uint64_t now) {
         if (typingsync::onNode(it.net, it.node, it.data)) break; // TYPING (typing.h)
         if (ridesync::onNode(it.net, it.node, it.data)) break;   // RIDE (ride.h)
         if (emotesync::onNode(it.net, it.node, it.data)) break;  // EMOTE (emote.h)
+        if (effectsync::onNode(it.net, it.node, it.data)) break;  // EFFECTS (effects.h)
         if (indoorsync::onNode(it.net, it.node, it.data)) break; // INDOORS (indoors.h)
         if (towsync::onNode(it.net, it.node, it.version, it.data)) break;    // TOW (tow.h)
         if (fuelsync::onNode(it.net, it.node, it.version, it.data, now)) break;  // FUEL (fuel.h)
@@ -3317,6 +3329,10 @@ void onItem(const Item& it, uint64_t now) {
         if (it.event == 7) {  // EVENT_EXPLOSION: shown at once, with or without a copy of whoever told it
             boom::play(it.net, it.data, now);
             polishsync::onBoom(it.data);  // a thrown projectile's stand-in near it ends (C9, C10)
+            break;
+        }
+        if (it.event == effects::EVENT_EFFECT) {
+            effectsync::onEvent(it.data, now);
             break;
         }
         // EVENT_PROJECTILE (S30) at once. EVENT_RELOAD (S22) goes on its player's timeline like a shot, so its copy
@@ -3772,6 +3788,7 @@ void onDatagram(const uint8_t* b, size_t n, uint64_t now) {
             typingsync::hello();
             ridesync::hello();
             emotesync::hello();
+            effectsync::hello();
             indoorsync::hello();
             towsync::hello();
             fuelsync::hello();
@@ -10465,6 +10482,7 @@ std::vector<Entity> entityPool(int type) {
 #include "carry.h"
 #include "gearsync.h"
 #include "emotesync.h"
+#include "effectsync.h"
 
 // TaskPlayAnim on our own ped (the others see it, emotesync.h) or one CreatePed made (scripts.h playPedAnim), the dictionary loaded by the script first. The game
 // reads the parameters while the clip plays, so each ped's stay in a place of its own.
@@ -10527,6 +10545,7 @@ void netDisconnect(uint64_t now) {
     signtext::reset();
     objsync::reset();
     movedsync::reset();
+    effectsync::hello();
     pedactivity::reset();
     trafficsync::reset();
     crimesync::reset();
@@ -11016,6 +11035,7 @@ void tickBody() {
     typingsync::step(now);
     ridesync::step(me, now);
     emotesync::step(me, now);
+    effectsync::step(now);
     indoorsync::step(me, now);
     towsync::step(me, now);
     fuelsync::step(now);
@@ -11683,6 +11703,8 @@ void scriptMain() {
         env.pedTakesOrders = scriptPedTakesOrders;
         env.takesHealth = scriptTakesHealth;
         env.playPedAnim = scriptPedAnim;
+        env.startEffect = effectsync::script;
+        env.effectsResourceStopped = effectsync::resourceStopped;
         env.vehicleResult = scriptCarResult;
         env.vehiclePlate = platesync::script;
         env.vehicleSign = signtext::script;
