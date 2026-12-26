@@ -248,9 +248,9 @@ void* g_tickFiber;
 DWORD g_tickThread;
 
 // The fiber this thread runs, by way of the thread block's address in gs:[30h]. GetCurrentFiber() reads gs:[20h]
-// directly, and on a Mac Wine may put only gs:[30h] and gs:[58h] in place (Wine 10, dlls/ntdll/unix/signal_x86_64.c,
-// call_init_thunk): the rest of gs is macOS's own. waitScript then took every fiber for another one and returned at
-// once, so under WinMac a script never gave its turn back to the game, which stayed on its loading screen.
+// directly, and WinMac's Wine (CrossOver 26.3, x86_64 on a Mac) keeps gs:[30h] right but not gs:[20h]: seen there with
+// a small program, 2026-12-26. waitScript then took every fiber for another one and returned at once, so a script
+// never gave its turn back to the game, which stayed on its loading screen.
 void* currentFiber() { return reinterpret_cast<const NT_TIB*>(__readgsqword(0x30))->FiberData; }
 
 void WINAPI scriptEntry(void* p) {

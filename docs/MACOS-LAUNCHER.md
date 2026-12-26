@@ -56,12 +56,16 @@ Graphics are WinMac's: its script's defaults and what F10 saved. The launcher's 
 settings are for VODKA and are hidden with WinMac; what is chosen in WinMac.app's own Settings page is not read.
 Its shader cache is shared, not copied.
 
-**Not playable yet.** Tried on 2026-12-26 on an Apple M5 Pro (macOS 27.0.1, WinMac 0.1.18). With these settings and
-no VI:MP the game was in the world 42 s after the start. With client 0.3.9 or 0.3.10-beta.2 it stayed on the loading
-screen: the host's scripts never gave their turn back to the game, because `GetCurrentFiber()` does not read the right
-value under that Wine. The client's host no longer uses it (`currentFiber` in `client/host/core.cpp`); a game with that
-change has not been tried yet. Expect also the open points of [the list below](#seen-in-play-and-what-is-still-open)
-about VI:MP's own chat and status bar under Wine.
+**Tried once**, on 2026-12-26: Apple M5 Pro, macOS 27.0.1, WinMac 0.1.18, a public server. The world was up 44 s
+after the start and the session stayed connected for over 6 minutes at 30 FPS, with models streaming and the server's
+pages loaded. This is read from the logs; the picture, the keyboard and the mouse were not checked. What was seen:
+
+- **Clients up to 0.3.10-beta.2 stay on the loading screen.** WinMac's Wine does not keep the whole thread block behind
+  `gs`: `GetCurrentFiber()` gives a wrong value, so a script never gave its turn back to the game. Later clients read it
+  another way (`currentFiber` in `client/host/core.cpp`).
+- **Enter once after joining.** `menu:Enter` was still pressing 2.7 s after the server's welcome, before the world showed.
+- **VI:MP's own chat and status bar are not drawn** (`overlay: no Direct2D DC target`), as in
+  [the list below](#seen-in-play-and-what-is-still-open).
 
 For an offline beta.8 compatibility package, supply the official beta.8 Windows ZIP:
 
