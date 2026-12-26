@@ -1,6 +1,6 @@
 # Client Reference (API, Natives, NUI, Voice, Console & `vimp.ini`)
 
-Complete reference for client-side Lua scripting, GTA VI natives, NUI web pages, voice chat, the F8 developer console, and `vimp.ini` settings in `vimp.asi`.
+Complete reference for client-side Lua scripting, GTA VI natives, NUI web pages, voice chat, the F8 developer console, and `vimp.ini` settings in `vimp.dll`.
 
 Interactive searchable reference for all client APIs and 6,829 GTA VI game natives: **[vimp.app/natives](https://vimp.app/natives)**.
 For server-side scripting, events, console commands, and `server.cfg`, see [SERVER-API.md](SERVER-API.md) and [NATIVES.md](NATIVES.md).
@@ -23,7 +23,7 @@ For server-side scripting, events, console commands, and `server.cfg`, see [SERV
 
 ## Client scripting runtime & security sandbox
 
-Client scripts are downloaded from whichever server a player joins, so `vimp.asi` runs each resource in an isolated, sandboxed **CfxLua (Lua 5.4 + LuaGLM)** state:
+Client scripts are downloaded from whichever server a player joins, so `vimp.dll` runs each resource in an isolated, sandboxed **CfxLua (Lua 5.4 + LuaGLM)** state:
 
 - **Allowed standard libraries:** base, `coroutine`, `table`, `string`, `math`, `utf8`; `os` (`clock`, `date`, `time`, `difftime` only); `debug` (`traceback` only).
 - **Blocked:** `io`, `package`, `require`, `dofile`, `loadfile`, `string.dump`, FFI, and binary Lua bytecode chunks (`load` enforces text mode `'t'`).
@@ -39,7 +39,7 @@ All shared APIs from [SERVER-API.md](SERVER-API.md) (`CreateThread`, `Wait`, `Se
 ### Shared server clock
 
 `GetVimpServerTime()` returns the server's clock in ms (see [SERVER-API.md](SERVER-API.md#resources--utilities-shared)),
-or `nil` until the game has heard from the server. It is the clock `vimp.asi` stamps and draws every pose with, so a
+or `nil` until the game has heard from the server. It is the clock `vimp.dll` stamps and draws every pose with, so a
 script that schedules with it lines up with what the player sees of the others.
 
 - **How it is estimated:** the game pings the server once a second. Of the last 8 answers it takes the one with the
@@ -61,7 +61,7 @@ end)
 
 ## Calling GTA VI game natives
 
-`vimp.asi` exposes **6,829** GTA VI natives (Xbox Series build `1.0.2.1`):
+`vimp.dll` exposes **6,829** GTA VI natives (Xbox Series build `1.0.2.1`):
 
 ```lua
 local ped = PlayerPedId()
@@ -906,7 +906,7 @@ registers its rows again and restores the saved values. They do not appear in th
 
 ## Native UI prompts (`UiPrompt*`)
 
-GTA VI renders bottom-right interaction prompts only if their group is added to the prompt manager every frame. `vimp.asi` automatically places every prompt registered by a client script into VI:MP's group, draws it each frame, and deletes a resource's prompts when that resource stops:
+GTA VI renders bottom-right interaction prompts only if their group is added to the prompt manager every frame. `vimp.dll` automatically places every prompt registered by a client script into VI:MP's group, draws it each frame, and deletes a resource's prompts when that resource stops:
 
 ```lua
 local prompt = UiPromptRegisterBegin()
@@ -1179,7 +1179,7 @@ Only on your own PC's server or one that allows them ([`vimp_dev_tools`](SERVER-
 
 ## Client settings (`vimp.ini`)
 
-Located in `<game-layer>\mods\vimp.ini` beside `vimp.asi` (see `client/vimp.ini.example` for the full annotated list). Most settings can also be changed live in-game via **F2** or the launcher's Settings tab:
+Located in `%APPDATA%\ViMP\client\vimp.ini`, one for every game layer (see `client/vimp.ini.example` for the full annotated list). Most settings can also be changed live in-game via **F2** or the launcher's Settings tab:
 
 ### Connection, scripts & UI
 

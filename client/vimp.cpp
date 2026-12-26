@@ -1,4 +1,4 @@
-// vimp.asi: the VI:MP client, on VI:MP's own base in the game (client/host).
+// vimp.dll: the VI:MP client, on VI:MP's own base in the game (client/host).
 //
 // Connects to a vimp-server over UDP, sends the local player's pose 20 times a
 // second, and shows every other player the server reports as a ped of its own
@@ -14,7 +14,9 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 
+#include "datadir.h"
 #include "server_endpoint.h"
+#include "vimp_stream.h"
 #include "gamehost/active_input.h"
 #include "gamehost/camera.h"
 
@@ -161,7 +163,8 @@ using namespace wire;
 
 // ---- settings and log ---------------------------------------------------------------------------
 HMODULE g_self = nullptr;
-std::string g_dir;  // this plugin's folder, with a trailing backslash
+std::string g_dir;        // where vimp.ini, the logs and the resources' storage are (datadir.h), with a trailing backslash
+std::string g_pluginDir;  // this plugin's folder, the same way
 
 struct Settings {
     std::string server = "127.0.0.1:7788";
@@ -633,12 +636,9 @@ std::vector<uint8_t> streamRevision() {
     DWORD n = GetEnvironmentVariableA("VIMP_STREAM_REV", hex, sizeof hex);
     std::vector<uint8_t> out;
     if (n != 64) return out;
-    // Only a game that took them says so: without vimp_stream.dll, or with its hook off (another game build), the
+    // Only a game that took them says so: with the hook off (another game build, a client loaded too late), the
     // one byte 0 tells the server why this game does not have its files.
-    using SyncFn = int (*)();
-    HMODULE m = GetModuleHandleA("vimp_stream.dll");
-    SyncFn sync = m ? reinterpret_cast<SyncFn>(GetProcAddress(m, "vimp_stream_state")) : nullptr;
-    if (!sync || sync() != 2) return {0};
+    if (streamfiles::state() != 2) return {0};
     auto nib = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
     for (int i = 0; i < 64; i += 2) {
         int h = nib(hex[i]), l = nib(hex[i + 1]);
@@ -845,7 +845,7 @@ std::string runtimeDir(const char* name) {
         std::string dir = host.substr(0, host.find_last_of("\\/") + 1) + name + "\\";
         if (GetFileAttributesA(dir.c_str()) != INVALID_FILE_ATTRIBUTES) return dir;
     }
-    return g_dir + name + "\\";
+    return g_pluginDir + name + "\\";
 }
 
 // The Discord pass for g_cfg.server (docs/DISCORD.md): the launcher sets VIMP_DISCORD_PASS to "<server>|<64 hex>" when
@@ -1011,10 +1011,8 @@ void keepPreviousLog() {
 }
 
 void loadSettings() {
-    char path[MAX_PATH] = {};
-    GetModuleFileNameA(g_self, path, MAX_PATH);
-    g_dir = path;
-    g_dir = g_dir.substr(0, g_dir.find_last_of("\\/") + 1);
+    g_pluginDir = datadir::ansi(datadir::folderOf(datadir::modulePath(g_self)));
+    g_dir = datadir::ansi(datadir::of(g_self));
     loadInstallKey();
 
     char pc[64] = "player";
@@ -1183,6 +1181,7 @@ void loadSettings() {
          g_cfg.observe ? (g_cfg.observeMove ? " (moves us beside the remote player)" : " (sync_stats: measures only)") : "");
     logf("settings: server %s, name '%s', model 0x%016llX, delay %d ms (adaptive, up to %d ms)", g_cfg.server.c_str(),
          g_cfg.name.c_str(), static_cast<unsigned long long>(g_cfg.model), g_cfg.delayMs, g_cfg.delayMaxMs);
+    // "build: vimp.asi" word for word: VI:MP's macOS app reads it as the sign that the client is up.
     logf("build: vimp.asi commit %s, built %s %s; log %s%s", VIMP_COMMIT, __DATE__, __TIME__, g_logName.c_str(),
 #ifdef VIMP_TEST_BUILD
          "; test build (dev/observe default on, mirror off)"
@@ -10400,7 +10399,7 @@ struct Result {
     std::vector<uint8_t> rev;
 };
 std::vector<Result> done;
-bool watching = false;  // a live change was given to vimp_stream.dll: its next sync summary goes to the chat
+bool watching = false;  // a live change was given to streamfiles: its next sync summary goes to the chat
 
 std::string runFetch() {
     char host[MAX_PATH];
@@ -10467,12 +10466,9 @@ void work() {
         r.ready = true;
         const std::string line = runFetch();
         const auto f = split(line);
-        using AddFn = int (*)(const char*, char*, int);
-        HMODULE m = GetModuleHandleA("vimp_stream.dll");
-        AddFn add = m ? reinterpret_cast<AddFn>(GetProcAddress(m, "vimp_stream_add")) : nullptr;
-        if (f.size() >= 3 && f[0] == "ready" && add) {
+        if (f.size() >= 3 && f[0] == "ready") {
             char res[1024] = {};
-            const int n = add(f[1].c_str(), res, sizeof res);
+            const int n = streamfiles::add(f[1].c_str(), res, sizeof res);
             const auto parts = split(res);
             const std::string rejoin = parts.size() >= 5 ? parts[4] : "";
             if (n < 0) {
@@ -10486,8 +10482,6 @@ void work() {
             }
         } else if (f.size() >= 1 && f[0] == "none") {
             r.text = "the server streams nothing now; what was loaded stays until you join again";
-        } else if (!add) {
-            r.text = "this server's custom models changed: join again from the VI:MP launcher to get them";
         } else {
             r.text = "could not download the changed files: " + (f.size() >= 2 ? f[1] : line);
         }
@@ -10532,43 +10526,29 @@ void streamLiveTick() {
 
 void streamTick() {
     streamLiveTick();
-    using SyncFn = int (*)();
-    using StatusFn = const char* (*)();
-    static SyncFn sync = nullptr;
-    static StatusFn status = nullptr;
-    static int looked = 0, last = 0;
-    if (!sync) {
-        if (looked++ % 300) return;  // once every 300 frames until it is there (it never is without streamed files)
-        HMODULE m = GetModuleHandleA("vimp_stream.dll");
-        if (!m) return;
-        sync = reinterpret_cast<SyncFn>(GetProcAddress(m, "vimp_stream_sync"));
-        status = reinterpret_cast<StatusFn>(GetProcAddress(m, "vimp_stream_status"));
-        if (!sync) return;
-    }
-    const int s = sync();
-    // After a live change, what the game did with the files (vimp_stream.dll's sync summary), in words.
+    static int last = 0;
+    const int s = streamfiles::sync();
+    // After a live change, what the game did with the files (the sync summary of vimp_stream.log), in words.
     static std::string lastStatus;
-    if (status) {
-        const std::string st = status();
-        if (st != lastStatus) {
-            lastStatus = st;
-            unsigned bound = 0, added = 0, late = 0, kept = 0, failed = 0;
-            if (streamlive::watching &&
-                sscanf(st.c_str(), "stream: sync: %u bound, %u added, %u replaced late, %u already loaded (kept the game's), %u failed", &bound,
-                       &added, &late, &kept, &failed) == 5) {
-                streamlive::watching = false;
-                std::string t = std::to_string(added + late) + " in use now";
-                if (kept) t += "; " + std::to_string(kept) + " already shown by the game, taken when it unloads them (go far away and back) or when you join again";
-                if (failed) t += "; " + std::to_string(failed) + " failed (vimp_stream.log)";
-                kit::chatNote("custom models", t, failed ? kit::kDanger : kit::kSun);
-                logf("stream: live change: %s", t.c_str());
-            }
+    const std::string st = streamfiles::status();
+    if (st != lastStatus) {
+        lastStatus = st;
+        unsigned bound = 0, added = 0, late = 0, kept = 0, failed = 0;
+        if (streamlive::watching &&
+            sscanf(st.c_str(), "stream: sync: %u bound, %u added, %u replaced late, %u already loaded (kept the game's), %u failed", &bound,
+                   &added, &late, &kept, &failed) == 5) {
+            streamlive::watching = false;
+            std::string t = std::to_string(added + late) + " in use now";
+            if (kept) t += "; " + std::to_string(kept) + " already shown by the game, taken when it unloads them (go far away and back) or when you join again";
+            if (failed) t += "; " + std::to_string(failed) + " failed (vimp_stream.log)";
+            kit::chatNote("custom models", t, failed ? kit::kDanger : kit::kSun);
+            logf("stream: live change: %s", t.c_str());
         }
     }
     if (s != last) {
         last = s;
         logf("stream: %s (%s)", s == 2 ? "on" : s == 1 ? "waiting for the game" : s < 0 ? "off" : "no streamed files",
-             status ? status() : "");
+             streamfiles::status().c_str());
     }
 }
 
@@ -11688,7 +11668,7 @@ void scriptMain() {
         logf("log: the last session did not close cleanly, and its log was not found");
     }
     if (onecopy::laterCame(GetCurrentProcessId()))
-        logf("a second vimp.asi was loaded into this game, from another folder: it does nothing");
+        logf("a second VI:MP was loaded into this game, from another folder: it does nothing");
     logf("VI:MP client up (game build stamp %u)", ::vimp::gamehost::runtime_info().game_build_stamp());
     const auto& host = vimp::gamehost::host_info();
     logf("gamehost: API %u.%u backend=%s compiled capabilities=0x%llX",
@@ -11786,19 +11766,24 @@ HANDLE g_oneCopy = nullptr, g_laterCopy = nullptr;  // open until the game ends 
 
 }  // namespace
 
+bool g_plays = false;  // this copy is the game's client (host::start)
+
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(module);
-        // Another vimp.asi has this game (onecopy.h): this one hooks nothing, reads nothing and joins nothing.
+        // vimp.dll leaves the game to a vimp.asi beside it (datadir.h), so it does not take the mark either.
+        if (datadir::olderClientBeside(module)) return TRUE;
+        // Another copy of VI:MP has this game (onecopy.h): this one hooks nothing, reads nothing and joins nothing.
         if (!onecopy::take(onecopy::markName(GetCurrentProcessId()), g_oneCopy)) {
             onecopy::take(onecopy::laterName(GetCurrentProcessId()), g_laterCopy);
             return TRUE;
         }
         g_self = module;
+        g_plays = vimp::host::start(module);  // finds the game on a thread of its own, then runs scriptMain in it
+        if (!g_plays) return TRUE;
         vimp::gamehost::register_script(vimp::gamehost::script_lifecycle(), module, scriptMain);
-        vimp::host::start(module);  // finds the game on a thread of its own, then runs scriptMain in it
-    } else if (reason == DLL_PROCESS_DETACH) {
-        if (!g_self) return TRUE;  // the copy that did nothing
+        streamfiles::start();
+    } else if (reason == DLL_PROCESS_DETACH && g_plays) {
         g_keepAlive = false;
         // The BYE goes first, from fixed bytes: at process exit the other threads are gone, perhaps holding the lock
         // scriptUnregister takes, or the heap's, and then nothing after that point runs.
