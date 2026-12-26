@@ -211,8 +211,6 @@ game (`GetAsyncKeyState`, `client/phone.h`) so the game does not see the keys th
 Server resources can send Lua scripts and HTML pages to the players' games, as in FiveM. What the client accepts
 (`client/script_sandbox.cpp`, `client/script_guard.h`, `docs/FIVEM-COMPAT.md`):
 
-- `scripts=0` in `vimp.ini` turns client scripts off: the client then ignores every script, file, start and stop
-  message the server sends, not only the ones it would run.
 - Client scripts run in a Lua sandbox: no `io`, no `package`, `require`, `dofile` or `loadfile`, no binary chunks
   (`load` takes text only, `string.dump` is gone), `os` reduced to the clock and date, and `debug` reduced to
   `traceback`.

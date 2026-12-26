@@ -32,7 +32,6 @@ Client scripts are downloaded from whichever server a player joins, so `vimp.asi
 - **Time and memory:** a call into a script that uses the processor for more than 10 seconds, such as an endless loop, is
   stopped with an error (`stopped: it ran for more than 10 seconds`), and the resource goes on. `Wait` ends the call, so
   a thread that waits runs for ever. The Lua of all resources together holds at most 1 GB.
-- **Opt-out switch:** setting `scripts=0` in `vimp.ini` disables downloading and running all server scripts.
 - **Native call safety:** `Citizen.InvokeNative` only allows native IDs present in `client/natives_fivem.inc`; untyped (`any`) numeric arguments are truncated to 32 bits and rejected if they address committed process memory; strings are copied into a guarded 4 MB arena. A few natives whose parameters in the table are wrong and hang the game are refused with a Lua error, by name and through `InvokeNative` alike: `SetAmmoInClip` (`client/scripts.cpp`, `kRefusedNatives`). `SetEntityHealth` does nothing on an animal that nothing has hurt yet: the game would hang. `ApplyDamageToPed(ped, damage, -1, 0, true, 0)` works on most of them.
 
 All shared APIs from [SERVER-API.md](SERVER-API.md) (`CreateThread`, `Wait`, `SetTimeout`, `ClearTimeout`, `promise.new`, `Citizen.Await`, `AddEventHandler`, `RemoveEventHandler`, `RegisterNetEvent`, `TriggerEvent`, `exports`, `GlobalState`, `Player`, `Entity`, `AddStateBagChangeHandler`, `GetConvar*`, `AddConvarChangeListener`, `RegisterCommand`, `ExecuteCommand`, `LoadResourceFile`, `GetCurrentResourceName`, `IsDuplicityVersion`, `IsVimp`, `GetGameName`, `GetGameTimer`, `GetVimpServerTime`, `GetHashKey`/`joaat`, `vector2/3/4`/`quat`, `msgpack`, `json`) are also available on the client.
@@ -835,8 +834,7 @@ stream-out, replacements or reconnects. A bare bag name does not identify an ent
 
 ### Resource drawing
 
-Client Lua can draw text, rectangles and slanted plates over the game (the `voice` resource's HUD uses it). Always on; it does
-not run with `scripts=0`.
+Client Lua can draw text, rectangles and slanted plates over the game (the `voice` resource's HUD uses it). Always on.
 
 | Function | Arguments | Returns |
 |---|---|---|
@@ -902,8 +900,7 @@ Keys beginning `__vimp_setting:` are reserved for these settings and cannot be a
 Resources already using that prefix must migrate their keys to another prefix before updating clients.
 Guard the functions as in the example when supporting older clients that do not provide this API.
 Rows and pending changes disappear when a resource stops or the client disconnects; restarting the resource
-registers its rows again and restores the saved values. They are unavailable with `scripts=0`, and do not appear
-in the launcher. Settings are preferences, not an authorization or trust boundary.
+registers its rows again and restores the saved values. They do not appear in the launcher. Settings are preferences, not an authorization or trust boundary.
 
 ---
 

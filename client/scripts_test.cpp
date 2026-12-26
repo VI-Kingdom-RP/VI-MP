@@ -1007,13 +1007,6 @@ int drawingTest() {
         if (std::strstr(line, "shot answer: nil not drawn")) ++g_shotAnswers;
     };
     env.measureResourceText = [](const std::string& text, float size) { return static_cast<float>(text.size()) * size; };
-    env.enabled = false;
-    scripts::init(env, ".");
-    startTestResource("scripts_off", "DrawVimpRect(0, 0, 1, 1, 0, 1)");
-    if (scripts::running() != 0 || !scripts::drawCommands().empty()) ++g_errors;
-    scripts::reset();
-
-    env.enabled = true;
     scripts::init(env, ".");
     scripts::beginDrawFrame();
     startTestResource("first", R"lua(

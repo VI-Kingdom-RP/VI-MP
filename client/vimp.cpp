@@ -211,7 +211,6 @@ struct Settings {
     float vadLevel = 0.02f;                  // voice_vad: the loudness that opens the microphone (RMS 0..1)
     std::string voiceIn, voiceOut;           // voice_input_device, voice_output_device: Windows endpoint ids ("": default)
     bool voiceTestTone = false;              // voice_test_tone=1 (dev): a tone instead of the microphone, talking 3 s of 5
-    bool scripts = true;                     // scripts=0: do not run the server's resources (no HELLO_SCRIPTS)
     bool js = false;
     bool serverKeys = true;                  // server_keys=0: the install's key to every server, as before 0.3.1-beta.5 (serverkeys.h)
     bool observe =
@@ -1066,7 +1065,6 @@ void loadSettings() {
         }
     }
     g_cfg.promptDebug = iniString("prompt_debug", "0") == "1";
-    g_cfg.scripts = iniString("scripts", "1") != "0";
     g_cfg.js = iniString("js", "0") == "1";
     g_cfg.serverKeys = iniString("server_keys", "1") != "0";
     g_cfg.voice = iniString("voice", "1") != "0";
@@ -3044,8 +3042,8 @@ void onItem(const Item& it, uint64_t now) {
             }
             else if (crimesync::onBlob(it.blobKind, body)) {
             }
-            else if (g_cfg.scripts) {
-                scripts::onBlob(it.blobKind, body);  // scripts=0: none of their blobs
+            else {
+                scripts::onBlob(it.blobKind, body);
                 if (it.blobKind == 7 /* KIND_CONVAR */) g_syncReadAt = 0;
             }
         }
@@ -3458,18 +3456,16 @@ void onDatagram(const uint8_t* b, size_t n, uint64_t now) {
             sendBlob(KIND_HELLO_PLATES, {});     // before resource downloads
             sendBlob(55, streamRevision());      // KIND_HELLO_STREAM: the streamed files the launcher got (none: empty)
             sendBlob(56, {});                    // KIND_HELLO_STREAM_LIVE: tell us when they change (STREAM_CHANGED)
-            if (g_cfg.scripts) {
-                sendBlob(14, {});                 // KIND_HELLO_LATENT: before the scripts, so none is sent whole
-                if (scripts::caching()) {
-                    // KIND_HELLO_SEAL: a key of this session, so the file key does not come in the clear
-                    auto seal = scripts::sealHello();
-                    if (!seal.empty()) sendBlob(61, seal);
-                    sendBlob(32, {});             // KIND_HELLO_CACHE: the files' hashes, not the files
-                }
-                if (scripts::javascript()) sendBlob(50, {});
-                if (scripts::csharp()) sendBlob(51, {});
-                sendBlob(1, {});                  // KIND_HELLO_SCRIPTS
+            sendBlob(14, {});                        // KIND_HELLO_LATENT: before the scripts, so none is sent whole
+            if (scripts::caching()) {
+                // KIND_HELLO_SEAL: a key of this session, so the file key does not come in the clear
+                auto seal = scripts::sealHello();
+                if (!seal.empty()) sendBlob(61, seal);
+                sendBlob(32, {});                    // KIND_HELLO_CACHE: the files' hashes, not the files
             }
+            if (scripts::javascript()) sendBlob(50, {});
+            if (scripts::csharp()) sendBlob(51, {});
+            sendBlob(1, {});                         // KIND_HELLO_SCRIPTS
             sendBlob(9, {});                     // KIND_HELLO_CHAT: send us chat lines
             ui::rosterReset();                   // until this server sends its list:
             sendBlob(roster::KIND_HELLO_PLAYERS, {});  // every player, for the player list
@@ -10226,8 +10222,6 @@ void goodbyeStep() {
     nui::goodbye(server_endpoint::numeric(g_server, g_serverLen), port, std::string(bye.begin(), bye.end()));
 }
 
-bool cardsUsable() { return g_cfg.scripts && nui::usable(); }
-
 // The page's buttons.
 void cardCall(const std::string& name, const std::string& body) {
     if (!g_cardShown || g_myId >= 0) return;
@@ -10251,7 +10245,7 @@ void cardCall(const std::string& name, const std::string& body) {
 // Every frame: asks for the card's pieces, sends the answer, and shows or takes away the page.
 void cardStep(uint64_t now) {
     const std::string& page = joincard::kPage;
-    if (g_myId >= 0 || !g_refused.empty() || g_lost.dropped || !cardsUsable()) {
+    if (g_myId >= 0 || !g_refused.empty() || g_lost.dropped || !nui::usable()) {
         g_card = joincard::Card();
         g_cardShown = 0;
         g_cardAnswered = false;
@@ -10842,7 +10836,7 @@ void tickBody() {
         }
         sendMsg(w);
         // While its scripts decide about us: we can draw the forms they show (joincard.h).
-        if (!g_connecting.empty() && cardsUsable()) sendMsg(joincard::hello(g_session));
+        if (!g_connecting.empty() && nui::usable()) sendMsg(joincard::hello(g_session));
         g_lastHello = now;
     }
     g_step = "our pose";
@@ -11673,7 +11667,6 @@ void scriptMain() {
             return std::string();
         };
         env.keysTaken = []() { return ui::g_typing || ui::g_chatClosingKey != 0 || ui::g_menuOpen || ui::g_consoleOpen; };
-        env.enabled = g_cfg.scripts;
         env.js = g_cfg.js;
         env.jsDir = runtimeDir("v8");
         env.cs = true;
