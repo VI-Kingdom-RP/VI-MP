@@ -170,7 +170,10 @@ fn request(state: &Rc<RefCell<State>>, res: &str, args: ICoreWebView2PermissionR
     unsafe {
         let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
         args.PermissionKind(&mut kind)?;
-        let Some(kind) = Kind::of(kind) else { return Ok(()) };
+        let Some(kind) = Kind::of(kind) else {
+            eprintln!("vimp nui: [{res}] asks for WebView2's permission {}, which nobody answers", kind.0);
+            return Ok(());
+        };
         args.SetHandled(true)?;
         args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
         // A WebView2 that would keep the answer by itself could not be told "not any more": it stays refused.
@@ -198,6 +201,7 @@ pub(super) fn install(webview: &wry::WebView, writer: Arc<Mutex<TcpStream>>) -> 
                 let Some(args) = args else { return Ok(()) };
                 let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
                 args.PermissionKind(&mut kind)?;
+                eprintln!("vimp nui: a page outside the resources asks for WebView2's permission {}", kind.0);
                 if Kind::of(kind).is_some() {
                     args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
                 }

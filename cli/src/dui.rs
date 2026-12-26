@@ -561,7 +561,12 @@ fn ask_nothing(webview: &wry::WebView) -> windows_core::Result<()> {
         let mut token = 0i64;
         core.add_PermissionRequested(
             &PermissionRequestedEventHandler::create(Box::new(|_, args| match args {
-                Some(args) => args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY),
+                Some(args) => {
+                    let mut kind = Default::default();
+                    args.PermissionKind(&mut kind)?;
+                    eprintln!("vimp nui: a DUI was refused WebView2's permission {}", kind.0);
+                    args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)
+                }
                 None => Ok(()),
             })),
             &mut token,

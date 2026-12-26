@@ -883,6 +883,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .build(&window)
         .map_err(|e| format!("nui: cannot start WebView2 (is the WebView2 runtime installed?): {e}"))?;
     install_cfx_nui_protocol(&webview, cfx_files, native.clone(), writer.clone());
+    eprintln!("vimp nui: WebView2 {}", wry::webview_version().unwrap_or_default());
     let views = game_view::install(&webview, writer.clone(), surface_mode);
     let mut duis = dui::Duis::new(files.clone(), native.clone(), writer.clone(), event_loop.create_proxy(), browser_args);
     duis.pictures = !args.iter().any(|a| a == "--no-dui-pictures");
