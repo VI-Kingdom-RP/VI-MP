@@ -724,6 +724,8 @@ pub struct ClientResource {
     pub scripts: Vec<String>,
     /// The resource's folder, for its `stream/` (stream.rs). Empty: none.
     pub dir: std::path::PathBuf,
+    /// Model names declared with vehicle_addon in a dedicated streaming resource.
+    pub vehicle_addons: Vec<String>,
     /// What each file is in the cache, in the order of `files`: the SHA-256 the clients get (KIND_FILE_REF) and the
     /// bytes HTTP gives for it, sealed under the server's key (`seal`) when it has one. Left empty, the Core works
     /// them out when it takes the resource (`prepare`).
@@ -1820,14 +1822,8 @@ impl Core {
     /// The streamed files again (the `stream/` folders of the started resources), after the started resources changed. Players already in keep what
     /// they loaded: a changed list reaches them when they join again.
     fn reindex_stream(&mut self) {
-        let res: Vec<(String, std::path::PathBuf)> = self
-            .client_resources
-            .iter()
-            .filter(|c| !c.dir.as_os_str().is_empty())
-            .map(|c| (c.name.clone(), c.dir.clone()))
-            .collect();
         let mut log = Vec::new();
-        let next = stream::StreamIndex::build(&res, self.cfg.stream_limits, &mut self.stream_hashes, &mut log);
+        let next = stream::StreamIndex::for_resources(&self.client_resources, self.cfg.stream_limits, &mut self.stream_hashes, &mut log);
         for l in log {
             self.log.push(l);
         }
@@ -3257,8 +3253,15 @@ impl Core {
                 } else {
                     0
                 };
-                let limit = if npc { self.cfg.npc_max.min(MAX_NPC_CLAIMS) } else { MAX_CLAIMS + extra_veh };
+                // A car somebody gets into (numbered up to 250; shared traffic from 0x5000) still fits when the cars
+                // handed to them have filled the limit: refused, the others would see its driver ride on nothing.
+                let own_car = !npc && (1..=250).contains(&local);
+                let spare = if own_car && extra_veh > 0 { MAX_CLAIMS } else { 0 };
+                let limit = if npc { self.cfg.npc_max.min(MAX_NPC_CLAIMS) } else { MAX_CLAIMS + extra_veh + spare };
                 if kind == ENTITY_PLAYER || claimed >= limit {
+                    if own_car {
+                        self.log.push(format!("claim: a vehicle of player {id} refused: it owns {claimed} of {limit}"));
+                    }
                     return;
                 }
                 if npc && !self.players.get(&id).is_some_and(|p| p.npcs) {
@@ -5192,7 +5195,10 @@ impl Core {
                 }
             }
         }
-        self.entities.get_mut(&net).unwrap().seats.insert(seat, (id, now, false));
+        // Its game asks again for the seat it sits in (still at its door when the first answer came): it sits there all the
+        // same, and says so only once. Forgotten, the seat went free after SEAT_HOLD_MS with its driver at the wheel.
+        let sits = e.seats.get(&seat).is_some_and(|&(h, _, said)| h == id && said);
+        self.entities.get_mut(&net).unwrap().seats.insert(seat, (id, now, sits));
         if let Some(h) = body_of {
             self.seat_taken_from(h, net, seat, id);
         }

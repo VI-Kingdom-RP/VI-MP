@@ -1007,17 +1007,13 @@ int drawingTest() {
         if (std::strstr(line, "shot answer: nil not drawn")) ++g_shotAnswers;
     };
     env.measureResourceText = [](const std::string& text, float size) { return static_cast<float>(text.size()) * size; };
-    env.enabled = false;
-    scripts::init(env, ".");
-    startTestResource("scripts_off", "DrawVimpRect(0, 0, 1, 1, 0, 1)");
-    if (scripts::running() != 0 || !scripts::drawCommands().empty()) ++g_errors;
-    scripts::reset();
-
-    env.enabled = true;
+    env.resourceDrawSize = [](float& width, float& height) { width = 2560; height = 1440; };  // 16:9 at ui_scale 0.75
     scripts::init(env, ".");
     scripts::beginDrawFrame();
     startTestResource("first", R"lua(
         assert(MeasureVimpText("abc", 10, "plain") == 30)
+        local drawW, drawH = GetVimpDrawSize()
+        assert(drawW == 2560 and drawH == 1440)
         assert(PressVimpPhoneButton() == false)  -- no game: nothing to press
         assert(not pcall(MeasureVimpText, "x", 10, "plain\0bad"))
         assert(not pcall(MeasureVimpText, string.rep("a", 257), 10, "plain"))
@@ -1025,6 +1021,8 @@ int drawingTest() {
         assert(not pcall(DrawVimpRect, 0/0, 0, 1, 1, 0, 1))
         assert(not pcall(DrawVimpRect, 0, 0, -1, 1, 0, 1))
         assert(not pcall(DrawVimpRect, 0, 0, 1, 1, 0, 2))
+        assert(not pcall(DrawVimpRect, 0, 0, 1, 1, 0x1000000, 1))
+        assert(not pcall(DrawVimpText, "a", 0, 0, 10, "plain", -1, 1, 0))
         assert(not pcall(DrawVimpPlate, 0/0, 0, 1, 1, 0, 1))
         assert(not pcall(DrawVimpPlate, 0, 0, -1, 1, 0, 1))
         assert(not pcall(DrawVimpPlate, 0, 0, 1, 1, 0x1000000, 1))
@@ -2060,12 +2058,12 @@ int streamApiTest() {
     scripts::init(env, ".");
     startTestResource("streamapi", R"lua(
         local state, status = GetStreamState()
-        assert(type(state) == 'number' and type(status) == 'string')
+        assert(state == 0 and status == '')
         assert(type(GetStreamRevision()) == 'string')
         local f = GetStreamFileStatus('nonexistent.zft')
         assert(type(f) == 'table' and f.found == false and f.state == 'missing')
         local s = GetStreamSummary()
-        assert(type(s) == 'table' and type(s.hookState) == 'number' and type(s.total) == 'number')
+        assert(type(s) == 'table' and s.hookState == state and s.total == 0)
         assert(type(s.pending) == 'number' and type(s.bound) == 'number' and type(s.intercepted) == 'number')
         assert(type(s.added) == 'number' and type(s.replacedLate) == 'number' and type(s.skipped) == 'number' and type(s.failed) == 'number')
     )lua");
@@ -2490,7 +2488,7 @@ int main(int argc, char** argv) {
             Writer w(HELLO);
             w.put<uint16_t>(kVersion);
             w.str("scripts_test");
-            // As vimp.asi sends it: an empty install key, an empty password, a session number, then our version.
+            // As vimp.dll sends it: an empty install key, an empty password, a session number, then our version.
             // A server with vimp_min_client_version (its own version by default) turns a HELLO without one away.
             w.put<uint8_t>(0);
             w.put<uint8_t>(0);

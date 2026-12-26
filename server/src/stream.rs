@@ -8,14 +8,14 @@
 //! from disk (http.rs). The game loads them from the folder the launcher made (client/vimp_stream.cpp).
 //!
 //! Two resources cannot stream a file of one name: the first started keeps it. The game's list of vehicles
-//! (`vehiclecontent.zmt`) is the exception, since every resource that adds a vehicle carries one: they are sent as
+//! (`vehiclecontent.zmt`) is the exception. Resources may provide whole lists or declare extra vehicles, sent as
 //! one list (vehicle_list.rs).
 //!
 //! The list has a revision (a SHA-256 of what it holds). A game that loaded streamed files says which revision in
 //! KIND_HELLO_STREAM; one with another revision, or none, is put out with a message to join from the launcher.
 //! An older client never says it and is let in (it sees the server's maps without the custom models).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -117,6 +117,117 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>, depth: u32) {
 }
 
 impl StreamIndex {
+    /// Resolve ordinary streams first so a declared add-on cannot displace a file or a list from another resource.
+    pub(crate) fn for_resources(resources: &[crate::ClientResource], limits: Limits, cache: &mut HashCache, log: &mut Vec<String>) -> Self {
+        let ordinary: Vec<_> = resources.iter()
+            .filter(|c| !c.dir.as_os_str().is_empty() && c.vehicle_addons.is_empty())
+            .map(|c| (c.name.clone(), c.dir.clone()))
+            .collect();
+        let mut index = Self::build(&ordinary, limits, cache, log);
+        let mut records = HashSet::new();
+        for resource in resources.iter().filter(|c| !c.vehicle_addons.is_empty()) {
+            match index.add_vehicles(resource, &records, limits, cache, log) {
+                Ok(added) => {
+                    records.extend(added);
+                    log.push(format!("stream: {}: added {} to {}", resource.name, resource.vehicle_addons.join(", "), vehicle_list::NAME));
+                }
+                Err(why) => log.push(format!("stream: {}: vehicle_addon stream left out ({why})", resource.name)),
+            }
+        }
+        index
+    }
+
+    /// Publish a resource's assets and the extended list together, or keep the previous index unchanged.
+    fn add_vehicles(
+        &mut self,
+        resource: &crate::ClientResource,
+        records: &HashSet<u32>,
+        limits: Limits,
+        cache: &mut HashCache,
+        log: &mut Vec<String>,
+    ) -> Result<HashSet<u32>, String> {
+        use vimp_proto::streamfile::is_early_addon;
+        let models = &resource.vehicle_addons;
+        if resource.dir.as_os_str().is_empty() || models.len() > MAX_FILES / 4 {
+            return Err("missing resource directory or too many models".into());
+        }
+        let (entry, base, _) = self.vehicle_content_bytes().ok_or("start a complete vehiclecontent.zmt in another resource")?;
+        if base.len() as u64 != entry.size || sha256::sha256(&base) != entry.sha {
+            return Err("vehiclecontent.zmt changed during indexing".into());
+        }
+        let before = log.len();
+        let assets = Self::build(&[(resource.name.clone(), resource.dir.clone())], limits, cache, log);
+        if before != log.len() || self.files.len() + assets.files.len() > MAX_FILES {
+            return Err("incomplete resource or too many streamed files".into());
+        }
+        let mut required = std::collections::BTreeSet::new();
+        for model in models {
+            if !(1..=64).contains(&model.len()) || !model.as_bytes()[0].is_ascii_alphanumeric()
+                || !model.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
+                || model.ends_with("_mid") || model.ends_with("_hi")
+            {
+                return Err(format!("invalid vehicle model {model:?}"));
+            }
+            for suffix in [".zft", "_mid.zft", "_hi.zft", "_vehicleinfo.zmt"] {
+                required.insert(format!("{model}{suffix}"));
+            }
+        }
+        let taken: HashSet<_> = self.files.iter().map(|f| asset_name(&f.path)).collect();
+        let mut added = HashSet::new();
+        for file in &assets.files {
+            let name = asset_name(&file.path);
+            if taken.contains(&name) {
+                return Err(format!("{name} already streamed"));
+            }
+            if required.remove(&name) {
+                if !is_early_addon(&file.path) {
+                    return Err(format!("put {name} directly under addon/"));
+                }
+                if name.ends_with(".zft") {
+                    use std::io::Read;
+                    let mut header = [0u8; 0x110];
+                    std::fs::File::open(&file.disk).and_then(|mut f| f.read_exact(&mut header)).map_err(|e| format!("{name}: {e}"))?;
+                    if !fragment_root(&header, file.size) {
+                        return Err(format!("{name} has an invalid RSC8 header or drawable array"));
+                    }
+                }
+                if let Some(model) = name.strip_suffix("_vehicleinfo.zmt") {
+                    let data = std::fs::read(&file.disk).map_err(|e| format!("{name}: {e}"))?;
+                    if sha256::sha256(&data) != file.sha {
+                        return Err(format!("{name} changed during indexing"));
+                    }
+                    let ids = model_records(&data, crate::script::joaat(model))
+                        .ok_or_else(|| format!("{name} lacks the declared model in a decoded v122 definition"))?;
+                    for id in ids {
+                        if records.contains(&id) || !added.insert(id) {
+                            return Err(format!("{name} reuses a kit or preset ({id:#x})"));
+                        }
+                    }
+                }
+            } else if name.ends_with(".zft") || name.ends_with("_vehicleinfo.zmt") {
+                return Err(format!("undeclared vehicle file {name}"));
+            }
+        }
+        if let Some(missing) = required.first() {
+            return Err(format!("missing addon/{missing}"));
+        }
+        let bytes = vehicle_list::register(&base, models)?;
+        let size = bytes.len() as u64;
+        if size > limits.max_file || self.bytes() - entry.size + size + assets.bytes() > limits.max_total {
+            return Err("combined stream exceeds configured size limits".into());
+        }
+        let sha = sha256::sha256(&bytes);
+        let mut files = std::mem::take(&mut self.files);
+        let list = files.iter_mut().find(|f| asset_name(&f.path) == vehicle_list::NAME).unwrap();
+        list.sha = sha;
+        list.size = size;
+        files.extend(assets.files);
+        *self = Self::of(files);
+        self.by_hash.remove(&sha);
+        self.made.insert(sha, Arc::new(bytes));
+        Ok(added)
+    }
+
     /// The streamed files of `resources` (name, folder), in start order. What is left out, and why, goes to `log`.
     pub fn build(resources: &[(String, PathBuf)], limits: Limits, cache: &mut HashCache, log: &mut Vec<String>) -> StreamIndex {
         let mut files = Vec::new();
@@ -237,6 +348,89 @@ impl StreamIndex {
     }
 }
 
+/// Loose resources have a 16-byte prefix. Virtual pointers start at the following byte.
+fn resource_length(header: &[u8], size: u64) -> Option<usize> {
+    if header.len() < 16 || !header.starts_with(b"RSC8") || header[4] == 0 || header[5..8] != [0x1f, 0, 0] {
+        return None;
+    }
+    let system = u32::from_le_bytes(header[8..12].try_into().ok()?);
+    let graphics = u32::from_le_bytes(header[12..16].try_into().ok()?);
+    let length = system & 0x7fff_fff0;
+    if ((system & 15) << 4 | (graphics & 15)) != u32::from(header[4]) || 16 + u64::from(length) + u64::from(graphics & !15) != size {
+        return None;
+    }
+    Some(length as usize)
+}
+
+/// A fragment's drawable pointer must cover the whole array, never a name string in the root.
+/// The 0x100-byte root and 0x110-byte entries follow vicerpf's docs/FORMAT.md, Type 3.
+fn fragment_root(header: &[u8; 0x110], size: u64) -> bool {
+    let Some(length) = resource_length(header, size) else { return false };
+    let root = &header[16..];
+    let address = u64::from_le_bytes(root[0x18..0x20].try_into().unwrap());
+    let count = u16::from_le_bytes(root[0x30..0x32].try_into().unwrap());
+    count != 0 && (0x5000_0100..0x6000_0000).contains(&address) && address % 16 == 0
+        && address - 0x5000_0000 + 0x110 * u64::from(count) <= length as u64
+}
+
+/// Basic identity check for decoded PRD0 data. Check candidate preset records in instance blocks only.
+/// The authoring tool must validate the records and their companion files.
+fn model_records(data: &[u8], model: u32) -> Option<HashSet<u32>> {
+    fn block<'a>(data: &'a [u8], address: &[u8], size: usize) -> Option<&'a [u8]> {
+        let ptr = u64::from_le_bytes(address.try_into().ok()?);
+        let start = usize::try_from(ptr.checked_sub(0x5000_0000)?).ok()?;
+        if start < 0x50 || start % 4 != 0 {
+            return None;
+        }
+        data.get(start..start.checked_add(size)?)
+    }
+    let data = if data.starts_with(b"RSC8") {
+        let length = resource_length(data, data.len() as u64)?;
+        data.get(16..16 + length)?
+    } else {
+        data
+    };
+    if data.len() < 0x50 || &data[16..24] != b"0DRP\x7a\0\0\0" {
+        return None;
+    }
+    let count = u16::from_le_bytes(data[76..78].try_into().unwrap()) as usize;
+    let root = u32::from_le_bytes(data[32..36].try_into().unwrap()) as usize;
+    if !(1..=4095).contains(&count) || !(1..=count).contains(&root) {
+        return None;
+    }
+    let table = block(data, &data[56..64], count * 16)?;
+    let mut kits = HashSet::new();
+    let mut presets = HashSet::new();
+    let mut remaining = data.len();
+    for (i, row) in table.chunks_exact(16).enumerate() {
+        let size = u32::from_le_bytes(row[4..8].try_into().unwrap()) as usize;
+        if size == 0 && i + 1 != root {
+            continue;
+        }
+        if size == 0 || size > remaining {
+            return None;
+        }
+        remaining -= size;
+        let bytes = block(data, &row[8..], size)?;
+        for preset in bytes.windows(0x90).step_by(4) {
+            if preset[12..16] != model.to_le_bytes() || preset[4..8] != [0; 4] || preset[24..28] != preset[28..32] {
+                continue;
+            }
+            let kit = u32::from_le_bytes(preset[8..12].try_into().unwrap());
+            let id = u32::from_le_bytes(preset[..4].try_into().unwrap());
+            if kit == 0 || id == 0 || !presets.insert(id) {
+                return None;
+            }
+            kits.insert(kit);
+        }
+    }
+    if presets.is_empty() || !presets.is_disjoint(&kits) {
+        return None;
+    }
+    presets.extend(kits);
+    Some(presets)
+}
+
 /// Makes one vehicle list of the one in `files` and the `others`, in start order: its entry says the new file, which
 /// is returned. A list that cannot be read is left out and said; when that leaves one, it goes out as it is.
 fn one_vehicle_list(files: &mut [StreamFile], others: Vec<StreamFile>, log: &mut Vec<String>) -> Option<([u8; 32], Arc<Vec<u8>>)> {
@@ -355,6 +549,107 @@ mod tests {
         assert_eq!(s.files.len(), 1);
         assert!(log.iter().any(|l| l.contains("bench.zdr: left out")));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn declared_vehicles_extend_one_shared_list_atomically() {
+        use crate::{manager, resources::Resource, script::joaat, vehicle_list::tests::{lines, list}, ClientResource};
+        use std::fs;
+        let d = tmp("vehicle-addons");
+        let base = ClientResource { name: "base".into(), dir: d.join("base"), ..Default::default() };
+        let original = list(&["common_vehicle", "lights_and_vehicleinfo"], &[1, 2, 3]);
+        fs::create_dir_all(base.dir.join("stream")).unwrap();
+        let path = base.dir.join("stream/vehiclecontent.zmt");
+        fs::write(&path, &original).unwrap();
+        let make = |id: &str| {
+            let root = d.join(id);
+            let addon = root.join("stream/pack/addon");
+            fs::create_dir_all(&addon).unwrap();
+            fs::write(root.join("fxmanifest.lua"), format!("fx_version 'cerulean'\nvehicle_addon '{id}'\n")).unwrap();
+            let mut fragment = vec![0; 0x220];
+            fragment[..16].copy_from_slice(b"RSC8\x62\x1f\0\0\x16\x02\0\0\x02\0\0\0");
+            fragment[0x28..0x30].copy_from_slice(&0x5000_0100u64.to_le_bytes());
+            fragment[0x40] = 1;
+            for ext in [".zft", "_mid.zft", "_hi.zft"] {
+                fs::write(addon.join(format!("{id}{ext}")), &fragment).unwrap();
+            }
+            fs::write(root.join(format!("stream/{id}.ttpf")), id).unwrap();
+            let mut info = vec![0u8; 96 + 0x90];
+            info[16..20].copy_from_slice(b"0DRP");
+            for (offset, word) in [
+                (20, 122), (32, 1), (56, 0x5000_0050), (76, 1), (84, 0x90), (88, 0x5000_0060),
+                (96, joaat(&format!("{id}_preset"))), (104, joaat(&format!("{id}_kit"))), (108, joaat(id))
+            ] {
+                info[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
+            }
+            fs::write(addon.join(format!("{id}_vehicleinfo.zmt")), info).unwrap();
+            let r = Resource::load(id, &root).unwrap();
+            let c = manager::client_resource(&r, &[], &mut vec![]);
+            assert_eq!(c.vehicle_addons, [id]);
+            c
+        };
+        let a = make("new-sedan");
+        let b = make("new-coupe");
+        let build = |res: &[ClientResource], limits| {
+            let mut log = Vec::new();
+            let i = StreamIndex::for_resources(res, limits, &mut HashCache::default(), &mut log);
+            (i, log.join("\n"))
+        };
+        let limits = Limits::default();
+        let ordinary = build(std::slice::from_ref(&base), limits).0;
+        let resources = [a.clone(), base.clone(), b.clone()];
+        let (both, log) = build(&resources, limits);
+        assert_eq!(both.files.len(), 11, "{log}");
+        let (entry, bytes, generated) = both.vehicle_content_bytes().unwrap();
+        assert!(generated && !both.by_hash.contains_key(&entry.sha));
+        assert_eq!(sha256::sha256(&bytes), entry.sha);
+        assert_eq!(lines(&bytes), (
+            ["common_vehicle", "lights_and_vehicleinfo", "new-sedan_vehicleinfo", "new-coupe_vehicleinfo"].map(String::from).to_vec(),
+            vec![1, 2, 3, joaat("new-sedan"), joaat("new-coupe")]
+        ));
+        assert_eq!(build(&resources, limits).0.revision, both.revision);
+        let one = build(&resources[..2], limits).0;
+        assert_ne!(one.revision, both.revision);
+        assert_eq!(build(&resources[..2], Limits { max_total: one.bytes() - 1, ..limits }).0.revision, ordinary.revision);
+        assert_eq!(build(&resources[1..2], limits).0.revision, ordinary.revision);
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert!(build(&resources[..1], limits).0.files.is_empty());
+        let mut duplicate = a.clone();
+        duplicate.vehicle_addons.push("new-sedan".into());
+        assert_eq!(build(&[base.clone(), duplicate], limits).0.revision, ordinary.revision);
+        fs::write(&path, list(&["common_vehicle", "lights_and_vehicleinfo"], &[joaat("new-sedan")])).unwrap();
+        assert!(build(&resources[..2], limits).1.contains("already registered"));
+        fs::write(&path, &original).unwrap();
+        let folder = a.dir.join("stream/pack/addon");
+        let hi = folder.join("new-sedan_hi.zft");
+        let good = fs::read(&hi).unwrap();
+        let mut bad = good.clone();
+        bad[0x28..0x30].copy_from_slice(&0x5000_0060u64.to_le_bytes());
+        fs::write(&hi, &bad).unwrap();
+        let (malformed, log) = build(&resources[..2], limits);
+        assert_eq!(malformed.revision, ordinary.revision);
+        assert!(log.contains("invalid RSC8 header or drawable array"));
+        fs::write(&hi, good).unwrap();
+        let definition = folder.join("new-sedan_vehicleinfo.zmt");
+        let mut collision = fs::read(&definition).unwrap();
+        let mut wrapped = b"RSC8\x01\x1f\0\0\xf0\0\0\0\x01\0\0\0".to_vec();
+        wrapped.extend_from_slice(&collision);
+        fs::write(&definition, &wrapped).unwrap();
+        assert_eq!(build(&resources[..2], limits).0.files.len(), one.files.len());
+        wrapped[8] = 0;
+        assert!(model_records(&wrapped, joaat("new-sedan")).is_none());
+        collision[104..108].copy_from_slice(&joaat("new-coupe_kit").to_le_bytes());
+        fs::write(&definition, collision).unwrap();
+        let (conflict, log) = build(&resources, limits);
+        assert!(log.contains("reuses a kit or preset"), "{log}");
+        assert_eq!(conflict.revision, build(&resources[..2], limits).0.revision);
+        fs::copy(b.dir.join("stream/pack/addon/new-coupe_vehicleinfo.zmt"), folder.join("new-sedan_vehicleinfo.zmt")).unwrap();
+        assert!(build(&resources[..2], limits).1.contains("lacks the declared model"));
+        fs::remove_file(folder.join("new-sedan_hi.zft")).unwrap();
+        fs::remove_file(folder.join("new-sedan_vehicleinfo.zmt")).unwrap();
+        assert_eq!(build(&resources[..2], limits).0.revision, ordinary.revision);
+        assert_eq!(build(&resources, limits).0.revision, build(&resources[1..], limits).0.revision);
+        fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

@@ -158,12 +158,44 @@ A vehicle that replaces none of the game's needs three things in the game's own 
 files it names), and its lines in the game's list of vehicles, `stream/vehiclecontent.zmt`. A car made for FiveM has
 to be converted first: its `.yft`, `.ytd` and `.meta` files are GTA V's.
 
-Every such resource carries a copy of the game's list with its own lines added, and the game reads only one. The
+Resources can carry a complete list with their own lines added. The game reads only one. The
 server therefore makes one list of them (`server/src/vehicle_list.rs`): the first started resource's, with the
 metadata files and the vehicles the others add. Its log says
 `stream: vehiclecontent.zmt: one list from car_a, car_b (1 vehicle(s) added to the first)`; a list it cannot read
 is left out, with the reason. The players' launcher and game need nothing new for it, but the launcher has to keep
 the `addon` folder (0.3.10 and later).
+
+#### Separate add-on resources
+
+This fork also accepts a dedicated vehicle resource with a `vehicle_addon` entry per model in
+`fxmanifest.lua`. Start a separate resource with a complete, compatible `stream/vehiclecontent.zmt` that
+you have permission to distribute. Leave the new models out of that list. For example, a car resource can declare
+
+```lua
+fx_version 'cerulean'
+game 'gta6'
+vehicle_addon 'demo-sedan'
+```
+
+Place `demo-sedan.zft`, `demo-sedan_mid.zft`, `demo-sedan_hi.zft` and `demo-sedan_vehicleinfo.zmt` directly
+in `stream/addon/`. Include any referenced companion files and texture banks. Use a lowercase model name
+of up to 64 ASCII letters, digits, hyphens and underscores, starting with a letter or digit. The suffixes
+`_mid` and `_hi` are reserved for fragments.
+
+The server indexes ordinary resources first, then appends the metadata name and model hash to the shared list
+and its `priority_1` pack in memory. It never edits the supplied file. If the base list is missing, a model or
+file conflicts, a required file is missing, or a size limit is exceeded, the entire declaring resource's stream
+is omitted. Inspect the server log for `vehicle_addon stream left out` and check `GetStreamedVehicles()`.
+Stopping the resource rebuilds the list without it. Rejoin from the launcher for a clean test after changes.
+
+This experimental path checks the list structure, two common definition names and a candidate model preset
+in a decoded PRD0 v122 file, with or without a loose RSC8 header. All three fragments must have an
+RSC8 header with consistent sizes and a drawable array within the virtual segment. This checks
+the [documented root layout](https://github.com/0x000NULL/vicerpf/blob/5cd1f9806bdfc3ed7de1d45b9a544567e201e6a6/docs/FORMAT.md#L894-L913).
+It rejects shared preset or referenced kit IDs across declared add-ons.
+It cannot check identities inside original game files. The author must verify base completeness, kit, handling, physics, dependencies
+and the actual spawn in game. Do not use a list containing only custom models or a JSON sidecar renamed to
+`.zmt`. Older servers ignore the directive and can still stream its files, so check server support first.
 
 A converted car can also ship a [texture bank](#texture-banks) such as `stream/paint.ttpf` if the model
 references its keys. The server lists the bank separately from the merged vehicle list. The client loads banks
@@ -175,7 +207,7 @@ a server manifest entry confirms a bank loaded. Vehicle textures still need an i
 - **Server:** `GetStreamRevision()`, `GetStreamedFiles([resource])`, `GetStreamedVehicles()`,
   `GetResourceDataFiles(resource, [fileType])`.
 - **Client:** `GetStreamState()`, `GetStreamRevision()`, `GetStreamFileStatus(filename)`, `GetStreamSummary()`.
-  All client helpers return safe empty/missing results when `vimp_stream.dll` is not loaded.
+  All client helpers return safe empty/missing results when streaming is inactive.
 
 What is taken is every file type GTA VI has a store for, by the extension its own tables give (`proto/src/streamfile.rs`):
 
@@ -209,12 +241,13 @@ New models are only read while the game starts, so the files go before it opens:
    each by its SHA-256 at `/vimp/stream/<sha256>`. Files that are not models (`.md`, `.txt`, `.ini`) are left out.
 2. The launcher downloads what it does not have into `%LOCALAPPDATA%\ViMP\cache\stream`, checks every hash, lays out
    the server's set flat (one folder, each file under its own name; `addon/` is kept), and starts the game with `VIMP_STREAM_DIR` (that set) and `VIMP_STREAM_REV` (its revision).
-3. `vimp_stream.dll`, which the launcher puts in the game layer's `mods` folder, hooks the game's streaming file
+3. The client (`client/vimp_stream.cpp`), which the game layer loads from its `mods` folder before the game reads its
+   first file, hooks the game's streaming file
    registration (game build 1.0.2.1 only; it checks the code before it changes it) and adds the files. Its log is
    `vimp_stream.log` in the cache folder.
 4. The game tells the server which revision it has (`HELLO_STREAM`). A game without the server's revision is
    refused with a message to join again from the launcher: its world would be missing the server's models. So is a
-   game whose `vimp_stream.dll` could not hook (another game build, or a game layer that loads no DLL from `mods`).
+   game whose client could not hook (another game build, or a game layer that loads no DLL from `mods`).
 
 The launcher refuses to join, saying why, when the list holds a file it will not take (a type it does not know, a
 name that is not allowed, two files of one name): it never starts a game with part of a server's files.
@@ -223,7 +256,7 @@ name that is not allowed, two files of one name): it never starts a game with pa
 
 The game keeps the textures of clothes, vehicles and the world in banks (`data/ttdb/*.ttpf`), found by a 64-bit key, and
 not in its streaming archives. A `ttpf` in `stream/` is one more bank: once the game has opened its own,
-`vimp_stream.dll` gives it to the game's own bank loader (`client/texture_pools.h`), and `vimp_stream.log` says
+`vimp.dll` gives it to the game's own bank loader (`client/texture_pools.h`), and `vimp_stream.log` says
 `textures: <file> added: 2 of 2 textures`, or why it was left out.
 
 - **Keys of its own.** A bank with a key of one of the game's banks is left out: no texture of the game is replaced.

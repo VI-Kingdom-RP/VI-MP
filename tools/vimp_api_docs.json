@@ -5301,7 +5301,7 @@
       ],
       "returns": [],
       "summary": "Places the local player into a voice channel.",
-      "notes": "Handed to vimp.asi's Opus voice engine once per frame when changed.",
+      "notes": "Handed to vimp.dll's Opus voice engine once per frame when changed.",
       "example": "MumbleSetVoiceChannel(10)"
     },
     {
@@ -5766,11 +5766,11 @@
       "origin": "vimp",
       "params": [],
       "returns": [
-        {"name": "hookState", "type": "integer", "desc": "Numeric state reported by vimp_stream_state(), or 0 if vimp_stream.dll is absent."},
+        {"name": "hookState", "type": "integer", "desc": "Numeric state reported by streamfiles::state(), or 0 if streaming is inactive."},
         {"name": "status", "type": "string", "desc": "Last status line reported by vimp_stream_status(), or empty string if absent."}
       ],
       "summary": "Returns the client VFS streamer's hook state integer and last status message.",
-      "notes": "Client-only. Safe to call when vimp_stream.dll is not loaded.",
+      "notes": "Client-only. Safe to call when streaming is inactive.",
       "example": "local state, msg = GetStreamState()"
     },
     {
@@ -5785,7 +5785,7 @@
         {"name": "status", "type": "table", "desc": "Table with found, state, and when found: rawIdx, typeId, strIdx, isResource, earlyAddon, size."}
       ],
       "summary": "Queries the client VFS streamer for the registration state of a streamed file.",
-      "notes": "Client-only. Returns { found = false, state = 'missing' } when absent or when vimp_stream.dll is not loaded.",
+      "notes": "Client-only. Returns { found = false, state = 'missing' } when absent or when streaming is inactive.",
       "example": "local st = GetStreamFileStatus('toy-car.zft')"
     },
     {
@@ -5798,7 +5798,7 @@
         {"name": "summary", "type": "table", "desc": "Table { hookState, total, pending, bound, intercepted, added, replacedLate, skipped, failed }."}
       ],
       "summary": "Returns aggregate hook state and file-registration counts from the client VFS streamer.",
-      "notes": "Client-only. Returns zeroed counts when vimp_stream.dll is not loaded.",
+      "notes": "Client-only. Returns zeroed counts when streaming is inactive.",
       "example": "local s = GetStreamSummary()"
     },
     {
