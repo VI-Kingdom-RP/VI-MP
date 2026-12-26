@@ -1444,6 +1444,7 @@ struct MeleeNow {
     uint64_t task = 0;  // the game's task that plays it
     bool reaction = false;
     bool runs = false;  // its animation runs, it does not wait for it any more
+    uint64_t bars = 0;  // the marks it can be forbidden by (docs/ENGINE-ADDRESSES.md); for the log only
 };
 // `give`: the set for a copy's task that found none.
 bool guardedMeleeMove(uintptr_t base, uint32_t id, MeleeNow& m, uint32_t give) {
@@ -1459,6 +1460,7 @@ bool guardedMeleeMove(uintptr_t base, uint32_t id, MeleeNow& m, uint32_t give) {
             m.task = task;
             m.move = *reinterpret_cast<const uint32_t*>(action + 0x10);
             m.reaction = (*reinterpret_cast<const uint8_t*>(action + 0x7D) & 1) != 0;
+            m.bars = *reinterpret_cast<const uint64_t*>(action + 0x60);
         }
         if (*reinterpret_cast<const uint64_t*>(task) != base + kMeleeTaskVt) return true;
         uint32_t* set = reinterpret_cast<uint32_t*>(task + 0x500);
@@ -1565,6 +1567,8 @@ bool guardedGrabbed(Ped me, bool& out);
 // A copy whose game went on by itself from a blow at us, cut the frame it did (meleeMoveFrame). If that was a grab, we are
 // held the next frame all the same (meleeUnheld).
 anim::GoesOn g_goesOn;
+anim::Pulls g_pulls;       // moves that take whoever they are at along
+anim::OurBlows g_ourBlows;  // what becomes of ours
 struct WentOn { uint64_t at = 0; uint32_t move = 0; uint64_t ms = 0; } g_wentOn;
 constexpr uint64_t kWentOnMs = 150;
 
@@ -1637,6 +1641,7 @@ void meleeMoveFrame(uint16_t id, Remote& rm, uint64_t now) {
     const MeleeNow m = meleeNow(rm.ped, rm.moveClips);
     const uint32_t cur = m.move;
     rm.seen(cur, m.reaction);
+    if (cur != rm.moveWant && cur != rm.movePlaying) g_ourBlows.answered(id, cur, m.reaction, m.bars, now);
     if (anim::ownMove(cur, m.reaction, rm.moveWant, rm.movePlaying, rm.meleeTasked != 0) && pedOrdersOk(rm.ped)) {
         meleeWentOn(rm, now);
         TASK::CLEAR_PED_TASKS_IMMEDIATELY(rm.ped, FALSE, FALSE);
@@ -1712,6 +1717,7 @@ void meleeMoveFrame(uint16_t id, Remote& rm, uint64_t now) {
     // Turned before it begins, so that the move goes the way its player's did.
     const bool atUs = rm.moveTarget == g_myId && target.valid();
     ENTITY::SET_ENTITY_HEADING(rm.ped, anim::blowHeading(rm.drawnHeading, atUs, atUs ? headingTo(rm.ped, target) : 0.0f));
+    if (atUs && g_pulls.pulls(rm.moveWant)) target = Entity{};  // ours is not taken along
     ++rm.moveAsks;
     rm.moveAskAt = now;
     if (!guardedPutMove(rm.ped, target, rm.moveWant)) {
@@ -1760,8 +1766,30 @@ uint16_t netOfPed(Entity e) {
     return npcsync::netOf(e);
 }
 
+// Every frame: our blows' copies are watched, and each blow whose time is up gets its line.
+void ourBlowsFrame(Ped me, uint64_t now) {
+    for (const anim::OurBlow& b : g_ourBlows.open) {
+        const auto f = g_remotes.find(b.target);
+        if (f == g_remotes.end() || !f->second.spawned || !ENTITY::DOES_ENTITY_EXIST(f->second.ped)) continue;
+        const Vector3 a = ENTITY::GET_ENTITY_COORDS(me, FALSE), c = ENTITY::GET_ENTITY_COORDS(f->second.ped, FALSE);
+        g_ourBlows.nears(b.target, std::hypot(a.x - c.x, a.y - c.y));
+    }
+    anim::OurBlow b;
+    static int lines = 0;
+    while (g_ourBlows.over(now, b)) {
+        if (++lines > 80) continue;
+        char what[96] = "no answer";
+        if (b.answer)
+            std::snprintf(what, sizeof what, "its copy %s 0x%08X after %u ms (marks 0x%llX)", b.reacts ? "is struck," : "answers with",
+                          b.answer, static_cast<unsigned>(b.answerAt - b.at), (unsigned long long)b.bars);
+        logf("melee: our 0x%08X at player %u: %d damage; %s; %.2f m as it began, %.2f at the nearest, %.0f degrees off", b.move, b.target,
+             b.damage, what, b.from, b.nearest, b.off);
+    }
+}
+
 void meleeOurs(Ped me, uint64_t now) {
     if (g_melee.broken || g_myId < 0) return;
+    ourBlowsFrame(me, now);
     MeleeNow our = meleeNow(me);
     // Our reaction to a copy's blow is not told: everyone sees that blow, and our copy there reacts to it by itself. Told,
     // it played the same fall again a moment later.
@@ -1780,6 +1808,18 @@ void meleeOurs(Ped me, uint64_t now) {
     }
     in = in || starts;
     uint16_t target = in ? netOfPed(t) : 0;
+    if (starts && our.move && !our.reaction) {
+        for (auto& [id, rm] : g_remotes)
+            if (rm.kind == ENTITY_PLAYER && rm.movePlaying && rm.moveTarget == g_myId && now >= rm.movePlayAt &&
+                g_pulls.saw(rm.movePlaying, our.move, now - rm.movePlayAt))
+                logf("melee: move 0x%08X of a copy at us brings our 0x%08X on: played at the air from now on", rm.movePlaying, our.move);
+        const auto f = target ? g_remotes.find(target) : g_remotes.end();
+        if (f != g_remotes.end() && f->second.kind == ENTITY_PLAYER) {
+            const Vector3 a = ENTITY::GET_ENTITY_COORDS(me, FALSE), c = ENTITY::GET_ENTITY_COORDS(t, FALSE);
+            const float off = std::remainder(headingTo(me, t) - ENTITY::GET_ENTITY_HEADING(me), 6.2831853f) * 57.29578f;
+            g_ourBlows.begins(our.move, target, std::hypot(a.x - c.x, a.y - c.y), std::fabs(off), now);
+        }
+    }
     // A new move of ours (the hash changes from what we saw last; 0 between moves) goes out at once.
     uint32_t action = 0;
     using Say = anim::OurFight::Say;
