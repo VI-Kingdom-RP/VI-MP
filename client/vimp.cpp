@@ -140,6 +140,7 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "emote.h"
 #include "onecopy.h"
 #include "effects.h"
+#include "unseen.h"
 #include "blast.h"
 #include "moved.h"
 #include "aim.h"
@@ -429,6 +430,14 @@ bool binocularsUp(Ped me, uint64_t weapon);
 void step(Ped me, uint64_t weapon, uint64_t now);
 void hello();
 }  // namespace gearsync
+struct Remote;
+namespace unseensync {  // unseensync.h, after emotesync.h; ui.h's name tags and blips.h read hidden
+bool hidden(uint16_t id);
+bool onNode(uint16_t from, uint8_t node, uint16_t version, const std::vector<uint8_t>& d);
+void apply(uint16_t id, Remote& rm);
+void forget(uint16_t id);
+void hello();
+}  // namespace unseensync
 namespace emotesync {  // emotesync.h, after gearsync.h
 bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
 void step(Ped me, uint64_t now);
@@ -2755,6 +2764,7 @@ void onItem(const Item& it, uint64_t now) {
         pedactivity::forget(it.net);
         emotesync::forget(it.net);
         effectsync::forget(it.net);
+        unseensync::forget(it.net);
         trafficsync::forget(it.net);
         polishsync::forget(it.net);
         crimesync::forget(it.net);
@@ -2827,6 +2837,7 @@ void onItem(const Item& it, uint64_t now) {
         pedactivity::forget(it.net);
         emotesync::forget(it.net);
         effectsync::forget(it.net);
+        unseensync::forget(it.net);
         trafficsync::forget(it.net);
         polishsync::forget(it.net);
         crimesync::forget(it.net);
@@ -2904,6 +2915,7 @@ void onItem(const Item& it, uint64_t now) {
         if (ridesync::onNode(it.net, it.node, it.data)) break;   // RIDE (ride.h)
         if (emotesync::onNode(it.net, it.node, it.data)) break;  // EMOTE (emote.h)
         if (effectsync::onNode(it.net, it.node, it.data)) break;  // EFFECTS (effects.h)
+        if (unseensync::onNode(it.net, it.node, it.version, it.data)) break; // UNSEEN (unseen.h)
         if (indoorsync::onNode(it.net, it.node, it.data)) break; // INDOORS (indoors.h)
         if (towsync::onNode(it.net, it.node, it.version, it.data)) break;    // TOW (tow.h)
         if (fuelsync::onNode(it.net, it.node, it.version, it.data, now)) break;  // FUEL (fuel.h)
@@ -3486,6 +3498,7 @@ void onDatagram(const uint8_t* b, size_t n, uint64_t now) {
             ridesync::hello();
             emotesync::hello();
             effectsync::hello();
+            unseensync::hello();
             indoorsync::hello();
             towsync::hello();
             fuelsync::hello();
@@ -6202,7 +6215,7 @@ void drive(uint16_t id, Remote& rm, uint64_t now, const Vector3& observer) {
         logf("player %u (%s): ped at %.1f %.1f %.1f, %.1f m from us (dz %.1f), pose %.1f %.1f %.1f, visible %d", id,
              rm.name.c_str(), cur.x, cur.y, cur.z, std::sqrt(mx * mx + my * my + mz * mz), mz, p.pos[0], p.pos[1],
              p.pos[2], (int)vis);
-        if (!vis) {
+        if (!vis && !unseensync::hidden(id)) {
             ENTITY::SET_ENTITY_VISIBLE(rm.ped, TRUE);
             ENTITY::SET_ENTITY_ALPHA(rm.ped, 255, FALSE);
         }
@@ -10077,6 +10090,7 @@ std::vector<Entity> entityPool(int type) {
 #include "gearsync.h"
 #include "emotesync.h"
 #include "effectsync.h"
+#include "unseensync.h"
 
 // TaskPlayAnim on our own ped (the others see it, emotesync.h) or one CreatePed made (scripts.h playPedAnim), the dictionary loaded by the script first. The game
 // reads the parameters while the clip plays, so each ped's stay in a place of its own.
@@ -10673,6 +10687,7 @@ void tickBody() {
     ridesync::step(me, now);
     emotesync::step(me, now);
     effectsync::step(now);
+    unseensync::step(me);
     indoorsync::step(me, now);
     towsync::step(me, now);
     fuelsync::step(now);
@@ -11015,6 +11030,7 @@ void tickBody() {
                 }
             }
             drive(id, rm, nowMs(), mine);
+            unseensync::apply(id, rm);
         }
         std::sort(pending.begin(), pending.end());
         carGivesWay(pending, made, me, now);
@@ -11366,6 +11382,7 @@ void scriptMain() {
         env.objectResult = scriptPropResult;
         env.attached = propsync::attached;
         env.seated = passenger::noteSeated;
+        env.looked = unseensync::looked;
         env.mapLoad = loadMap;
         env.mapUnload = [](const std::string& res) { g_maps.unload(res); };
         env.modelNameHash = [](Entity e) { return modelNameHashOf(e); };

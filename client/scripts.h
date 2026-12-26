@@ -127,6 +127,9 @@ struct Env {
     void (*attached)(const Attach& a) = nullptr;
     // A script puts a ped in a seat (SetPedIntoVehicle, TaskWarpPedIntoVehicle; -1 the wheel), told before the game does it.
     void (*seated)(Entity ped, Entity vehicle, int seat) = nullptr;
+    // A script showed or hid an entity (SetEntityVisible: `visible` 0 or 1, else -1) or made it see-through (SetEntityAlpha,
+    // ResetEntityAlpha: `alpha` 0 to 255, else -1), told once the game did it.
+    void (*looked)(Entity e, int visible, int alpha) = nullptr;
     // A resource's map file (its `map` entries in fxmanifest.lua, client/mapper.h): its props are placed by distance
     // until the resource stops. False, with `why`, when the file holds nothing to place.
     bool (*mapLoad)(const std::string& res, const std::string& path, const std::string& text, std::string* why) = nullptr;

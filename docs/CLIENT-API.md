@@ -455,6 +455,14 @@ end)
 - `TaskHandsUp` on `PlayerPedId()` is seen by the other players, until it ends. The game makes `-1` 20 s; for longer, call
   `UpdateTaskHandsUpDuration(ped, 0)` once the hands are up: they stay up until `ClearPedTasks`.
 
+### Hiding the player
+
+`SetEntityVisible(PlayerPedId(), false)` hides the player from everyone: the other games hide their copy, its weapons, name
+tag and map blip until `SetEntityVisible(PlayerPedId(), true)`. `SetEntityAlpha` and `ResetEntityAlpha` on `PlayerPedId()` are
+seen by all too. A new body (`SetPlayerModel`) starts in view. On a vehicle
+they are seen by all when the game that calls them runs it (its driver's, or the one that made it); who sits in it is hidden
+apart. On other entities they stay in the game that calls them.
+
 ### Emotes
 
 `TaskPlayAnim` on `PlayerPedId()` plays an animation on the player, and the other players see it: their copy plays the

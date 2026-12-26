@@ -1178,6 +1178,9 @@ bool givesOrder(const NativeDef* d) {
 
 constexpr uint64_t kAttachEntity = 0x54F86920946442C7ull;  // ATTACH_ENTITY_TO_ENTITY
 constexpr uint64_t kSetEntityHealth = 0x742054EA53D89812ull;  // SET_ENTITY_HEALTH
+constexpr uint64_t kSetVisible = 0x37B27ED0E86B4B03ull;     // SET_ENTITY_VISIBLE
+constexpr uint64_t kSetAlpha = 0xE2618458F20896D4ull;       // SET_ENTITY_ALPHA
+constexpr uint64_t kResetAlpha = 0xB88626548BB4610Bull;     // RESET_ENTITY_ALPHA
 constexpr uint64_t kIntoVehicle = 0x61E3F9C208A4F29Dull;   // SET_PED_INTO_VEHICLE
 constexpr uint64_t kWarpIntoVehicle = 0xEE3A097B6582F6EBull;  // TASK_WARP_PED_INTO_VEHICLE
 
@@ -1357,6 +1360,11 @@ int callTyped(lua_State* L, const NativeDef* d, int first, Vm* owner = nullptr) 
         memcpy(&removed, slots[0].bytes, sizeof removed);
     const uint64_t* r = call.finish();
     if (attaches) g_env.attached(att);
+    if (g_env.looked && (d->id == kSetVisible || d->id == kSetAlpha || d->id == kResetAlpha)) {
+        const Entity e = entityOf(lua_tointeger(L, first));
+        if (d->id == kSetVisible) g_env.looked(e, lua_toboolean(L, first + 1) ? 1 : 0, -1);
+        else g_env.looked(e, -1, d->id == kSetAlpha ? std::clamp(static_cast<int>(argInt(L, first + 1)), 0, 255) : 255);
+    }
     if (removed > 0) {
         int remaining;
         memcpy(&remaining, slots[0].bytes, sizeof remaining);

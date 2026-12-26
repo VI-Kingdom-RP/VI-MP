@@ -465,6 +465,10 @@ target_compile_options(drivetrain_test PRIVATE /W4 /EHsc /utf-8)
 add_executable(blast_test blast_test.cpp)
 target_compile_options(blast_test PRIVATE /W4 /EHsc /utf-8)
 
+# unseen_test: a player a script hides or makes see-through (unseen.h), no game.
+add_executable(unseen_test unseen_test.cpp)
+target_compile_options(unseen_test PRIVATE /W4 /EHsc /utf-8)
+
 # emote_test: an animation a resource plays on its player (emote.h), no game.
 add_executable(emote_test emote_test.cpp)
 target_compile_options(emote_test PRIVATE /W4 /EHsc /utf-8)

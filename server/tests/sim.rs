@@ -973,6 +973,13 @@ fn global_blips_are_gated_and_follow_far_players_life_and_disconnects() {
     assert!(latest(&w.cl[a]).is_some_and(|players| players.iter().any(|(id, _)| *id == idb)),
         "respawn returns the fresh position");
 
+    for hidden in [true, false] {
+        w.cl[b].set_node(idb, vimp_proto::NODE_UNSEEN, vimp_proto::unseen(hidden, 255));
+        w.run(1100, walk);
+        assert!(latest(&w.cl[a]).is_some_and(|players| players.iter().any(|(id, _)| *id == idb) != hidden),
+            "a player a script hid is on nobody's map");
+    }
+
     let bye = w.cl[b].bye();
     w.net.send(w.now, b + 1, SERVER, bye);
     w.dead[b] = true;
@@ -6468,4 +6475,62 @@ fn particle_effects_of_a_script_reach_the_others() {
     w.cl[a].set_node(ida, NODE_EFFECTS, effects(&[]));
     w.run(1_500, |w| walk(w, &[a, b, late]));
     assert_eq!((says(&w, b), says(&w, late)), (Some(vec![]), Some(vec![])));
+}
+
+/// A player a script hid (L15): the others hear it, who joins later too, and when it shows again, over a bad network.
+#[test]
+fn a_hidden_player_is_hidden_for_everyone() {
+    use vimp_proto::{read_unseen, unseen, NODE_UNSEEN};
+    let mut w = World::new(Conditions::bad(0.10), 12);
+    let (a, b) = (w.add("Admin"), w.add("Watcher"));
+    let walk = |w: &mut World, all: &[usize]| all.iter().for_each(|&i| w.walk(i, at(i as f32)));
+    w.run(2_000, |w| walk(w, &[a, b]));
+    let ida = w.id(a);
+    w.cl[a].set_node(ida, NODE_UNSEEN, unseen(true, 128));
+    w.run(1_500, |w| walk(w, &[a, b]));
+    let late = w.add("Late");
+    w.run(3_000, |w| walk(w, &[a, b, late]));
+    let says = |w: &World, who: usize| w.cl[who].remotes[&ida].nodes.get(&NODE_UNSEEN).and_then(|n| read_unseen(&n.1));
+    assert_eq!((says(&w, b), says(&w, late)), (Some((true, 128)), Some((true, 128))));
+    w.cl[a].set_node(ida, NODE_UNSEEN, unseen(false, 255));
+    w.run(1_500, |w| walk(w, &[a, b, late]));
+    assert_eq!((says(&w, b), says(&w, late)), (Some((false, 255)), Some((false, 255))));
+}
+
+/// A vehicle its owner's script hid (L15): the others hear it, who joins later too, and when it is in view again; nobody but
+/// its owner says it.
+#[test]
+fn a_hidden_vehicle_is_hidden_for_everyone() {
+    use vimp_proto::{read_unseen, unseen, ENTITY_VEHICLE, NODE_UNSEEN};
+    let mut w = World::new(Conditions::bad(0.10), 13);
+    let (a, b) = (w.add("Owner"), w.add("Watcher"));
+    let around = |w: &mut World, ms: u64| {
+        w.run(ms, |w| {
+            for i in 0..w.cl.len() {
+                w.walk(i, at(5.0 * i as f32));
+            }
+            if let Some(&car) = w.cl[a].mine.get(&1) {
+                if w.now % 50 == 0 {
+                    let l = w.local(a);
+                    w.cl[a].send_vehicle_move(car, at(2.0), l);
+                }
+            }
+        })
+    };
+    around(&mut w, 1_000);
+    w.cl[a].claim(1, ENTITY_VEHICLE);
+    around(&mut w, 1_500);
+    let car = w.cl[a].mine[&1];
+    w.cl[a].set_node(car, NODE_UNSEEN, unseen(true, 255));
+    around(&mut w, 1_500);
+    let late = w.add("Late");
+    around(&mut w, 2_000);
+    let says = |w: &World, who: usize| w.cl[who].remotes[&car].nodes.get(&NODE_UNSEEN).and_then(|n| read_unseen(&n.1));
+    assert_eq!((says(&w, b), says(&w, late)), (Some((true, 255)), Some((true, 255))));
+    w.cl[b].set_node(car, NODE_UNSEEN, unseen(false, 255));
+    around(&mut w, 1_500);
+    assert_eq!(says(&w, late), Some((true, 255)), "not from who does not own it");
+    w.cl[a].set_node(car, NODE_UNSEEN, unseen(false, 255));
+    around(&mut w, 1_500);
+    assert_eq!((says(&w, b), says(&w, late)), (Some((false, 255)), Some((false, 255))));
 }
