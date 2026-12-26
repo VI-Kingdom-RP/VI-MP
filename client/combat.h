@@ -269,6 +269,10 @@ struct CopyView {
 };
 
 constexpr int kKnockedOutHealth = 10;  // the game sets it on a ped it knocks out
+// A blow that wounds or knocks out a copy is no amount: the game sets the copy's health to a level, which it does to the
+// people of the street and not to a player. Told as the difference it was 109 to 140 of a player's 100 to 200, and one
+// punch killed (Staging, 2026-12-26). It is told as a hard blow instead; the plain ones take 2 to 22.
+constexpr int kHardBlow = 30;
 
 struct Config {
     bool report = true;   // damage we do to a copy is sent (damage_sync and the server takes hits)
@@ -289,6 +293,8 @@ struct Config {
     // melee_blame (mode 1): a drop on a copy in reach while we fight in melee is ours without the record, as a drop on
     // our shot's line is.
     bool meleeBlame = true;
+    // A person of the street (npcsync.h): a wound or a knock-out is theirs to take, and is told whole.
+    bool person = false;
 };
 
 // What became of a copy this frame.
@@ -385,8 +391,9 @@ struct HealthTrack {
                 uint32_t d = static_cast<uint32_t>(std::max(1, expected - here));
                 // A blow that wounds or knocks out does not take an amount: the game sets the health to a third of its
                 // most, or to 10. 0x003280C0 does it in two frames running: the second takes nothing more from a ped
-                // whose health was not put back in between. (150 to 50 twice was told as 200; it is 100.)
+                // whose health was not put back in between. One that kills (0: a takedown) is told whole.
                 const bool levelled = blow && !(shot && !isMelee(me.weapon)) && here <= g.maxHealth() / 3 + 1;
+                if (levelled && here > 0 && !cfg.person) d = std::min(d, static_cast<uint32_t>(kHardBlow));
                 owed = levelled ? std::max(owed, d) : owed + d;
                 if (rammed) owedByCar += d;
                 owedRecorded = owedRecorded || byPed || byCar;

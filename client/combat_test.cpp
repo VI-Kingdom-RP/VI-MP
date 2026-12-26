@@ -772,7 +772,7 @@ void wounds() {
 }
 
 // Our blows at a copy with 150 of 150, one drop to each health of `to` a frame apart; what its player is told in all.
-int told(std::initializer_list<int> to, bool shot = false) {
+int told(std::initializer_list<int> to, bool shot = false, bool person = false) {
     combat::Blame b;
     combat::HealthTrack t;
     combat::Config cfg;
@@ -794,11 +794,13 @@ int told(std::initializer_list<int> to, bool shot = false) {
 }
 
 void levelledBlows() {
-    check(told({50, 50}) == 100, "0x003280C0: 150 to 50 in two frames running is one blow of 100");
-    check(told({50}) == 100 && told({10}) == 140, "a wound and a knock-out as they come");
-    check(told({50, 10}) == 140, "a wound that ends in a knock-out: 140, not 240");
-    check(told({136, 50}) == 100, "a plain blow and then a wound: down to the wound's level, as in one body");
-    check(told({50, 136}) == 114, "a plain blow after a wound counts too");
+    check(told({50, 50}) == combat::kHardBlow, "0x003280C0: 150 to 50 in two frames running is one hard blow");
+    check(told({50}) == combat::kHardBlow && told({10}) == combat::kHardBlow, "a wound or a knock-out is a hard blow, not the health it sets");
+    check(told({0}) == 150, "a blow that kills is told whole");
+    check(told({50, 10}) == combat::kHardBlow, "a wound that ends in a knock-out is one");
+    check(told({136, 50}) == combat::kHardBlow, "a plain blow and then a wound: one hard blow");
+    check(told({50, 136}) == combat::kHardBlow + 14, "a plain blow after a wound counts too");
+    check(told({50}, false, true) == 100 && told({50, 10}, false, true) == 140, "one of the street is wounded or knocked out by it");
     check(told({143, 143}) == 14, "two plain blows are two");
     check(told({40, 40}, true) == 220, "two bullets are two");
 
@@ -816,7 +818,7 @@ void levelledBlows() {
     g.hp = 10;
     g.lies = true;
     t.update(g, cfg, b, 150, false, 17);
-    check(t.update(g, cfg, b, 150, false, 17 + combat::kHitSumMs).damage == 140 && g.hp == 150, "a knock-out is told as 140");
+    check(t.update(g, cfg, b, 150, false, 17 + combat::kHitSumMs).damage == combat::kHardBlow && g.hp == 150, "a knock-out is told as a hard blow");
     b.note(1000, m);
     g.hp = 75;
     g.lies = false;

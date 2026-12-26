@@ -805,6 +805,7 @@ void step(Ped me, uint64_t now) {
         bool npc = rm.kind == ENTITY_PED;
         if (id == kMirrorId || (rm.kind != ENTITY_PLAYER && !(npc && npcReport)) || !rm.spawned || !ENTITY::DOES_ENTITY_EXIST(rm.ped)) continue;
         cfg.report = cfg.mirror = npc ? npcReport : report;
+        cfg.person = npc;
         Track& t = track(id, rm.ped);
         bool ownerDead = rm.haveHealth && rm.dead;
         // About to be killed for its player's death: no longer invincible (it is made again, and tamed, when its player
