@@ -725,10 +725,8 @@ final class Host: NSObject {
     @objc func frontChanged() {
         let app = NSWorkspace.shared.frontmostApplication
         let name = (app?.executableURL?.lastPathComponent ?? "").lowercased()
-        // CrossOver's Wine, which WinMac uses, runs a program from a link with the program's own name (winmac.exe).
-        let wine = name.hasPrefix("wine") || name.hasSuffix(".exe")
-        frontIsWine = app == nil || wine || testing
-        if let app = app, wine { winePid = app.processIdentifier }
+        frontIsWine = app == nil || name.hasPrefix("wine") || testing
+        if let app = app, name.hasPrefix("wine") { winePid = app.processIdentifier }
         refresh()
     }
 
