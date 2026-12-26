@@ -776,6 +776,7 @@ int told(std::initializer_list<int> to, bool shot = false, bool person = false) 
     combat::Blame b;
     combat::HealthTrack t;
     combat::Config cfg;
+    cfg.person = person;
     Stub g;
     g.hp = g.most = 150;
     g.at[0] = 1;
