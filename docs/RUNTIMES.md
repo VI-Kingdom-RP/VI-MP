@@ -115,7 +115,7 @@ resources' storage) is in `%APPDATA%\ViMP\client`, one folder for every layer, w
 `cli/src/clientdata.rs` work out the same way. `VIMP_DATA_DIR` names another one: for a test, or for two games that must
 not share their settings.
 
-- **Coming from 0.3.10 or older**, which had `vimp.asi`, `vimp_stream.dll`, `vimp.ini` and the logs in `mods`: the next
+- **Coming from 0.4.0-beta.1 or older**, which had `vimp.asi`, `vimp_stream.dll`, `vimp.ini` and the logs in `mods`: the next
   Connect or `vimp install` takes the two programs out and moves the rest to the data folder. With VI:MP in two layers,
   the settings changed last are used, and the others are kept in the data folder's `old`. While a game with the older
   client is open nothing moves.

@@ -5,7 +5,7 @@
 //   1. hands every XInput call, by name or by ordinal, to the system's xinput1_4.dll, unchanged;
 //   2. loads the client from the mods folder: <package>\mods (the folder above the program's), else
 //      <program folder>\mods. Without a client there it only passes XInput through. The client is vimp.dll, or the
-//      vimp.asi of a VI:MP up to 0.3.10; with both there, vimp.asi, as vimp.dll itself has it (datadir.h).
+//      vimp.asi of a VI:MP up to 0.4.0-beta.1; with both there, vimp.asi, as vimp.dll itself has it (datadir.h).
 // It writes one line to vimp-loader.log in the client's data folder. Taking the file away undoes it.
 // Adapted from ViceHook's loader (MIT, see LICENSE-ViceHook), which loaded ViceHook.dll. Launchers up to 0.3.x know
 // their loader by that name being in the file: this comment is not in it, vimpLoaderIs is.

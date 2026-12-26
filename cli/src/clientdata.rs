@@ -2,7 +2,7 @@
 //! what the player answered. The layer's mods folder holds vimp.dll and nothing else of ours; the rest is in
 //! `%APPDATA%\ViMP\client`, one for every game layer. client/datadir.h works out the same folder in the game.
 //!
-//! VI:MP up to 0.3.10 kept all of it beside vimp.asi, in each layer's mods. `adopt` brings those files over when the
+//! VI:MP up to 0.4.0-beta.1 kept all of it beside vimp.asi, in each layer's mods. `adopt` brings those files over when the
 //! client is installed, and `hand_back` puts the settings there again for a player who goes back to such a version.
 
 use std::path::{Path, PathBuf};

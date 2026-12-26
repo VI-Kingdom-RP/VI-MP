@@ -171,8 +171,8 @@ fn every_port_is_found_and_started_on_connect() {
         }
         std::fs::create_dir_all(mods.join("menu")).unwrap();
         std::fs::write(mods.join("menu").join("menu.dll"), b"menu").unwrap();
-        // What a VI:MP up to 0.3.10 left there: its files go, the player's settings move to the data folder.
-        std::fs::write(mods.join("vimp_stream.dll"), b"of 0.3.10").unwrap();
+        // What a VI:MP up to 0.4.0-beta.1 left there: its files go, the player's settings move to the data folder.
+        std::fs::write(mods.join("vimp_stream.dll"), b"of an older one").unwrap();
         std::fs::write(mods.join("vimp.ini"), b"[vimp]\r\nchat_key=T\r\n").unwrap();
 
         let out = Command::new(env!("CARGO_BIN_EXE_vimp"))

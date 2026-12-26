@@ -4,7 +4,7 @@
 // every game layer, which the launcher (client_data in cli/src/clientdata.rs) works out the same way. VIMP_DATA_DIR
 // names another folder for both (tests; two games that must not share their files).
 //
-// A client under the name vimp.asi keeps everything beside itself, as VI:MP did up to 0.3.10: that is how VI:MP's macOS app and
+// A client under the name vimp.asi keeps everything beside itself, as VI:MP did up to 0.4.0-beta.1: that is how VI:MP's macOS app and
 // anything else that has not moved to vimp.dll installs it, and they read its log and write its vimp.ini there.
 #pragma once
 #include <windows.h>

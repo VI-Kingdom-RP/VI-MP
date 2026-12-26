@@ -188,7 +188,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
         .with_navigation_handler(|url| url == PAGE)
         .with_new_window_req_handler(|_url, _features| wry::NewWindowResponse::Deny)
         .with_devtools(std::env::var_os("VIMP_UI_DEVTOOLS").is_some())
-        .with_additional_browser_args(nui::SURFACE_BROWSER_ARGS)
+        .with_additional_browser_args(format!("{}{}", nui::BROWSER_ARGS, nui::SURFACE_BROWSER_ARGS))
         .with_url(PAGE)
         .build(&window)
         .map_err(|e| format!("cannot start WebView2 (is the WebView2 runtime installed?): {e}"))?;

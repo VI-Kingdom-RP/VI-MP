@@ -63,6 +63,9 @@ bool hasPage(const std::string& res);
 void message(const std::string& res, const std::string& json);
 // SetNuiZindex: draw this resource's page at the requested layer.
 void zIndex(const std::string& res, int32_t value);
+// What the page window tells the server once this process is gone (cli/src/goodbye.rs): `datagram` to `server` (numeric, with
+// its port) from our port. Empty: nothing, we are in no server.
+void goodbye(const std::string& server, uint16_t port, const std::string& datagram);
 // SetNuiFocus: keyboard and mouse to the page (the game gets neither unless keepInput is set).
 void focus(const std::string& res, bool keyboard, bool cursor);
 // SetNuiFocusKeepInput: keeps game keyboard input active when cursor-only focus is held (and allows key mappings /

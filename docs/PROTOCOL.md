@@ -23,7 +23,10 @@ A v1 client (HELLO with version 1) is answered REFUSE "protocol 1, server speaks
   behind for a sender whose poses come later than that (the adaptive delay, below).
 - **Pose**: 37 bytes. Position x, y, z (f32, game metres); heading (f32, radians, as the game gives it: 0 to 2 pi; vimp-bot up to 0.3.7-beta.1 also sent negative ones); velocity x, y, z
   (f32, m/s); flags (u8); pitch and roll (f32, radians: a vehicle on a slope, 0 for a ped). Flags bits 0-1 are the gait: 0 still, 1 walk, 2 run, 3 sprint. The other
-  bits: 2 jumping, 3 falling or ragdoll, 4 ducking, 5 in a vehicle, 6 swimming, 7 climbing.
+  bits: 2 jumping, 3 falling or ragdoll, 4 ducking, 5 in a vehicle, 6 swimming, 7 climbing. For a tilted vehicle the
+  heading is not the Z angle that goes with its pitch and roll (rotation order 2): it is the angle of
+  (cos z cos pitch, sin z cos roll + cos z sin pitch sin roll). A receiver works z out before it draws the vehicle
+  (`interp::yawOf`); within a few degrees of a roll of 90 it takes the way the vehicle moves.
 - **Spin**: 6 bytes, a vehicle's only and not part of the pose's 37: how fast its pitch, roll and heading turn, as
   three i16 in thousandths of a radian a second (at most ±32.767 rad/s). Its owner measures it from its last two
   poses, as it does its velocity. It rides after the epoch of the vehicle's MOVE, and in a SNAPSHOT's tail (below).
@@ -102,7 +105,7 @@ Nodes:
 | 9, 10, 11 | OUTFIT | u8 format (1 or 2), u8 parts (1 to 3), u8 items in all (at most 64), u8 0 or item byte size (12 for format 2), u32 fold; then items: format 1 — up to 24× (u32 hash, u32 variant); format 2 — up to 15× (hash, variant, u32 MetaPed category) per part | a player, about itself, when what it wears changes; see below |
 | 13 | OUTFIT_REF | u8 format (1), u8 n (1 to 6), u16 0, f32 the capture's float, then n × 12-byte outfit asset references | a shared person's owner, when they change (see "The game's own people") |
 | 21 | LOADOUT | u8 format (1), u8 n (0 to 48), u16 0, then n × u32 item hash (sorted, no repeats) | a player, about itself, when the weapons it carries change (below) |
-| 22 | GADGET | u32 the item in hand, u8 flags (bit 0 flashlight lit), u32 item interaction state (0: none) | a player, about itself, when what it does with a gadget changes (below) |
+| 22 | GADGET | u32 the item in hand, u8 flags (bit 0 its light is lit; after 0.3.10 also a gun's light or laser, before it a gun sent all zeros), u32 item interaction state (0: none) | a player, about itself, when what it does with a gadget changes (below) |
 | 23 | POINT | u8 1 pointing / 0 not; while pointing f32 x, y, z (where) | a player, about itself, at a start and a stop, and while pointing at most 5 times a second when the spot moves 0.5 m (below) |
 | 24 | LOOK | u8 1 looking / 0 not; while looking f32 x, y, z (a spot 60 m along its camera) | a player, about itself, on foot and not aiming, while the spot is within 100 degrees of where it faces: at a start and a stop, and at most 5 times a second when the spot moves 2.5 m, and every 3 s (the copy's head turns to it with `SET_IK_TARGET`, client/look.h). An older client ignores it |
 | 25 | GRIME | u8 wet (0 dry to 15 soaked), u8 flags (bit 0 bloody, bit 1 on fire, bit 2 its game tells whether it burns), after 0.3.10-beta.2 u8 sweat (0 to 15, as wet; without it the copy's is left alone) | a player, about itself, while alive: when any changes, at most twice a second, and every 10 s (client/grime.h). The copy is wetted to match (`SET_PED_WETNESS_HEIGHT` 1.0, `_SET_PED_WETNESS_AMOUNT`) or dried (`CLEAR_PED_WETNESS`), and its sweat set (`SET_PED_SWEAT`); it gets the game's blood damage pack when its player turns bloody and is washed (`CLEAR_PED_BLOOD_DAMAGE`) when its player is. An older client ignores it With bit 2, the copy is set on fire while its player burns (`START_ENTITY_FIRE`) and put out when it does not (`STOP_ENTITY_FIRE`; after 1.5 s when the fire is one seen only there); without it (clients up to 0.3.7-beta.2) its fire is left alone. |
@@ -113,6 +116,9 @@ Nodes:
 | 30 | TOW | u16 the net id of what it tows, 0 none; u8 how it is held: 0 (or absent, from a client that knows trailers only) a trailer's hitch, 1 a tow truck's hook | a vehicle, from its owner while they drive it (client/tow.h): when what it tows changes. The trailer is shared as one of the driver's vehicles, and drawn by its poses. Who takes the wheel of a truck that tows asks for the trailer (`PUSH`) and hooks it on in their game. While the truck has a driver the server gives that trailer to no one else who pushes it. A car on a tow truck's hook goes the same way; one with a player at its wheel stays theirs, and the truck lets go of it. The server passes it on as any node; an older client ignores it |
 | 31 | FUEL | u16 how full its petrol tank is: 0 empty .. 65535 full | a vehicle, from its owner (client/fuel.h): once when it is shared, then when it moved 1 % of a tank or ran dry, or 0.1 % once 10 s have gone by; at most once a second. A receiver sets its copy's tank to it, so the next driver starts with what was left; a new owner whose game has not done so yet does it before it says anything. A vehicle with no tank sends none. The server passes it on as any node; an older client ignores it |
 | 32 | EMOTE | u32 the animation's dictionary, u32 the clip, u32 when it began (the server's clock, ms), u32 how long (ms; 0: until stopped), then u8 flags (1 repeated, 2 its last frame kept, 16 only the upper body; none: once), u8 and u8 the blends in and out (hundredths of a second), u32 how long one run of the clip is (ms; 0: not known yet); empty: none | a player, about itself, on foot (client/emote.h): when a resource plays an animation on it (`TaskPlayAnim`) and when that is over (it ended, was stopped, or the player fell). A receiver loads the dictionary, if its game has one of that name, and plays the clip on the copy for the time that is left, from where its player has it (from its beginning while the length is not known), while its player stands there, or over the copy's walk when it is for the upper body only. The length is told again as it is measured (0.4, 6 and 60 s after it began), which starts nothing over. A client older than the flags sends and reads only the first 16 bytes (taken as repeated, blended in 0.25 s); one whose time is up is not begun. The server passes it on as any node; an older client ignores it |
+| 35 | EFFECTS | for each looped particle effect its scripts have going for everyone, at most 8: u8 its number, then the effect (41 bytes, as EVENT 12 below); empty: none | a player, about itself (client/effects.h): when one starts or is over. A receiver loads the asset and starts it on its own copy of what it is on, again if that copy is another one, and ends it when it is no longer said or its player goes. The server passes it on as any node; an older client ignores it |
+| 34 | UNSEEN | u8 flags (bit 0: hidden), u8 how opaque (0 to 255, 255 whole) | a player, about itself (client/unseen.h): when a resource hid it or made it see-through (`SetEntityVisible`, `SetEntityAlpha`, `ResetEntityAlpha` on its own ped) and when that is over. Told only while the game agrees, so what the game hides by itself does not count. A receiver does the same to the copy and the weapons on it, and draws no name tag and no map blip for a hidden one. Also on a vehicle, from its owner, when a resource of theirs does it to the vehicle; a new owner leaves it as it was. The server passes it on as any node and leaves a hidden player out of GLOBAL_BLIPS; an older client ignores it |
+| 33 | HELD | u16 what holds the player: a player, a person or a vehicle (0: nothing, and nothing more), i32 the bone, f32 offset x, y, z, f32 rotation x, y, z, u8 the four booleans (the first in bit 0), u8 the order | a player, about itself (client/heldby.h): a script attached it to that (`AttachEntityToEntity(PlayerPedId(), ...)`), with the script's own arguments. Looked at 10 times a second, told when it changes, 0 once it is let go, or when what holds it is not in the others' games. A receiver attaches the copy to its own copy of the holder (to its own player, if it is them) the same way, with no collision between the two (the third boolean is left out), plays what a script plays on it (EMOTE), and gives it no walk order meanwhile. It is let go when its player dies, sits in a vehicle or is let go, and is drawn from its poses while the holder is not in that game. Two that hold each other, also through a third, are not attached. An offset over 40 m or a number that is none counts as 0. The server passes it on as any node; an older client ignores it and shows the player from their poses, as before |
 
 PLATE has its own wrapping u16 revision per vehicle, starting at 1. Only a negotiated owner in the vehicle's
 routing bucket may propose source 0, with exactly the next revision and subject to the existing NODE limits.
@@ -200,10 +206,18 @@ What a player carries and does with their hands (client/gear.h, client/gearsync.
 changes; a copy is given the ones it lacks with the inventory's own add (none put in its hand: that is WEAPON's) and
 the body attach points are shown so carried weapons sit on its back and hips. GADGET says what
 the player does with the fishing rod, binoculars or flashlight in hand: the copy's flashlight is lit, and its rod's
-item interaction stage set while it runs one. Binoculars at the eyes are not in GADGET: they go as aiming in WEAPON,
+item interaction stage set while it runs one. For a gun it says whether its light or laser is lit, and the copy's is
+kept so: the game makes a gun that has one with it lit. Binoculars at the eyes are not in GADGET: they go as aiming in WEAPON,
 so a copy raises them as it raises a gun. POINT is the player pointing (point_key held on foot): the copy plays the
 game's own pointing gesture, upper body only, its arm turned to the spot. All three are nodes on the player: the
 server keeps and passes them as any node (nothing changed there), and an older client ignores them.
+
+Particle effects (`StartNetworkedParticleFxNonLooped...`): EVENT 12 EFFECT on the player's own entity, for one that plays
+once: u32 the asset, u32 the effect (hashes of their names), u16 what it is on (a net id; 0: a place in the world), i16 the
+bone (-1: none), f32 x3 the place or the offset, f32 x3 the turn in radians, f32 the scale, u8 the axes turned over (bits 0
+to 2). The server takes it from the entity's owner only, at most 20 a second (burst 40), and drops one with a number that is
+not finite or no name. A receiver shows it once its asset has loaded, within 2 s. An older client ignores the kind, and an
+older server passes it on as any event. The looped ones are the EFFECTS node (35).
 
 Explosions (0.3.0): EVENT 7 EXPLOSION on the player's own entity, data f32 x, y, z, i32 the game's
 explosion type (-1 not known), u8 flags (bit 0 one of the sender's vehicles was there). A game asks each frame
@@ -388,6 +402,7 @@ u16 length and UTF-8. A blob over 4 MB is dropped. Kinds:
 | 85 | DAMAGE | u16 victim (a player or a shared person), u16 attacker (0: nobody known), u16 damage, u8 flags (1: it died), u64 weapon (as in HIT) | Server to a client that said HELLO_DAMAGE. See [PvP](#pvp). |
 | 86 | HELLO_TRAINS | (none) | Both ways, after WELCOME. Client: I tell where my game's trains are and put them where I am told. Server: I pass TRAINS on. Answered only with `vimp_worldsync` on, as HELLO_NPCS; with no answer the game runs no trains, unless it has a traffic of its own (`vimp_traffic_dense`); an older client gets none. |
 | 87 | TRAINS | u32 when (server's clock, ms), u8 how many (at most 8), then for each: u8 slot, u64 the first car's model, u8 cars, 3 f32 its position, f32 heading (radians), f32 speed the way it faces (m/s) | Client to a server that answered HELLO_TRAINS, 4 times a second (once a second with no train), also with no other player in sight: followers can be further than the players it is shown. The server passes it on, with u16 the sender's id before it, to the players who follow the sender: each follows the lowest id of those in its routing bucket who said HELLO_TRAINS and are within 1500 m of it (1700 m to stop), so the lowest id near has its trains shown and follows nobody. More than 8 a second from one player are dropped. A game that follows moves its own trains there (client/trains.h); one not heard for 3 s is no longer followed |
+| 88 | DOOR | u64 the door's id, f32 x, y, z, u8 1 at rest / 0 moving, f32 how far open (-1 to 1, 0 shut) | Both ways, between sides that both said `OBJECTS_DOORS` in HELLO_OBJECTS: a door of the map that a player moved. Empty, from the server: shut them all. See [Doors of the map](#doors-of-the-map). |
 
 Chat: the server cleans each line (control characters and new lines become spaces, runs of spaces fold, at most
 150 characters), lets a player send at most 5 lines in 5 s (past that it answers that player alone with a server
@@ -580,6 +595,25 @@ player was moving when they left rests where it was.
 
 The others put the object of that model within 1 m of that home there, gliding as a prop does, again whenever the game
 makes it anew, and leave it to their own game once it rests or nothing was said of it for 2 s.
+
+## Doors of the map
+
+The doors of houses, shops and gates (W7; `client/doors.h`, `server/src/doors.rs`). The game names each by 64 bits, a
+hash of the door's own id in the map data (`GET_DOOR_FROM_ENTITY`, game+0x3CE29F0), so it is the same in every game.
+HELLO_OBJECTS carries `OBJECTS_DOORS` (4) both ways; without it from either side nothing is sent.
+
+A client looks at the doors within 25 m. One that swings by 0.05 or more is told by the game of the player who may have
+moved it: within 3 m on foot or 10 m at the wheel, with no other player nearer; or the last who moved it, while it falls
+shut behind them. It is told at most every 150 ms while it moves, and once more when it has stood for 0.7 s. The others
+swing theirs as far (`SET_DOOR_OPEN_RATIO`, `CLOSE_DOOR`), and again when the game makes the door anew. One that is
+locked in a game stays shut there: whether a door is locked is not shared, each game's scripts say so
+(`VimpBuildingDoor`).
+
+The server takes 20 messages a second from one player (burst 100), for doors no farther than 60 m from them. While one
+player moves a door, and for 1.5 s after their last word, another who says something of it is told how it is instead. A
+moving door goes to the players in range in the same routing bucket, one at rest to all of the bucket. The last 1024
+doors left open are kept for who joins or comes into the bucket (who is first sent an empty one); a shut one is as the
+map has it.
 
 ## The game's own people (NPCs)
 
@@ -799,6 +833,16 @@ never dispatched as a resource net event or broadcast as chat. A running resourc
 `__cfx_internal:commandFallback` before the server advertises support. If no handler consumes the
 request, only the originating player gets an ordinary CHAT reply. Existing CHAT packets are unchanged.
 
+What a server script does to a player with `SetEntityCoords`, `SetEntityHeading`, `FreezeEntityPosition`,
+`SetPlayerWantedLevel`, `ClearPlayerWantedLevel`, `GiveWeaponToPed`, `RemoveWeaponFromPed`, `RemoveAllPedWeapons` or
+`SetPedArmour` goes to that player's client as a reliable EVENT named
+`__vimp_internal:player`, whose arguments are one msgpack string: `u8 what`, then `f32 x, y, z` (1, a place),
+`f32 heading` (2), `u8 on` (3, held still), `u8 stars` (4, 0 to 5), `u32 weapon, u16 rounds` (7, a weapon given),
+`u32 weapon` (8, a weapon taken; 0: every one) or `u8 amount` (9, armour, 0 to 100). A vehicle's goes to its owner: `u16 net`, then
+`f32 x, y, z` (5) or `f32 heading` (6). The client does it itself and never gives it to a
+resource; it passes over an order it does not know, and bytes after the ones above. An older client has no handler of
+that name, so nothing happens there.
+
 A chat line that starts with `/kick`, `/ban`, `/unban`,
 `/banlist`, `/license_links`, `/license_link`, `/license_unlink`, `/record` or the name of a command a server script registered (`RegisterCommand`) is a command, not chat: it is
 not shown to anyone, and needs ACE `command.<name>` unless the command is not restricted.
@@ -898,12 +942,14 @@ choice of key was made before HELLO.
   where its driver is now on the shared clock, not behind as people on foot are. Past its newest pose it
   is carried on by its velocity, turning at its spin, for at most `vimp_car_predict_ms` (300; a line slower than that
   shows it that far past its newest pose), and by its driver's speeding up or braking over the last 100 ms, fading over
-  0.4 s; the help in bends and under braking lasts as long; once even the time people are shown at passes that, its driver has gone
+  0.4 s. Its place, velocity and turn are those of its poses of the last 140 ms (`interp::steady`), not of the newest
+  alone, whose velocity is one frame's; the help in bends and under braking lasts as long; once even the time people are shown at passes that, its driver has gone
   quiet and it brakes to a stop in 0.5 s. A new pose that moves the point it follows is eased in over
   `vimp_error_blend_ms` like a person's; a step past `car_snap` (15 m) puts it there. Until then a car aimed 80 ms
   past the time people are shown at, at most 60 ms past its newest pose. Nothing changes on the wire.
 - Range: players, vehicles and NPCs enter your view within 300 m by default (`--range`) and leave 50 m
-  beyond the entry radius. The server uses `SetEntityDistanceCullingRadius` first, then the observer's
+  beyond the entry radius. A plane or a helicopter with a pilot (`AIRCRAFT`), and the players in it, enter within
+  `vimp_aircraft_range` (1500 m), and its poses come 10 times a second past 150 m. The server uses `SetEntityDistanceCullingRadius` first, then the observer's
   `SetPlayerCullingRadius`, then the server default. A player with no pose yet sees every entity that
   has one in the same bucket. Entering sends ENTITY and then every node; leaving
   sends GONE.
@@ -996,7 +1042,7 @@ Optional `SNAPSHOT` tail `SNAP_ACK` (`u8 2`, `u32 upto`, `u32 mask`) rides after
 | Kind | Name | Body | Direction |
 |---|---|---|---|
 | 41 | `HELLO_NET` | `u8 flags` (`NET_BATCH`, `NET_QUANT`, `NET_DELTA` (reserved: never answered), `NET_TOKEN`, `NET_PLAYER_BASELINE`, `NET_PACKED`), optional `u32 token` (server -> client) | both ways |
-| 42 | `HELLO_OBJECTS` | client: optional `u8 flags` (`OBJECTS_TRUE_BROKEN` = 1: it reports an object as broken only when `HAS_OBJECT_BEEN_BROKEN` says so); server: `u8 flags`, empty in an older one | both ways (S4). A client that sends no flags (before this) read `GET_OBJECT_FRAGMENT_DAMAGE_HEALTH`, which is 0 for every object that does not break, and reported those as broken: the server sends it the broken objects as before but ignores its `OBJ_STATE`. `OBJECTS_MOVES` = 2, from the client and in the server's answer: `OBJ_MOVED` is known |
+| 42 | `HELLO_OBJECTS` | client: optional `u8 flags` (`OBJECTS_TRUE_BROKEN` = 1: it reports an object as broken only when `HAS_OBJECT_BEEN_BROKEN` says so); server: `u8 flags`, empty in an older one | both ways (S4). A client that sends no flags (before this) read `GET_OBJECT_FRAGMENT_DAMAGE_HEALTH`, which is 0 for every object that does not break, and reported those as broken: the server sends it the broken objects as before but ignores its `OBJ_STATE`. `OBJECTS_MOVES` = 2, from the client and in the server's answer: `OBJ_MOVED` is known. `OBJECTS_DOORS` = 4, the same for `DOOR` |
 | 43 | `OBJ_STATE` | `u32 model`, `f32 x, y, z`, `u8 state` (`OBJ_BROKEN`, `OBJ_LOOTED`, `OBJ_FRAG`), `u8 frag_idx`, `u16 flags` | both ways (S4) |
 | 44 | `NPC_RELEASE` | `u16 net` | client -> server (`vimp_npc_handover`, S10) |
 | 45 | `HELLO_TRAFFIC` | client: empty; server: `u8 max_traffic`, `u8 max_parked`, `u8 flags` (bit 0 handover, bit 1 parked) | both ways (S13–S16). Answered only with `vimp_worldsync` on, together with `HELLO_NPCS`; with no answer the client shares no traffic. Bit 1 is always set in the answer. Clients from 0.3.6 to 0.3.8 never send it and servers of those versions never answer it (servers from 0.3.5-beta.1 to 0.3.6-beta.5 answered it always). Where two players meet, one game makes the cars, as for people ("The game's own people"), with `vimp_traffic_radius` + 25 m as the keep range; the others drop theirs (GONE) and remove them with the people in them who are not players. A traffic or parked car a player drives is that player's car from then on: the server forgets its traffic kind (handed over and kept like any player's car), clients forget it on its KIND_OWNER, and a game that gets into a car it shares as traffic sends GONE for it before claiming it as its own. The other traffic and parked cars of a player who leaves go with it (GONE), as its people do; servers up to 0.3.9-beta.2 handed them over as player's cars |
@@ -1017,7 +1063,7 @@ Optional `SNAPSHOT` tail `SNAP_ACK` (`u8 2`, `u32 upto`, `u32 mask`) rides after
 | 15 | `NPC_REACT` | `u8 reaction` (0..5 flinch/knockdown/hands_up/flee/cower), `u16 actor_net`, `u32 t` | S9 |
 | 16 | `TRAFFIC` | `u8 kind` (0 player, 1 driven, 2 parked), `u16 driver_npc_net` | S13–S16 (`traffic_sync`, `parked_sync`) |
 | 17 | `WANTED` | `u8 stars`, `u32 score`, `f32 x, y, z`, `u8 flags` (bit 0, after 0.3.9: the stars are the game's own, `GET_PLAYER_WANTED_LEVEL`; without it they were worked out from the score, and are not shown) | S17. A player, about itself: at once when its stars change (0 too), and at most every 5 s when only the score does. The others see the stars on its name tag |
-| 18 | `AIRCRAFT` | `u8 rotor_pct`, `u8 gear_state`, `u8 flags` | S26 |
+| 18 | `AIRCRAFT` | `u8 rotor_pct`, `u8 gear_state`, `u8 flags` | S26. After 0.3.10, the owner of a plane or a helicopter sends it once, with `flags` bit 0 set and the other two 0 (no one reads them): the server shows it from `vimp_aircraft_range` |
 | 19 | `VEH_DAMAGE` | `u32 detached_mask`, `u8 deform_count`, `deform_count × (i8 x, y, z, u8 mag)` | S27 |
 | 20 | `PED_PROPS` | `u32 prop_model`, `u16 bone`, `u8 flags`, `u32 hair_hash` | S28 |
 
@@ -1032,7 +1078,8 @@ Optional `SNAPSHOT` tail `SNAP_ACK` (`u8 2`, `u32 upto`, `u32 mask`) rides after
   after 0.3.9, bit 3: the landing gear is up or going up, GET_LANDING_GEAR_STATE 1 or 3; bit 4: the searchlight is on,
   IS_VEHICLE_SEARCHLIGHT_ON; also after 0.3.9, bit 5: parts have come off, and `u16 parts` follows, one bit for each of
   the bones bumper_f, bumper_r, wing_lf, wing_rf, wing_lr, wing_rr, mirror_l, mirror_r, spoiler, exhaust, misc_a, misc_b
-  and misc_c, in that order, whose piece is off). The same parts come off a copy; they are put back by the game's repair
+  and misc_c, in that order, whose piece is off; bit 6: `u8 windows` follows, after `u16 parts` when there is one: which of
+  the windows gone are only rolled down). A copy rolls those down and up instead of breaking them and being repaired. The same parts come off a copy; they are put back by the game's repair
   once its driver's has them again and is whole. A copy takes its driver's dirt, lowers or raises its
   roof, and is set on fire (START_ENTITY_FIRE) while its driver's burns; a fire lit that way is put out when its
   driver's is. An older reader stops before them; a

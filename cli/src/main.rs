@@ -26,6 +26,8 @@ mod diag;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod discord;
 mod gamelink;
+#[cfg(windows)]
+mod goodbye;
 mod hostcfg;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod hub;
@@ -294,7 +296,7 @@ enum Part {
 /// The client, as it is in the layer's mods.
 const CLIENT: &str = "vimp.dll";
 
-/// What VI:MP up to 0.3.10 had there: the client under its older name, and the part of it that gives the game a
+/// What VI:MP up to 0.4.0-beta.1 had there: the client under its older name, and the part of it that gives the game a
 /// server's streamed files. Both are inside vimp.dll now, which leaves the game to a vimp.asi beside it.
 const OLD_CLIENT: [&str; 2] = ["vimp.asi", "vimp_stream.dll"];
 

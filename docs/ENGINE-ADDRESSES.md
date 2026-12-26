@@ -732,6 +732,13 @@ An action's byte at `+0x7D` has bit 0 set when it is a reaction to a blow (1,549
 seen on copies that were only struck had it, 2 of the 114 our own ped was seen to play. VI:MP uses it to cut the blows a
 copy's game begins by itself and leave its reactions.
 
+An action's u64 at `+0x60` is believed to be the marks it can be forbidden by: the game's test of whether a ped may begin
+an action (`0x00FCB500`) refuses one that shares a bit with the ped's own, and those are the two sets of the ped's melee
+part (`0x04EDA700`) at `+0x610` and `+0x618` put together (`0x006D38C0`); the first is what
+`_SET_PED_MELEE_ACTION_DISABLE_FLAG` (`0x934298353F8068EE`) writes. Source: our disassembly of the dump; not seen in the
+running game, nor that what that test is given is the same object as the action above. VI:MP only reads it, and writes it in the log
+with each blow of ours that a copy answers.
+
 The set is chosen from what the ped was doing. On another player's copy the game finds one for the opening blows only:
 for most of the moves that follow it stays 0, the task waits a second and ends, and nothing is drawn although
 `IS_PED_PERFORMING_MELEE_ACTION` says the move plays. So the sender's own set travels with the move, and VI:MP writes it

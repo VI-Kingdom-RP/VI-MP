@@ -47,7 +47,7 @@ Copy-Need "$root\packaging\server.cfg.example" $dir
 Copy-Need "$root\target\release\vimp-bot.exe" $dir
 Copy-Need "$root\build\client\Release\vimp.dll" $dir
 # The same file under the client's older name, for what still installs that one: VI:MP's macOS app and launchers up to
-# 0.3.10. This one's launcher does not use it. The two must stay the same file (hand_back_settings in cli/src/main.rs).
+# 0.4.0-beta.1. This one's launcher does not use it. The two must stay the same file (hand_back_settings in cli/src/main.rs).
 Copy-Need "$root\build\client\Release\vimp.dll" "$dir\vimp.asi"
 # Not ViceHook: a small file of ours that loads vimp.asi. VI:MP's launchers up to 0.3.x (Windows and macOS) and
 # others refuse a release without a ViceHook.dll; this one's launcher does not install it (client/host/compat_vicehook.cpp).

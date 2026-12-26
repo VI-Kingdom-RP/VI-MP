@@ -280,6 +280,16 @@ Resolve again after yielding; do not cache handles across a stream-out or a reus
 | `SetPlayerChatMuted(id, muted)` | `id: integer`, `muted: boolean` | `boolean, error?` | VI:MP: queues a mute of ordinary chat until unmuted or disconnect. Returns false and an error for an invalid or disconnected player or invalid boolean. A queued request may later fail if the player leaves; the server logs that failure. Does not affect voice or custom resource communication. |
 | `VimpModeratePlayerChat(actor, id, muted)` | `actor: integer`, `id: integer`, `muted: boolean` | `boolean, error?` | VI:MP: queues the same operation with admin feedback and logging when it is applied; actor 0 is the console. The bundled admin resource uses this. |
 | `VimpAllowTeleport(playerId, ms)` | `playerId: integer`, `ms: integer` (1–60000) | `boolean, error?` | VI:MP: queues a grace period for movement reports and resets the player's sample. Call before requesting a resource-initiated teleport. A queued request may later fail if the player leaves; the server logs that failure. |
+| `SetEntityCoords(ent, x, y, z)` | `ent: integer` (`GetPlayerPed(id)`, or a vehicle), three numbers or a `vector3` | `boolean, error?` | Moves a player: the server tells their game, which does it. The movement reports let it pass, so no `VimpAllowTeleport` is needed. After a move of more than 150 m the player is held still for 1.5 s while the ground there loads. `GetEntityCoords` changes once their game has moved them. A vehicle is moved by its owner's game, with whoever is in it; one the server keeps because no one is near answers `false`. Not for NPCs. |
+| `SetEntityHeading(ent, heading)` | `ent: integer`, `heading: number` | `boolean, error?` | Turns a player or a vehicle; `heading` as in a client script. |
+| `FreezeEntityPosition(ped, on)` | `ped: integer`, `on: boolean` | `boolean, error?` | Holds a player still until told otherwise, or until they leave the server. Also over a change of body. Players only. |
+| `SetPlayerWantedLevel(id, level)` / `ClearPlayerWantedLevel(id)` | `id: integer`, `level: 0`-`5` | `boolean, error?` | Gives a player that many wanted stars, or takes them away. Going down to a lower level than now clears them first. The game may change them again: it is not a limit. |
+| `GiveWeaponToPed(ped, weapon [, ammo])` | `ped: integer`, `weapon`: a `WEAPONSPEC_...` name or its hash, `ammo: 0`-`9999` (default 120) | `boolean, error?` | Puts a weapon in a player's inventory. It waits up to a minute for a player who is still joining. The others see it once it is in the hand. FiveM's last two arguments are not used. |
+| `RemoveWeaponFromPed(ped, weapon)` / `RemoveAllPedWeapons(ped)` | `ped: integer`, `weapon` as above | `boolean, error?` | Takes a weapon, or every one, from a player. As in a client script, the game keeps the ones that came with the save. |
+| `SetPedArmour(ped, amount)` | `ped: integer`, `amount: 0`-`100` | `boolean, error?` | Sets the armour on each piece of body armour the player wears. In this game armour is a piece of clothing: a player who wears none gets none. |
+
+These functions answer `true` once the player's game has been told, or `false` and why (`not a connected player`,
+`not a place`...). A client older than these functions does nothing.
 
 When a removal reaches the script runtime, the entity and its current and historical seat references
 are retired before the next snapshot. If the server reuses the network ID, the next entity does not
@@ -595,6 +605,7 @@ Directives: `ensure <res>`, `start <res>`, `stop <res>`, `set <k> <v>` (server o
 | Convar | Default | Units / values | Description |
 |---|---|---|---|
 | `vimp_range` | `300` | **meters** (`50..1000`) | Default radius within which players see each other. |
+| `vimp_aircraft_range` | `1500` | **meters** (`50..2400`) | Radius within which a plane or a helicopter with a pilot is seen, with everyone in it. Never less than `vimp_range`; `SetEntityDistanceCullingRadius` and `SetPlayerCullingRadius` go first. |
 | `vimp_stream_max_file_mb` | `64` | MB | Largest single file a resource's `stream/` folder may publish (docs/MAPS.md). |
 | `vimp_stream_max_total_mb` | `2048` | MB | Largest total of streamed files the server publishes. |
 | `vimp_spawn` | *(game default)* | `x,y,z[,heading]` (**m**, **deg**) | Freeroam initial spawn coordinates. |

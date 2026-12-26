@@ -93,11 +93,15 @@ The same zip can be built by hand: `tools\build.cmd`, then
 
 - One asset named `*-windows-x64.zip`, with `vimp.exe` at its root or inside one folder (as
   `VI-MP-v0.2.3-windows-x64/`), and `SHA256SUMS.txt` beside it (the workflow uploads both).
-- On exact `-beta.N` releases, an experimental `VI-MP-Launcher-v<version>-macos-universal-preview.zip`
-  may be added a few minutes after the release, with its SHA-256 in the notes (GitHub may have no Mac free: the beta
-  comes out without it, and re-running the failed job adds it). It bundles the own-source NUI helpers, is ad-hoc signed and not notarized.
-  Apple silicon gets experimental Play with a separate compatible VODKA and Windows client; Intel is browse-only.
-  It never matches the Windows updater suffix and does not replace the Windows asset. Stable is unchanged.
+- The experimental macOS launcher, `VI-MP-Launcher-v<version>-macos-universal-preview.zip`, on beta and stable releases.
+  `.github/workflows/release-macos.yml` builds it from the tag and adds it some minutes after the release, with its
+  SHA-256 in the notes. GitHub may have no Mac free, so `release.yml` tries three times (Apple silicon, Intel, Apple
+  silicon), about 15 minutes each. If the release still has no Mac app, use **Re-run failed jobs**, or start
+  **Release macOS app** by hand in the Actions tab with the tag (GitHub shows that button once the file is in `main`).
+  A try that found no Mac leaves the run marked as failed, even when the next one added the app.
+  It bundles the own-source NUI helpers, is ad-hoc signed and not notarized.
+  Apple silicon gets experimental Play with a separate VODKA or WinMac and the Windows client; Intel is browse-only.
+  It never matches the Windows updater suffix and does not replace the Windows asset.
 - The installer `VI-MP-Setup-v<version>-windows-x64.exe` (docs/INSTALLER.md) is for new players
   (vimp.app/download hands it out). The updater never takes it: it does not end in `.zip`.
 - The server alone, for people who host without the launcher ([HOSTING.md](HOSTING.md#1-start-a-server)):
