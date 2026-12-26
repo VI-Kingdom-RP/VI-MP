@@ -123,7 +123,7 @@ fn every_port_is_found_and_started_on_connect() {
     // The client's files and the game: stand-ins, named in a config.ini of this test's own.
     let client = work.join("client");
     std::fs::create_dir_all(&client).unwrap();
-    std::fs::write(client.join("vimp.asi"), b"vimp.asi").unwrap();
+    std::fs::write(client.join("vimp.dll"), b"vimp.dll").unwrap();
     std::fs::write(client.join("xinput1_4.dll"), b"VimpLoader").unwrap();
     let game = work.join("game").join("game_scarlett_master.exe");
     std::fs::create_dir_all(game.parent().unwrap()).unwrap();
@@ -138,7 +138,7 @@ fn every_port_is_found_and_started_on_connect() {
         &config,
         format!(
             "[vimp]\nasi={}\nloader={}\n",
-            client.join("vimp.asi").display(),
+            client.join("vimp.dll").display(),
             client.join("xinput1_4.dll").display()
         ),
     )
@@ -164,6 +164,9 @@ fn every_port_is_found_and_started_on_connect() {
         // Another multiplayer's client the player has there: out of the way while VI:MP plays.
         std::fs::create_dir_all(&mods).unwrap();
         std::fs::write(mods.join("americasm.asi"), b"americasm").unwrap();
+        // What a VI:MP up to 0.3.10 left there: its files go, the player's settings move to the data folder.
+        std::fs::write(mods.join("vimp_stream.dll"), b"of 0.3.10").unwrap();
+        std::fs::write(mods.join("vimp.ini"), b"[vimp]\r\nchat_key=T\r\n").unwrap();
         std::fs::write(mods.join("ViceHook.dll"), b"another mod's").unwrap();
 
         let out = Command::new(env!("CARGO_BIN_EXE_vimp"))
@@ -222,7 +225,11 @@ fn every_port_is_found_and_started_on_connect() {
             }
         }
         // The client where this build loads it from, while the game runs.
-        check(has("mods=vimp.asi"), "the client is in its mods folder");
+        check(has("mods=vimp.dll"), "the client is in its mods folder");
+        check(!has("mods=vimp_stream.dll") && !has("mods=vimp.ini"), "and it is its only file there");
+        let own = work.join("roaming").join("ViMP").join("client");
+        check(env_is("VIMP_DATA_DIR").map(std::path::PathBuf::from).as_ref() == Some(&own), "its data folder");
+        check(std::fs::read_to_string(own.join("vimp.ini")).is_ok_and(|t| t.contains("chat_key=T")), "with the player's settings");
         check(!has("mods=americasm.asi") && has("mods=americasm.asi.vimp-saved"), "another multiplayer's client is set aside");
         check(!has("mods=vicehook.dll") && has("mods=vicehook.dll.vimp-saved"), "another mod's ViceHook is set aside");
         check(has("beside=xinput1_4.dll") == p.loader, "VI:MP's loader beside its program only when it needs one");
@@ -232,7 +239,7 @@ fn every_port_is_found_and_started_on_connect() {
         }
         // The game is gone: the client comes out and what was set aside goes back (the mods guard does it).
         let start = Instant::now();
-        let clean = || !mods.join("vimp.asi").exists() && mods.join("ViceHook.dll").is_file() && mods.join("americasm.asi").is_file() && !exe.with_file_name("xinput1_4.dll").exists();
+        let clean = || !mods.join("vimp.dll").exists() && mods.join("ViceHook.dll").is_file() && mods.join("americasm.asi").is_file() && !exe.with_file_name("xinput1_4.dll").exists();
         while !clean() && start.elapsed() < Duration::from_secs(30) {
             std::thread::sleep(Duration::from_millis(100));
         }

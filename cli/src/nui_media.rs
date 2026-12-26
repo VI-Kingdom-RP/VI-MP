@@ -1,9 +1,9 @@
 //! The microphone and the webcam for resource pages (`getUserMedia`). WebView2 asks here (`PermissionRequested` of the
-//! resource's own iframe), vimp.asi asks the player (client/nui_media.h) and its answer completes the request. Nothing
+//! resource's own iframe), vimp.dll asks the player (client/nui_media.h) and its answer completes the request. Nothing
 //! is kept in WebView2's profile, so every `getUserMedia` comes through here and a permission taken back counts at once.
 //! Pages outside a resource's iframe (the root, the player's own pages) are refused, and so is every screen capture.
 //!
-//! What is in use goes to vimp.asi for the sign on the screen. For the microphone Windows says it (a capture session of
+//! What is in use goes to vimp.dll for the sign on the screen. For the microphone Windows says it (a capture session of
 //! one of WebView2's processes), whatever the page claims. For the webcam it is lit from the permission until the
 //! page's script (nui_media.js) says its tracks ended.
 use super::{js_str, send, valid_resource_name, RootMsg, FROM_MEDIA_ASK, FROM_MEDIA_LIVE};
@@ -28,7 +28,7 @@ use wry::WebViewExtWindows;
 
 /// `name` of a resource's iframe, read when WebView2 makes the frame (before any script of the page runs).
 pub(super) const FRAME_NAME: &str = "vimp-res:";
-/// vimp.asi answers "no" after a minute without the player's answer; past this it is not going to answer.
+/// vimp.dll answers "no" after a minute without the player's answer; past this it is not going to answer.
 const ANSWER_WAIT: Duration = Duration::from_secs(90);
 /// How long Windows may take to show the microphone open after the permission, and to close it after a stop.
 const SETTLE: Duration = Duration::from_secs(2);
@@ -72,7 +72,7 @@ struct Use {
     mic_on: bool,         // the page's word: it has a running track
     cam_on: bool,
     stopped: Option<Instant>, // the player took the microphone back
-    said: (bool, bool),       // what vimp.asi was told last
+    said: (bool, bool),       // what vimp.dll was told last
 }
 
 #[derive(Default)]
@@ -234,7 +234,7 @@ pub(super) fn install(webview: &wry::WebView, writer: Arc<Mutex<TcpStream>>) -> 
 }
 
 impl Media {
-    /// The player's answer (or vimp.asi's, from what the player chose before).
+    /// The player's answer (or vimp.dll's, from what the player chose before).
     pub(super) fn answer(&self, id: u32, allow: bool) {
         let Some(p) = self.state.borrow_mut().pending.remove(&id) else { return };
         if allow {
