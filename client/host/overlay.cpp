@@ -320,6 +320,8 @@ std::map<std::pair<int, int>, IDWriteTextFormat*> g_formats;
 
 IDWriteTextFormat* format(IDWriteFactory* dw, float px, int align) {
     auto key = std::make_pair(static_cast<int>(px * 8.f + 0.5f), align);
+    const bool mono = (align & kMonoText) != 0;
+    align &= ~kMonoText;
     auto it = g_formats.find(key);
     if (it != g_formats.end()) return it->second;
     if (g_formats.size() > 96) {
@@ -327,7 +329,8 @@ IDWriteTextFormat* format(IDWriteFactory* dw, float px, int align) {
         g_formats.clear();
     }
     IDWriteTextFormat* fmt = nullptr;
-    if (FAILED(dw->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
+    if (FAILED(dw->CreateTextFormat(mono ? L"Consolas" : L"Segoe UI", nullptr,
+                                    mono ? DWRITE_FONT_WEIGHT_NORMAL : DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
                                     DWRITE_FONT_STRETCH_NORMAL, key.first / 8.f, L"en-us", &fmt)))
         return nullptr;
     fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -363,8 +366,9 @@ RECT boundsOf(const Item& it, int w, int h) {
     } else {
         float px = std::max(6.f, it.h * h);
         float span = px * (static_cast<float>(it.str.size()) + 2.f);
-        if (it.align == 1) { l -= span * 0.5f; r = l + span; }
-        else if (it.align == 2) { l -= span; }
+        const int side = it.align & ~kMonoText;
+        if (side == 1) { l -= span * 0.5f; r = l + span; }
+        else if (side == 2) { l -= span; }
         else { r = l + span; }
         b = t + px * 2.f;
     }
@@ -429,8 +433,9 @@ void paint(ID2D1RenderTarget* rt, IDWriteFactory* dw, IWICImagingFactory* wic, c
         IDWriteTextFormat* fmt = format(dw, px, it.align);
         if (!fmt) continue;
         float x = it.x * w, y = it.y * h, span = static_cast<float>(w);
-        D2D1_RECT_F box = it.align == 1   ? D2D1::RectF(x - span, y, x + span, y + px * 2)
-                          : it.align == 2 ? D2D1::RectF(x - span, y, x, y + px * 2)
+        const int side = it.align & ~kMonoText;
+        D2D1_RECT_F box = side == 1   ? D2D1::RectF(x - span, y, x + span, y + px * 2)
+                          : side == 2 ? D2D1::RectF(x - span, y, x, y + px * 2)
                                           : D2D1::RectF(x, y, x + span, y + px * 2);
         rt->DrawText(it.str.c_str(), static_cast<UINT32>(it.str.size()), fmt, box, brush);
     }
@@ -524,7 +529,7 @@ struct SoftText {
     HGDIOBJ firstBitmap = nullptr, firstFont = GetCurrentObject(dc, OBJ_FONT);
     uint32_t* bits = nullptr;
     int w = 0, h = 0;
-    std::map<int, HFONT> fonts;  // by height in pixels
+    std::map<std::pair<int, bool>, HFONT> fonts;  // by height in pixels, and whether fixed-width
 
     bool room(int needW, int needH) {
         if (dib && needW <= w && needH <= h) return true;
@@ -546,24 +551,27 @@ struct SoftText {
         return true;
     }
 
-    void font(int px) {
-        auto it = fonts.find(px);
+    void font(int px, bool mono) {
+        const auto key = std::make_pair(px, mono);
+        auto it = fonts.find(key);
         if (it == fonts.end()) {
             if (fonts.size() > 96) {
                 SelectObject(dc, firstFont);
                 for (auto& f : fonts) DeleteObject(f.second);
                 fonts.clear();
             }
-            HFONT f = CreateFontW(-px, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                  CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-            it = fonts.emplace(px, f).first;
+            HFONT f = CreateFontW(-px, 0, 0, 0, mono ? FW_NORMAL : FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                  CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+                                  mono ? FIXED_PITCH | FF_MODERN : DEFAULT_PITCH | FF_SWISS, mono ? L"Consolas" : L"Segoe UI");
+            it = fonts.emplace(key, f).first;
         }
         SelectObject(dc, it->second);
     }
 
     void draw(const Canvas& c, const RECT& clip, const std::wstring& str, float x, float y, float size, int align, uint32_t rgba) {
         if (str.empty()) return;
-        font(std::clamp(pixel(size), 1, 1024));
+        font(std::clamp(pixel(size), 1, 1024), (align & kMonoText) != 0);
+        align &= ~kMonoText;
         const UINT how = DT_NOPREFIX | DT_NOCLIP | (align == 1 ? DT_CENTER : align == 2 ? DT_RIGHT : DT_LEFT);
         RECT box{0, 0, 0, 0};
         DrawTextW(dc, str.c_str(), static_cast<int>(str.size()), &box, how | DT_CALCRECT);

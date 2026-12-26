@@ -56,6 +56,7 @@ bool softTest(IWICImagingFactory* wic, int w, int h, const std::wstring& out) {
     check(bits[h * w - 1] == empty, "the full rectangle reaches the last pixel");
     check(drawn(0.03f, 0.05f, 0.20f, 0.10f) > 200, "text on the left");
     check(drawn(0.20f, 0.12f, 0.25f, 0.17f) > 50 && drawn(0.25f, 0.12f, 0.30f, 0.17f) > 50, "centred text on both sides");
+    check(drawn(0.35f, 0.65f, 0.45f, 0.70f) > 100 && drawn(0.46f, 0.65f, 0.54f, 0.70f) == 0, "fixed-width text ends where it should");
     check(drawn(0.55f, 0.05f, 0.95f, 0.50f) > 1000, "an image with its own shape");
     check(drawn(0.55f, 0.55f, 0.75f, 0.70f) > 1000, "a stretched image");
     check(drawn(0.40f, 0.20f, 0.50f, 0.60f) == 0, "nothing where nothing is drawn");
@@ -92,6 +93,7 @@ int run(int argc, wchar_t** argv) {
     drawImage(loadTexture("no-such-file.png"), 0, 0, 1, 1, 1.f);  // -1: draws nothing
     drawText("drawText left", 0.03f, 0.05f, 0.04f, 0xFFFFFFFF, 0);
     drawText("centre", 0.25f, 0.12f, 0.04f, 0x2EE6D6FF, 1);
+    drawText("fixed", 0.45f, 0.65f, 0.04f, 0xFFFFFFFF, 2 | kMonoText);
     showNotification("First notification");
     showNotification("Second notification");
     showNotification("Native count done: see vimp-trace.log");
