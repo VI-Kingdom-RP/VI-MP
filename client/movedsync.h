@@ -3,7 +3,7 @@
 // told until it rests. Theirs: the same object here goes where the other game has it, and again whenever the game makes
 // it anew. Included by vimp.cpp after trafficsync.h, with the glide of propshare.h. Log: "moved:" lines.
 // What a shot or an explosion of our player's moves is ours too, up to kShowM away (moved::Causes).
-// Not told: what a script made (propsync.h), what someone holds, and what the game's own people and cars move.
+// Not told: doors, a sliding gate among them (doorsync.h), what a script made (propsync.h), what someone holds, and what the game's own people and cars move.
 #pragma once
 #include "moved.h"
 
@@ -21,7 +21,7 @@ struct Seen {
     Entity ref{};
     uint32_t model = 0;
     Track t;
-    bool skip = false;  // a script's
+    bool skip = false;  // a script's, or a door (doorsync.h)
     uint32_t look = 0;
 };
 struct Rec {
@@ -53,6 +53,12 @@ bool turnOf(const Entity& e, float r[3], bool& attached) {
         attached = gta::invoke<BOOL>(kIsAttached, e) != 0;
         const Vector3 v = gta::invoke<Vector3>(kGetRotation, e, 2);
         r[0] = v.x, r[1] = v.y, r[2] = v.z;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool isDoor(const Entity& e, bool& door) {
+    __try {
+        door = vimp::gamehost::door_of({e.a, e.b}) != 0;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
@@ -159,11 +165,12 @@ void look(Ped me, uint64_t now) {
         if (f == g.seen.end()) {
             if (d > kShowM) continue;
             Seen s;
-            bool mission = false;
+            bool mission = false, door = false;
             if (!clearworld::refOf(p, s.ref)) continue;
             if (!clearworld::guardedBool(kIsMission, s.ref, mission)) return fault("IS_ENTITY_A_MISSION_ENTITY");
+            if (!isDoor(s.ref, door)) return fault("GET_DOOR_FROM_ENTITY");
             s.model = static_cast<uint32_t>(modelOf(s.ref));
-            s.skip = mission || !s.model;
+            s.skip = mission || door || !s.model;
             s.t.first(at, now);
             f = g.seen.emplace(p, s).first;
         }
