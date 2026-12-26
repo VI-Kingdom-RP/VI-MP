@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import zlib
 
-private let api = "https://api.github.com/repos/VI-MP/VI-MP/releases"
+private let api = "https://api.github.com/repos/VI-Kingdom-RP/VI-MP/releases"
 
 private func check(_ value: Bool, _ what: String) {
     if !value { fatalError(what) }
@@ -103,7 +103,7 @@ private actor FetchFixture {
                  address: String? = nil, signedParts: [String: String] = [:]) throws -> Data {
         let tag = "v" + version
         let name = "VI-MP-\(tag)-windows-x64.zip"
-        let base = "https://github.com/VI-MP/VI-MP/releases/download/\(tag)/"
+        let base = "https://github.com/VI-Kingdom-RP/VI-MP/releases/download/\(tag)/"
         let zipURL = address ?? base + name, sumsURL = base + "SHA256SUMS.txt"
         var sums = "\u{feff}\(listed ?? sha(zip))  \(name)\r\n\r\nFiles in the zip:\r\n"
         if duplicate { sums += "\(sha(zip))  \(name)\r\n" }
@@ -220,7 +220,7 @@ private actor FetchFixture {
             check(try await updater.current()?.directory == first.directory, "bad update never replaced the previously usable payload")
         }
         check(!fm.fileExists(atPath: tmp.appendingPathComponent("outside").path), "archive paths never escape")
-        let shipped = URL(string: "https://github.com/VI-MP/VI-MP/releases/download/v1.2.3/VI-MP-v1.2.3-windows-x64.zip")!
+        let shipped = URL(string: "https://github.com/VI-Kingdom-RP/VI-MP/releases/download/v1.2.3/VI-MP-v1.2.3-windows-x64.zip")!
         check(ClientReleaseURL.allowed(URL(string: "https://release-assets.githubusercontent.com/a?temporary=token")!, from: shipped), "official CDN redirect")
         check(!ClientReleaseURL.allowed(URL(string: "https://release-assets.githubusercontent.com.evil.invalid/a")!, from: shipped), "host suffix does not grant trust")
         check(!ClientReleaseURL.allowed(URL(string: "http://release-assets.githubusercontent.com/a")!, from: shipped), "HTTP redirect blocked")
