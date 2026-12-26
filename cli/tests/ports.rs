@@ -94,6 +94,9 @@ fn tmp() -> PathBuf {
     d
 }
 
+/// The programs of other multiplayers that may be in the same mods folder.
+const OTHER_CLIENTS: &[&str] = &["americasm.asi", "sixm.dll", "sixm_host.dll"];
+
 /// Builds the stub once for each thing a program can hold.
 fn stub(work: &Path, holds: &str) -> PathBuf {
     let tag: String = holds.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
@@ -161,9 +164,11 @@ fn every_port_is_found_and_started_on_connect() {
                 std::fs::write(root.join(d).join("stand-in.txt"), b"x").unwrap();
             }
         }
-        // Another multiplayer's client the player has there: out of the way while VI:MP plays.
+        // Other multiplayers' clients the player has there: out of the way while VI:MP plays.
         std::fs::create_dir_all(&mods).unwrap();
-        std::fs::write(mods.join("americasm.asi"), b"americasm").unwrap();
+        for other in OTHER_CLIENTS {
+            std::fs::write(mods.join(other), other).unwrap();
+        }
         std::fs::write(mods.join("ViceHook.dll"), b"another mod's").unwrap();
 
         let out = Command::new(env!("CARGO_BIN_EXE_vimp"))
@@ -223,7 +228,9 @@ fn every_port_is_found_and_started_on_connect() {
         }
         // The client where this build loads it from, while the game runs.
         check(has("mods=vimp.asi"), "the client is in its mods folder");
-        check(!has("mods=americasm.asi") && has("mods=americasm.asi.vimp-saved"), "another multiplayer's client is set aside");
+        for other in OTHER_CLIENTS {
+            check(!has(&format!("mods={other}")) && has(&format!("mods={other}.vimp-saved")), &format!("{other}, another multiplayer's client, is set aside"));
+        }
         check(!has("mods=vicehook.dll") && has("mods=vicehook.dll.vimp-saved"), "another mod's ViceHook is set aside");
         check(has("beside=xinput1_4.dll") == p.loader, "VI:MP's loader beside its program only when it needs one");
         if !wrong.is_empty() {
@@ -232,7 +239,7 @@ fn every_port_is_found_and_started_on_connect() {
         }
         // The game is gone: the client comes out and what was set aside goes back (the mods guard does it).
         let start = Instant::now();
-        let clean = || !mods.join("vimp.asi").exists() && mods.join("ViceHook.dll").is_file() && mods.join("americasm.asi").is_file() && !exe.with_file_name("xinput1_4.dll").exists();
+        let clean = || !mods.join("vimp.asi").exists() && mods.join("ViceHook.dll").is_file() && OTHER_CLIENTS.iter().all(|o| mods.join(o).is_file()) && !exe.with_file_name("xinput1_4.dll").exists();
         while !clean() && start.elapsed() < Duration::from_secs(30) {
             std::thread::sleep(Duration::from_millis(100));
         }

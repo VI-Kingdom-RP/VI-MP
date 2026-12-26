@@ -37,7 +37,7 @@ Every program VI:MP starts is one of these, started with ordinary user rights.
   (install once), so the layer opened from its own launcher loads VI:MP too: offline, it opens no connection and
   changes nothing in the game until you pick a server in F2 (`client/lobby.h`). `vimp remove` takes it out. When
   another mod's file is in the way (a `ViceHook.dll`, another multiplayer's client such as
-  AmericasM's `americasm.asi`), it is there only while a game started by VI:MP runs: the file already there is
+  AmericasM's `americasm.asi` or SixM's `sixm.dll` and `sixm_host.dll`), it is there only while a game started by VI:MP runs: the file already there is
   kept as `<name>.vimp-saved` and put back afterwards,
   `vimp.ini` there once (your in-game settings; never replaced; `nui_host` in it says where `vimp.exe` is), and for a layer with no mods loader of its own,
   VI:MP's loader as `xinput1_4.dll` beside the layer's program. A foreign `xinput1_4.dll` is never overwritten:

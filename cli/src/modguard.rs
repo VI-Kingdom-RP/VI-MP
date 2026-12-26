@@ -97,8 +97,17 @@ fn same_path(a: &Path, b: &Path) -> bool {
 
 /// Other multiplayer clients a game layer loads from the same mods folder. Two of them cannot run in one game,
 /// and a server's game files check refuses any program in mods that is not VI:MP's, so one that is there is set
-/// aside while a game of VI:MP runs and put back when it closes ([`aside_wants`]). Lower case.
-pub const OTHER_CLIENTS: &[&str] = &["americasm.asi"];
+/// aside while a game of VI:MP runs and put back when it closes ([`aside_wants`]). Lower case, without the
+/// extension: AmericasM's `americasm.asi`; SixM's `sixm.dll` and the `sixm_host.dll` it works with, which keep the
+/// game's story scripts from starting, so VI:MP can create no vehicle and no player beside them.
+pub const OTHER_CLIENTS: &[&str] = &["americasm", "sixm", "sixm_host"];
+
+/// Whether `path` is a program (.asi or .dll: what a layer loads) of one of the [`OTHER_CLIENTS`]. VI:MP never
+/// puts a file in under such a name.
+fn is_other_client(path: &Path) -> bool {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    name.strip_suffix(".asi").or_else(|| name.strip_suffix(".dll")).is_some_and(|stem| OTHER_CLIENTS.contains(&stem))
+}
 
 /// The other multiplayer clients that are in `mods` now ([`OTHER_CLIENTS`]): each is set aside like a file under
 /// one of our names, and nothing of ours takes its place.
@@ -107,7 +116,7 @@ pub fn aside_wants(mods: &Path) -> Vec<Want> {
     let mut found: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_file() && p.file_name().is_some_and(|n| OTHER_CLIENTS.contains(&n.to_string_lossy().to_ascii_lowercase().as_str())))
+        .filter(|p| p.is_file() && is_other_client(p))
         .collect();
     found.sort();
     found.into_iter().map(|dst| Want { dst, existing_is_ours: false }).collect()
@@ -220,11 +229,13 @@ impl Guard {
     }
 
     /// Before the client is copied in: sets aside what someone else has under our names, lists the files, and
-    /// adds `owner` as a session. Takes out first what a gone session left behind.
+    /// adds `owner` as a session. Takes out first what a gone session left behind. All or nothing: when one file
+    /// cannot be set aside, the ones already moved go back.
     pub fn prepare(&self, wants: &[Want], owner: Session, alive: &dyn Fn(&Session) -> bool) -> Result<Removed, String> {
         let _l = self.lock()?;
         let mut m = self.load();
         let cleaned = take_out_if_unused(&mut m, alive);
+        let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
         for w in wants {
             if m.records(&w.dst) {
                 continue;
@@ -232,8 +243,13 @@ impl Guard {
             let mut backup = None;
             if w.dst.is_file() && !w.existing_is_ours {
                 let b = free_backup_name(&w.dst);
-                std::fs::rename(&w.dst, &b)
-                    .map_err(|e| format!("cannot set {} aside (to put ours in): {e}", w.dst.display()))?;
+                if let Err(e) = std::fs::rename(&w.dst, &b) {
+                    for (dst, b) in &moved {
+                        let _ = std::fs::rename(b, dst);
+                    }
+                    return Err(format!("cannot set {} aside while VI:MP plays: {e}", w.dst.display()));
+                }
+                moved.push((w.dst.clone(), b.clone()));
                 backup = Some(b);
             }
             m.files.push(Entry { dst: w.dst.clone(), backup });
@@ -312,6 +328,14 @@ fn take_out(m: &mut Manifest) -> Removed {
     let mut r = Removed::default();
     let mut keep = Vec::new();
     for e in std::mem::take(&mut m.files) {
+        // Another multiplayer client is there again: its own launcher put it back while VI:MP played. Theirs, and
+        // newer than the copy we kept.
+        if is_other_client(&e.dst) && e.dst.is_file() {
+            if let Some(b) = &e.backup {
+                let _ = std::fs::remove_file(b);
+            }
+            continue;
+        }
         let gone = match std::fs::remove_file(&e.dst) {
             Ok(()) => {
                 r.removed.push(e.dst.clone());
@@ -558,6 +582,69 @@ mod tests {
         assert!(!mods.join("vimp.asi").exists() && !mods.join("AmericasM.asi.vimp-saved").exists());
         assert!(!g.manifest.exists());
         assert!(aside_wants(&d.join("no-such-folder")).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// SixM is two programs, and one without the other is no use: both go aside and both come back, after a game
+    /// that closed well and after a vimp.exe that did not.
+    #[test]
+    fn both_programs_of_sixm_go_aside_and_come_back() {
+        let d = tmp("sixm");
+        let mods = d.join("mods");
+        let g = Guard::new(d.join("mods-installed.txt"));
+        let both = [mods.join("sixm.dll"), mods.join("sixm_host.dll")];
+        copy_in(&both[0], b"sixm");
+        copy_in(&both[1], b"host");
+        for other in ["sixm.cfg", "sixm_host.log", "sixmenu.dll"] {
+            copy_in(&mods.join(other), b"not theirs to load");
+        }
+        let theirs_back = || std::fs::read(&both[0]).unwrap() == b"sixm" && std::fs::read(&both[1]).unwrap() == b"host";
+        for crashed in [false, true] {
+            let mut wants = vec![Want { dst: mods.join("vimp.asi"), existing_is_ours: true }];
+            wants.extend(aside_wants(&mods));
+            assert_eq!(wants.len(), 3);
+            g.prepare(&wants, A, &|_| true).unwrap();
+            copy_in(&mods.join("vimp.asi"), b"vimp");
+            for p in &both {
+                assert!(!p.exists() && Path::new(&format!("{}.vimp-saved", p.display())).is_file());
+            }
+            let r = if crashed { g.cleanup(&|_| false) } else { g.release(A, &|_| true) }.unwrap();
+            assert_eq!(r.restored, both.to_vec());
+            assert!(theirs_back() && !mods.join("vimp.asi").exists() && !g.manifest.exists());
+        }
+        assert_eq!(std::fs::read_dir(&mods).unwrap().count(), 5, "nothing else was touched or left");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn another_client_put_back_by_its_own_launcher_meanwhile_is_kept() {
+        let d = tmp("again");
+        let mods = d.join("mods");
+        let g = Guard::new(d.join("mods-installed.txt"));
+        copy_in(&mods.join("sixm.dll"), b"old");
+        g.prepare(&aside_wants(&mods), A, &|_| true).unwrap();
+        copy_in(&mods.join("sixm.dll"), b"updated");
+        g.release(A, &|_| true).unwrap();
+        assert_eq!(std::fs::read(mods.join("sixm.dll")).unwrap(), b"updated");
+        assert!(!mods.join("sixm.dll.vimp-saved").exists() && !g.manifest.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The second file cannot be moved: the first is back where it was, not lost under another name.
+    #[test]
+    fn a_file_that_cannot_be_set_aside_undoes_the_others() {
+        let d = tmp("undo");
+        let mods = d.join("mods");
+        let g = Guard::new(d.join("mods-installed.txt"));
+        copy_in(&mods.join("sixm.dll"), b"sixm");
+        // A name so long that adding .vimp-saved passes what a file system takes.
+        let long = mods.join(format!("{}.dll", "x".repeat(245)));
+        copy_in(&long, b"theirs");
+        let mut wants = aside_wants(&mods);
+        wants.push(Want { dst: long.clone(), existing_is_ours: false });
+        assert!(g.prepare(&wants, A, &|_| true).is_err());
+        assert_eq!(std::fs::read(mods.join("sixm.dll")).unwrap(), b"sixm");
+        assert!(long.is_file() && !mods.join("sixm.dll.vimp-saved").exists() && !g.manifest.exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 

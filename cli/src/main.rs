@@ -518,7 +518,7 @@ fn client_wants(ctx: &Ctx, rt: &Runtime, guard: &modguard::Guard) -> Vec<modguar
             };
             modguard::Want { dst, existing_is_ours }
         })
-        // Another multiplayer client in the same mods (AmericasM's americasm.asi): aside until the game ends.
+        // Another multiplayer client in the same mods (AmericasM, SixM): aside until the game ends.
         .chain(modguard::aside_wants(&rt.mods))
         .chain((old_host(rt, guard) == OldHost::Theirs).then(|| modguard::Want { dst: rt.mods.join(OLD_HOST), existing_is_ours: false }))
         .collect()
