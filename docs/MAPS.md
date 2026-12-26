@@ -280,6 +280,7 @@ not in its streaming archives. A `ttpf` in `stream/` is one more bank: once the 
   the same. A bank that has such a key gives it a texture. Clothes need this: a garment is worn only if its colour key
   is in the game's list of garment colours, and a key that is new to the game is not. Whatever else uses that alias shows
   the bank's texture too, so pick one that nothing uses.
+  `RegisterClothingItem` with a picture needs no alias: it adds the new key to that list ([clothes of their own](#clothes-of-their-own)).
 - **Until the game closes.** The game cannot close a single bank: a changed or removed one is taken at the next join.
 - **Not a name like `shirts_2026_12.ttpf`.** The game reads a name whose last `_` is between two digits as a part of a bank
   split by key (`ttdb_maps_0_7.ttpf`), so such a file is left out.
