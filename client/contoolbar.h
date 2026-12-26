@@ -1,36 +1,79 @@
 // Local F8 toolbar state and geometry, independent of Win32 and the game.
 #pragma once
 #include <algorithm>
+#include <cstring>
 
 namespace contoolbar {
 
-struct Item { const char* label; const char* command; };
+// A command that ends in a space is one to finish: it goes to the entry line instead of running.
+// `check`: an on/off option, drawn with a mark while it is on.
+struct Item { const char* label; const char* command; bool check = false; };
 struct Menu { const char* label; const Item* items; int count; };
+inline constexpr Item overlays[] = {{"Draw FPS", "cl_drawfps", true},
+                                    {"Draw performance", "cl_drawperf", true},
+                                    {"Performance graphs", "perfgraph", true},
+                                    {"Network graphs", "netgraph", true},
+                                    {"Resource monitor", "resmon", true}};
+inline constexpr Item launch[] = {{"Connect to a server...", "connect "},
+                                  {"Disconnect", "disconnect"},
+                                  {"Network latency", "ping"}};
 inline constexpr Item quit[] = {{"Quit game...", nullptr}};
 inline constexpr Item confirm[] = {{"Cancel", nullptr}, {"Quit game", "quit"}};
-inline constexpr Item debug[] = {{"NUI DevTools", "nui_devtools"}, {"Debug overlay", "debug"},
-                                 {"Prompt logging", "prompt_debug"}, {"Show client log", "console_log toggle"}};
-inline constexpr Item tools[] = {{"Resource monitor", "resmon"}, {"Open client log", "open_log"},
+inline constexpr Item tools[] = {{"NUI DevTools", "nui_devtools"},
                                  {"NUI performance trace", "nui_profile"},
-                                 {"Clear console", "clear"}, {"List commands", "cmdlist"}};
-inline constexpr Item overlays[] = {{"FPS counter", "fps"}, {"Performance strip", "cl_drawperf"},
-                                    {"Performance graphs", "perfgraph"}, {"Network graphs", "netgraph"},
-                                    {"Network latency", "ping"}};
-inline constexpr Menu menus[] = {{"Quit", quit, 1}, {"Debug", debug, 4}, {"Tools", tools, 5}, {"Overlays", overlays, 5}};
+                                 {"Record 300 frames of scripts", "profiler record 300"},
+                                 {"View the recording", "profiler view"},
+                                 {"Show client log", "console_log toggle", true},
+                                 {"Open client log", "open_log"},
+                                 {"Filter the lines...", "filter "},
+                                 {"Clear console", "clear"},
+                                 {"List commands", "cmdlist"}};
+inline constexpr Item game[] = {{"Debug overlay", "debug", true},
+                                {"Prompt logging", "prompt_debug", true},
+                                {"Key binds", "bind"},
+                                {"Bind a key...", "bind keyboard "},
+                                {"Settings", "settings"}};
+template <int N> constexpr Menu menuOf(const char* label, const Item (&items)[N]) { return {label, items, N}; }
+// FiveM's order.
+inline constexpr Menu menus[] = {menuOf("Overlays", overlays), menuOf("Launch", launch), menuOf("Quit", quit),
+                                 menuOf("Tools", tools), menuOf("Game", game)};
 inline constexpr int menuCount = static_cast<int>(sizeof(menus) / sizeof(menus[0]));
+inline constexpr int quitMenu = 2;
+
+// Whether a menu command is one to finish by typing.
+inline bool unfinished(const char* command) { return command && *command && command[std::strlen(command) - 1] == ' '; }
 
 struct Bounds {
     float x = 0, y = 0, w = 0, h = 0;
     bool has(float px, float py) const { return px >= x && py >= y && px < x + w && py < y + h; }
 };
 
+// The bar's and the open menu's rectangles. `cell`: the width of one letter (the console's face has one for all), made
+// smaller when the bar would not fit.
 struct Layout {
-    float x, y, width, row, tab, popup;
-    Layout(float x_, float y_, float w, float row_, float tab_, float popup_)
-        : x(x_), y(y_), width(w), row(row_), tab(std::min(tab_, w / menuCount)), popup(std::min(w, popup_)) {}
-    Bounds header(int i) const { return {x + i * tab, y, tab, row}; }
+    float x, y, width, row, cell;
+    Layout(float x_, float y_, float w, float row_, float cell_) : x(x_), y(y_), width(w), row(row_), cell(cell_) {
+        cell = std::min(cell, w / static_cast<float>(letters(menuCount)));
+    }
+    static int letters(int before) {
+        int n = 0;
+        for (int i = 0; i < before; ++i) n += length(menus[i].label) + 2;
+        return n;
+    }
+    static int length(const char* s) { return s ? static_cast<int>(std::strlen(s)) : 0; }
+    Bounds header(int i) const {
+        return {x + static_cast<float>(letters(i)) * cell, y, static_cast<float>(length(menus[i].label) + 2) * cell, row};
+    }
+    // Room for the mark, the label, and the command on the right.
+    float popup(int m) const {
+        int most = 0;
+        const Item* items = menus[m].items;
+        for (int i = 0; i < menus[m].count; ++i) most = std::max(most, length(items[i].label) + length(items[i].command) + 8);
+        return std::min(width, static_cast<float>(std::max(most, 24)) * cell);
+    }
     Bounds entry(int m, int i) const {
-        return {std::min(header(m).x, x + width - popup), y + row * (i + 1), popup, row};
+        const float w = popup(m);
+        return {std::min(header(m).x, x + width - w), y + row * static_cast<float>(i + 1), w, row};
     }
 };
 
@@ -71,6 +114,7 @@ struct State {
     bool confirming = false;
     int pressed = -1;
     bool wasDown = false;
+    float lastX = -1, lastY = -1;
 
     int count() const { return menu < 0 ? 0 : confirming ? 2 : menus[menu].count; }
     const Item& item(int i) const { return confirming ? confirm[i] : menus[menu].items[i]; }
@@ -87,7 +131,7 @@ struct State {
     }
     const char* activate() {
         if (menu < 0) return nullptr;
-        if (menu == 0 && !confirming) {
+        if (menu == quitMenu && !confirming) {
             confirming = true;
             row = 0;  // Keyboard Enter again defaults to Cancel.
             return nullptr;
@@ -105,8 +149,19 @@ struct State {
     }
     const char* pointer(const Layout& l, float x, float y, bool down, bool valid) {
         if (!valid) { pressed = -1; wasDown = down; return nullptr; }
+        const bool moved = x != lastX || y != lastY;
+        lastX = x;
+        lastY = y;
+        if (moved && !down && menu >= 0) {  // with a menu open, the one pointed at opens and its row lights
+            const int at = hit(l, x, y);
+            if (at >= menuCount) row = at - menuCount;
+            else if (at >= 0 && at != menu) select(at);
+        }
         const int over = hit(l, x, y);
-        if (down && !wasDown) pressed = over;
+        if (down && !wasDown) {
+            pressed = over;
+            if (over < 0 && menu >= 0) hide();  // a click outside closes it
+        }
         const bool released = !down && wasDown && pressed >= 0 && pressed == over;
         if (!down) pressed = -1;
         wasDown = down;
