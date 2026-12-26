@@ -90,7 +90,7 @@ camera does not see.
 | B16 | `vehhealth,detach,tyrewindow,dirt` | D10, D11, D12, D17 | Damage appears and goes with the repair |
 | B17 | `--suite crowd --count 40` instead of `--lanes` | Q9 | Your FPS before and with the bots; how many move in jumps |
 | B18 | `walk,run,shoot,car` with your game limited to about 20 FPS | Q7 | What gets worse compared with your usual FPS |
-| B19 | `emote,pose,wave` | L9 | Each animation begins and ends without a jump and goes on until its bot stops it; `wave` greets while its legs walk |
+| B19 | `emote,pose,wave,hands` | L9 | Each animation begins and ends without a jump and goes on until its bot stops it; `wave` greets while its legs walk; `hands` keeps its hands up for 25 s |
 
 `swim` goes alone. These pairs always go together: `duel,victim`, `brawl,rival`, `grab,held`, `gunner,driveby` and
 `melee,shoot`. `vimp-bot --list-lanes` prints every lane; [SYNC-TEST-CHECKLIST.md](SYNC-TEST-CHECKLIST.md) says in

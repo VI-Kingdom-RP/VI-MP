@@ -97,6 +97,10 @@ uint64_t* vimp::host::runNative() {
         float fraction;
         memcpy(&fraction, &g_pushed[2], sizeof fraction);
         g_fuelLevel = 60.0f * fraction;
+    } else if (g_nativeId == 0x2FAB58182347222Aull && g_pushedN == 3 && g_pushed[1] && g_pushed[2]) {
+        const float low[4] = {-1.0f, -2.0f, -0.5f, 0}, high[4] = {1.0f, 2.0f, 1.5f, 0};
+        memcpy(reinterpret_cast<void*>(g_pushed[1]), low, sizeof low);
+        memcpy(reinterpret_cast<void*>(g_pushed[2]), high, sizeof high);
     } else if (g_nativeId == 0xD77EC09603574DC0ull && g_pushedN) {  // GET_WATER_HEIGHT: writes, whatever it was given
         const float height = 1.5f;
         memcpy(reinterpret_cast<void*>(g_pushed[g_pushedN - 1]), &height, sizeof height);
@@ -672,6 +676,10 @@ int sessionTest() {
         local armed, weapon = Citizen.InvokeNative(0x465FE2ABC5781BB4, me, true)
         assert(armed == true and weapon == 0x362C337E)
         assert(GetCurrentPedWeapon(me) == false)  -- the bool as it was given: none is false
+        for _, given in ipairs({{1}, {1, Citizen.PointerValueVector(), Citizen.PointerValueVector()}}) do
+            local low, high = GetModelDimensions(table.unpack(given))
+            assert(low.y == -2.0 and high.z == 1.5)
+        end
         -- A native that needs pointers and got none: it must not write to 0, 1 or 7 (this would close the test).
         local one, two = GetVehicleColours(me, Citizen.PointerValueInt(), Citizen.PointerValueInt())
         assert(one == 11 and two == 22)
@@ -1780,8 +1788,11 @@ int tuningTest() {
     env.getDrivetrain = [](Entity v, drivetrain::Readings& out) -> const char* {
         if (!v.valid()) return "invalid vehicle";
         out.gear = -1, out.next = 1, out.hasReverse = true, out.ratios = {3.5f, 2.f}, out.temperature = 90.f, out.maxRpm = 6500.f;
-        out.rpm = 3250.f, out.clutch = 1.f;
+        out.rpm = 3250.f, out.clutch = 1.f, out.watched = true, out.wheelRpm = 1500.f;
         return nullptr;
+    };
+    env.setClutch = [](Entity v, float value) -> const char* {
+        return !v.valid() ? "invalid vehicle" : value == 0.25f ? nullptr : "the clutch goes from 0 to 1";
     };
     env.getTuning = [](Entity, tuning::Snapshot& out) { return tuning::snapshot(shop, out); };
     env.restoreTuning = [](Entity, const tuning::Equipment& saved) {
@@ -1815,6 +1826,12 @@ int tuningTest() {
             for _, bad in ipairs({ 0, 'x', 1.5, {} }) do
                 assert(GetVehicleCurrentGear(bad) == 0 and GetVehicleCurrentRpm(bad) == 0 and GetVehicleGearRatio(bad, 1) == 0)
             end
+            assert(SetVehicleClutch(car, 0.25) == true)
+            local set, whyNot = SetVehicleClutch(car, 2)
+            assert(set == false and whyNot == 'the clutch goes from 0 to 1')
+            assert(select(2, SetVehicleClutch(0, 0.25)) == 'invalid vehicle')
+            assert(not pcall(SetVehicleClutch, car, 'x') and not pcall(SetVehicleClutch, car))
+            assert(d.wheelRpm == 1500 and d.slipping == false)
             local t = assert(GetVehicleTuning(car))
             assert(t.linkedOnly[1] == 99)
             assert(t.model == '0xFEDCBA9876543210' and t.kit == max and t.preset == 1)
