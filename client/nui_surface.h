@@ -176,6 +176,30 @@ inline Route route(UINT msg, WPARAM wp, const Focus& f, bool held) {
     return Route::Pass;
 }
 
+// The key messages the F8 console keeps from the game's window, with no page involved. VODKA takes its hotkeys from
+// WM_KEYDOWN there (larp-hle, gameinput/mnk.rs: F5, F6, F8, [ and ]), which the filter on GetAsyncKeyState (phone.h)
+// does not reach: F8 opened the console and also changed the vehicle camera. The host reads the keyboard by itself, so
+// the console still gets every key.
+struct ConsoleKeys {
+    bool held[256] = {};  // went down and was kept: its up is kept too
+
+    // `key`: the console's own, never the game's (0: none). `open`: the console is open, and what is typed is its own.
+    bool take(UINT msg, WPARAM wp, LPARAM lp, UINT key, bool open) {
+        if (!isKeyMsg(msg)) return false;
+        const UINT vk = static_cast<UINT>(wp) & 0xFF;
+        if (msg == WM_KEYUP || msg == WM_SYSKEYUP) {
+            const bool was = held[vk];
+            held[vk] = false;
+            return was;
+        }
+        if (msg == WM_SYSKEYDOWN && vk == VK_F4) return false;  // Alt+F4 still closes the game
+        if (!(key && vk == key) && !(open && msg == WM_KEYDOWN)) return false;
+        // A repeat of a key the game saw go down before the console opened: the game still gets its up.
+        if (!(lp & (1LL << 30))) held[vk] = true;
+        return true;
+    }
+};
+
 // Raw input (WM_INPUT): whether the game must not see it. Its mouse while a page holds the cursor (else the camera
 // turns under the menu), its keyboard while a page holds the keyboard; keepInput leaves both to the game, as the
 // window mode did (there the game stayed in front and kept its raw input with keepInput).
@@ -399,6 +423,8 @@ keyheld::MotionFrame sampleMovement(unsigned bindings);
 // The cursor: 0 auto (Windows' cursor while the game shows it, else ours on the raw mouse), 1 always
 // Windows' cursor, 2 always ours.
 void setCursorMode(int mode);
+// The F8 console's key and whether it is open (ConsoleKeys), every frame.
+void setConsoleKeys(int key, bool open);
 // Whether any page is open (nothing is shown otherwise).
 void setShown(bool any);
 // The page's cursor, in pixels of the game's client area (GetNuiCursorPosition); false before open().

@@ -3,8 +3,9 @@
 VI:MP has a console in the game, like FiveM's. Press **F8** to open it and F8 or Esc to close it. While it is open,
 the game gets no keys, and the console uses the mouse while it has the foreground. `console_key` (the launcher's Settings, Keys, or F2) picks another key; `console=0` turns it off.
 
-F8 is also VODKA's vehicle camera under larp. The console hides its key from the game layer, so F8 only opens the
-console.
+F8 is also VODKA's vehicle camera under larp. The console hides its key from the game layer, both where the layer asks
+for it and in the messages of the game's window, so F8 only opens the console. The keys typed in the open console do not
+reach the layer's hotkeys either.
 
 ## What it shows
 
@@ -104,7 +105,9 @@ alone says the value, and turns an on/off one over (`debug` turns debug mode on 
 `tag_range 80`. A change lasts until the game closes; vimp.ini keeps the value for the next time.
 
 **Test commands.** `ents`, `mark <text>`, `clearworld [peds | cars]`, `tasks`, `scripts [kill <name>]`, `controls`.
-They need debug on (`debug 1`). Until 0.3.0-beta.5 they were chat commands with `/`; the chat now says where they
+They need debug on (`debug 1`), and a server that allows them: one on your own PC, or one with
+`vimp_dev_tools on` ([SERVER-API.md](SERVER-API.md)). Elsewhere the debug panel shows your own game and connection, not
+the other players. Until 0.3.0-beta.5 they were chat commands with `/`; the chat now says where they
 went.
 
 **The rest.** The chat's own commands (`players`, `id`, `pos`, `tp`, `time`, `kill`, `ping`) work here without the

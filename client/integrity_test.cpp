@@ -140,6 +140,15 @@ int main() {
         check(layerDirs("C:\\Larp\\bin", drive) == std::vector<std::string>{"c:\\larp\\"}, "a drive is not a cache");
     }
     {
+        // When to scan.
+        Due d;
+        check(d.take(5000, true) && !d.take(5250, false), "at once when a server asks, and not again right after");
+        d.changed(6000);
+        d.changed(6900);  // more of the same bunch does not put it off
+        check(!d.take(6999, false) && d.take(7000, false) && !d.take(7250, false), "once, a second after the first change");
+        check(!d.take(7000 + kEveryMs - 1, false) && d.take(7000 + kEveryMs, false), "and every 30 s without one");
+    }
+    {
         File a;
         a.place = kPlaceMods;
         a.flags = kLoaded;

@@ -36,12 +36,10 @@ fn a_raw_callback_goes_to_the_game_and_back() {
     h.send(TO_RAW_ROUTE, &["phone", "api", "1"]);
     h.send(TO_FILE, &["phone", "index.html", PAGE]);
     h.send(TO_PAGE, &["phone", "index.html"]);
-    let said = |h: &mut Helper| {
-        let call = h.next(FROM_CALL);
-        assert_eq!((call[0].as_str(), call[1].as_str()), ("phone", "said"));
-        call[2].trim_matches('"').to_string()
+    let is_said = |call: &[String], text: &str| {
+        assert_eq!((call[0].as_str(), call[1].as_str(), call[2].trim_matches('"')), ("phone", "said", text));
     };
-    assert_eq!(said(&mut h), "loaded");
+    is_said(&h.next(FROM_CALL), "loaded");
 
     h.send(TO_MESSAGE, &["phone", "{}"]);
     let call = h.next(FROM_CALL);
@@ -51,9 +49,11 @@ fn a_raw_callback_goes_to_the_game_and_back() {
         assert!(meta.contains(part), "{part} not in {meta}");
     }
     h.send(TO_REPLY, &[&call[3], "pong", r#"{"status":201,"headers":{"X-Answer":"yes","Access-Control-Allow-Origin":"*","Access-Control-Expose-Headers":"X-Answer"}}"#]);
-    assert_eq!(said(&mut h), "201 yes pong");
-
-    let call = h.next(FROM_CALL);
+    // The page sends these two one after the other, but they travel apart (the page's fetch and the browser's own
+    // request), so either can come first.
+    let (first, second) = (h.next(FROM_CALL), h.next(FROM_CALL));
+    let (answer, call) = if first[1] == "said" { (first, second) } else { (second, first) };
+    is_said(&answer, "201 yes pong");
     assert_eq!((call[0].as_str(), call[1].as_str(), call[2].as_str()), ("phone", "api/beacon", "beep"));
     assert!(call[4].contains(r#""method":"POST""#), "{}", call[4]);
     h.send(TO_REPLY, &[&call[3], "", r#"{"status":204,"headers":{}}"#]);

@@ -12,7 +12,8 @@
 // - resmon: a panel with what each resource takes: in this game, ms of its Lua per frame and memory; on the server
 //   (KIND_RESMON_ASK, once a second while it shows), ms per second and memory, for a player its access lists allow
 //   command.resmon (`add_ace group.admin command allow` covers it).
-// - F8 is also VODKA's vehicle camera: the layer does not see console_key (keyfilter, phone.h), whatever is open.
+// - F8 is also VODKA's vehicle camera: the layer does not see console_key, whatever is open: neither with
+//   GetAsyncKeyState (keyfilter, phone.h) nor in its window's messages (nuisurf::ConsoleKeys), where VODKA takes it.
 //
 // Included by vimp.cpp after phone.h; console::frame runs after settings::frame, console::step on the tick (the
 // commands need the game's thread), console::onKey on the host's input thread.
@@ -268,7 +269,7 @@ void drawResmon(uint64_t now) {
 std::vector<std::string> allNames() {
     std::vector<std::string> n;
     for (const concore::Spec& s : concore::specs())
-        if (s.kind != concore::TEST || g_cfg.debug) n.push_back(s.name);
+        if (s.kind != concore::TEST || (g_cfg.debug && g_devTools)) n.push_back(s.name);
     for (const Setting& s : settingsList()) n.push_back(s.name);
     n.push_back("cl_drawfps");
     for (const chatcmd::Spec& s : chatcmd::specs())
@@ -300,7 +301,7 @@ void help(const std::vector<std::string>& w) {
     for (const Setting& s : settingsList()) sets += std::string(" ") + s.name;
     reply("Console:" + own);
     reply("Settings (the name alone says or turns it over; with a value sets it, until the game closes):" + sets);
-    reply("Tests (with debug on):" + tests + (g_cfg.debug ? "" : "  [debug is off: debug 1]"));
+    reply("Tests (with debug on):" + tests + (!g_devTools ? "  [this server does not allow them]" : g_cfg.debug ? "" : "  [debug is off: debug 1]"));
     reply("cmdlist: every command, the chat's, the resources' and the server's too. help <command>: how to use it.");
     reply("Tab completes, Up/Down: lines typed before, PgUp/PgDn scroll, Ctrl+L empties, F8 or Esc closes.");
     reply("Ctrl+F filters the lines, Ctrl+E keeps the errors, Ctrl+Up/Down picks a line, Enter opens its object, Ctrl+C copies it.");
@@ -476,6 +477,7 @@ void run(const std::string& raw, uint64_t now) {
     const std::string cmd = concore::lower(w[0]);
     if (const concore::Spec* s = concore::find(cmd)) {
         if (s->kind == concore::TEST) {
+            if (!g_devTools) { warn(cmd + ": a test command, and this server does not allow them (vimp_dev_tools)"); return; }
             if (!g_cfg.debug) { warn(cmd + ": a test command: debug 1 first"); return; }
             const std::string l = "/" + cmd + (line.size() > w[0].size() ? line.substr(w[0].size()) : "");
             if (entsCommand(l) || markCommand(l) || phone::command(l) || clearworld::command(l) || actionprobe::command(l) ||
@@ -727,6 +729,9 @@ void onKey(const vimp::gamehost::input::KeyEvent& event) {
     if (!keep.empty()) line.insert(kit::narrow(keep), kMaxChars);
 }
 
+// The key the game layer must never see: console_key, unless it is a letter or a digit, which the game needs. 0: none.
+int ownKey() { return g_enabled && g_key >= VK_F1 && g_key <= VK_F24 ? g_key : 0; }
+
 void load() {
     g_enabled = iniString("console", "1") != "0";
     std::string k = iniString("console_key", "F8");
@@ -734,7 +739,7 @@ void load() {
     else logf("console: console_key=%s is not a key (a letter, a digit or F1-F24): F8", k.c_str());
     vimp::gamehost::input::Active::subscribe<onKey>();
     // F8 is VODKA's vehicle camera (and F5-F10 the layer's): the layer must not see the console's key.
-    if (g_enabled && g_key >= VK_F1 && g_key <= VK_F24) keyfilter::g_extra.push_back(g_key);
+    if (int own = ownKey()) keyfilter::g_extra.push_back(own);
     logf("console: %s on %s (console=0: none)", g_enabled ? "on" : "off", k.c_str());
     loadBinds();
     reply("VI:MP console. help: the commands. resmon: what each resource takes.");
@@ -825,6 +830,7 @@ void drawPanel(uint64_t now) {
 void frame(uint64_t now) {
     static bool loaded = false;
     if (!loaded) { load(); loaded = true; }
+    nuisurf::setConsoleKeys(ownKey(), g_open);
     drawResmon(now);
     perf::frame(now, g_open ? consoleview::place().h : 0.0f);
     if (g_open) {

@@ -340,9 +340,9 @@ This is not anti-cheat: someone with full control of the PC can edit or replace 
 
 ### Modified clients (what a server checks)
 
-Servers check the program files of their players' games (`docs/PROTOCOL.md`, "Game files"). What happens to a
-player whose game fails is the owner's choice (`vimp_game_files`): a line in the server's log (the default), or being
-put out. When a server asks,
+Servers check the program files of their players' games (`docs/PROTOCOL.md`, "Game files"). A player whose
+game fails is put out, unless the server's owner allows mods (`vimp_allow_mods true`): then it is a line in the
+server's log. When a server asks,
 the game sends the names (without folders) and SHA-256 of the `.asi`, `.dll` and `.exe` files in its mods folder
 and of the modules loaded into the game from outside Windows' own folder, and whether Windows finds a valid
 signature on each. Nothing is sent to a server that does not ask, and nothing else is read: no other folders, no
@@ -359,14 +359,18 @@ to the server's log; `vimp_min_client_version` keeps older clients out of a serv
 
 What this stops, and what it does not:
 
-- **Stops** (on a server with `vimp_game_files "refuse"`): a trainer or another `.asi` / `.dll` left in mods, a `vimp.asi` or loader that is not
+- **Stops** (on a server that does not allow mods, the default): a trainer or another `.asi` / `.dll` left in mods, a `vimp.dll` or loader that is not
   the release's, an unsigned DLL injected into the game while the client is the release's own, also when it is
-  loaded in the middle of a session (the list is read again every 30 s).
+  loaded in the middle of a session (the list is read again when a file comes into mods or a
+  DLL is loaded, and every 30 s).
 - **Does not stop:** someone who changes the client so that it reports a clean game. The report is made on the
   player's PC, by a program the player controls, and VI:MP is open source: no check of this kind can be made
   impossible to fake, only more work. It also does not see changes made to the game's memory from another process,
   files the layer's own folders hold (a layer's DLLs differ from one layer and version to the next, so they are
   listed and not judged; `vimp_blocked_files` refuses one by name or hash), or scripts another mod runs.
+- **The client's own test tools are shut on servers.** The native console, `vimp-natives.run`, the F8 console's test
+  commands and `dev=1`'s bench call the game directly, so they work only on a server on the player's own PC or where its
+  owner allows them (`vimp_dev_tools`, or `vimp.dev_tools` in the access lists). A changed client can ignore this.
 - **So a server must not trust the client for what matters.** What a player may do is decided on the server:
   commands and admin rights by ACE, the limits on a client's events and state writes, the flood limits on
   movement and nodes, the distance checks on seats, damage caps and the PvP rule, and the checks a resource makes

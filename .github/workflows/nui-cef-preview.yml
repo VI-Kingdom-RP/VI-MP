@@ -9,13 +9,11 @@ on:
       - 'tools/nui-integration/**'
       - 'cli/**'
       - 'client/**'
-      - 'tools/fetch-vicehook.ps1'
       - 'tools/fetch-opus.ps1'
       - 'tools/fetch-v8.ps1'
       - 'tools/fetch-node.ps1'
       - 'tools/fetch-dotnet.ps1'
       - 'dotnet/**'
-      - 'third_party/vicehook-patches/**'
       - 'testdata/nui-lab/**'
       - 'Cargo.lock'
       - '.github/workflows/nui-cef-preview.yml'
@@ -122,9 +120,8 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Fetch the same hook and script runtimes as the release build
+      - name: Fetch the same script runtimes as the release build
         run: |
-          ./tools/fetch-vicehook.ps1 -Dest "$env:RUNNER_TEMP/cef-vicehook"
           ./tools/fetch-opus.ps1
           ./tools/fetch-v8.ps1
           ./tools/fetch-node.ps1
@@ -134,10 +131,9 @@ jobs:
         env:
           CL: /MP
         run: |
-          $vh = Join-Path $env:RUNNER_TEMP 'cef-vicehook'
-          cmake -S client -B build/client -G "Visual Studio 17 2022" -A x64 "-DVICEHOOK_DIR=$vh" -DVIMP_JS=ON -DVIMP_CSHARP=ON
+          cmake -S client -B build/client -G "Visual Studio 17 2022" -A x64 -DVIMP_JS=ON -DVIMP_CSHARP=ON
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build build/client --config Release --parallel 2 --target vimp nui_surface_test
+          cmake --build build/client --config Release --parallel 2 --target vimp vimp_loader vimp_compat nui_surface_test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./build/client/Release/nui_surface_test.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -146,11 +142,10 @@ jobs:
       - name: Stage matching VI:MP files and the private NUI lab
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'VI-MP-NUI-CEF-Game'
-          $vh = Join-Path $env:RUNNER_TEMP 'cef-vicehook'
           New-Item -ItemType Directory -Force "$out/loader", "$out/licenses" | Out-Null
           Copy-Item build/client/Release/vimp.dll $out
-          Copy-Item "$vh/build/Release/ViceHook.dll" $out
-          Copy-Item "$vh/build/Release/xinput1_4.dll" "$out/loader/"
+          Copy-Item build/client/Release/compat/ViceHook.dll $out
+          Copy-Item build/client/Release/loader/xinput1_4.dll "$out/loader/"
           Copy-Item target/release/vimp-server.exe, client/vimp.ini.example, LICENSE, THIRD_PARTY.md $out
           foreach ($need in 'build/client/Release/v8/v8.dll', 'build/client/Release/cs/CitizenFX.Core.Client.dll',
                             'target/release/cs/CitizenFX.Core.Server.dll', 'third_party/node/node.exe', 'third_party/dotnet/dotnet.exe') {
@@ -164,14 +159,14 @@ jobs:
           Copy-Item third_party/dotnet "$out/dotnet" -Recurse
           Copy-Item testdata/nui-lab "$out/nui-lab" -Recurse
           Copy-Item docs/NUI-CEF.md "$out/NUI-CEF.md"
-          Copy-Item "$vh/LICENSE" "$out/licenses/LICENSE-ViceHook.txt"
-          Copy-Item "$vh/NOTICE.md" "$out/licenses/NOTICE-ViceHook.md"
+          Copy-Item client/host/LICENSE-ViceHook "$out/licenses/LICENSE-ViceHook.txt"
+          Copy-Item client/host/NOTICE.md "$out/licenses/NOTICE-ViceHook.md"
           Copy-Item third_party/opus/COPYING "$out/licenses/LICENSE-opus.txt"
           Copy-Item third_party/node/LICENSE "$out/licenses/LICENSE-Node.js.txt"
           Copy-Item third_party/dotnet/LICENSE.txt "$out/licenses/LICENSE-dotnet.txt"
           Copy-Item third_party/dotnet/ThirdPartyNotices.txt "$out/licenses/NOTICE-dotnet.txt"
           Copy-Item packaging/NOTICE-V8.txt "$out/licenses/NOTICE-V8.txt"
-          $minhook = Get-ChildItem "$vh/build/_deps" -Recurse -Filter LICENSE.txt |
+          $minhook = Get-ChildItem build/client/_deps -Recurse -Filter LICENSE.txt |
             Where-Object { $_.FullName -match 'minhook' } | Select-Object -First 1
           if (-not $minhook) { throw 'Missing MinHook license' }
           Copy-Item $minhook.FullName "$out/licenses/LICENSE-MinHook.txt"
@@ -180,7 +175,7 @@ jobs:
           $tracked | ForEach-Object {
             "$((Get-FileHash -LiteralPath (Join-Path $out $_) -Algorithm SHA256).Hash.ToLower())`t$_"
           } | Set-Content "$out/client.sha256"
-          @("Commit: $(git rev-parse HEAD)", "ViceHook: $(git -C $vh rev-parse HEAD)", 'Release-equivalent scripting hosts; not a VI:MP release.') |
+          @("Commit: $(git rev-parse HEAD)", 'Release-equivalent scripting hosts; not a VI:MP release.') |
             Set-Content "$out/BUILD-INFO.txt"
           & "$out/node/node.exe" --version
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
