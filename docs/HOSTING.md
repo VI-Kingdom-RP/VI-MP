@@ -317,7 +317,8 @@ With `refuse`:
 
 - A game that sends no report within 2 minutes is put out, whatever version it says it is. So are test bots
   (`vimp-bot`) that join from another machine.
-- A trainer loaded in the middle of a session is found within about 30 seconds.
+- A trainer put in mods or loaded in the middle of a session is found within a few seconds (about 30 with clients up
+  to 0.3.10-beta.2).
 - Players on the server's own machine are never put out (the log says what would have been refused). Behind a tunnel
   that hands every player over from the server's own machine, that is everyone: `refuse` does nothing there.
 

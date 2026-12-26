@@ -795,8 +795,8 @@ It is always on; an older client or server takes no part.
 
 - After WELCOME the client says HELLO_INTEGRITY. The server answers the same, and the client then sends INTEGRITY:
   every `.asi`, `.dll` and `.exe` in the mods folder (where `vimp.asi` is, and one folder down), loaded or not,
-  and every module loaded into the game from outside Windows' own folder. It reads the list again every 30 s and
-  sends it again only when it changed.
+  and every module loaded into the game from outside Windows' own folder. It reads the list again about a second
+  after a file comes into mods or a DLL is loaded, and every 30 s, and sends it again only when it changed.
 - A file is: its place (1 the mods folder, 2 the game layer's own folders, 3 anywhere else), its flags (bit 0
   Windows finds a valid Authenticode signature in it, bit 1 it could not be read and the hash is zeros, bit 2 it is
   loaded now), its SHA-256 and its name in lower case without the folder. No path, user name or file content is

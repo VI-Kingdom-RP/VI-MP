@@ -6,7 +6,8 @@
 //   whether Windows finds a valid signature on it. "Where" is the mods folder, the layer's own folders (its folder
 //   with everything under it, and its cache, where larp and its forks keep the game images they load as DLLs), or
 //   anywhere else; our HELLO_INTEGRITY says so (kCapLayer), since 0.3.3 only knew the folder of the layer's program. Names go without their folder, so no user name or path is sent.
-//   The list is read again every kEveryMs and sent again when it changed (a DLL loaded later).
+//   The list is read again when Windows says that a file came into mods or that a DLL was loaded (about kSettleMs
+//   later), and every kEveryMs whatever it says; it is sent again when it changed.
 //
 //   This is the honest client telling what is there. A client changed on purpose can say anything: the server's
 //   own checks decide what a player may do (docs/SECURITY.md, "Modified clients").
@@ -31,6 +32,7 @@ constexpr uint8_t kSigned = 1 << 0, kUnread = 1 << 1, kLoaded = 1 << 2;  // FILE
 constexpr uint8_t kCapLayer = 1 << 0;                                    // INTEGRITY_LAYER, in our HELLO_INTEGRITY
 constexpr size_t kMaxFiles = 512, kMaxName = 64;                         // MAX_INTEGRITY_*
 constexpr uint64_t kEveryMs = 30000;
+constexpr uint64_t kSettleMs = 1000;                                      // from a change to the scan: a file is copied, DLLs come in bunches
 constexpr uint32_t kGameImageBytes = 64u << 20;                          // the game is far bigger (host/core.cpp, findGameImage)
 
 struct File {
@@ -182,6 +184,18 @@ inline void tidy(std::vector<File>& files) {
     files.erase(std::unique(files.begin(), files.end(), [&](const File& a, const File& b) { return key(a) == key(b); }), files.end());
     if (files.size() > kMaxFiles) files.resize(kMaxFiles);
 }
+
+// When to scan: at once when a server asks, kSettleMs after the first change since the last scan, and every kEveryMs.
+struct Due {
+    uint64_t next = 0, soon = UINT64_MAX;
+    void changed(uint64_t now) { soon = std::min(soon, now + kSettleMs); }
+    bool take(uint64_t now, bool asked) {
+        if (!asked && now < next && now < soon) return false;
+        next = now + kEveryMs;
+        soon = UINT64_MAX;
+        return true;
+    }
+};
 
 // KIND_INTEGRITY's body (proto/src/blob.rs, integrity): u8 format (1), u16 count, count x (u8 place, u8 flags,
 // 32 bytes SHA-256, u8 name length, name).
@@ -396,7 +410,7 @@ private:
 // The scan runs on a thread of its own (hashing the game's modules takes a moment the first time); the game's
 // thread only takes a finished report that differs from the last one it took.
 struct Worker {
-    std::atomic<bool> wanted{false};   // a server asked: scan now and every kEveryMs
+    std::atomic<bool> wanted{false};   // a server asked: scan now, at a change and every kEveryMs
     std::atomic<bool> started{false};
     std::mutex lock;
     std::vector<uint8_t> ready;        // a report not taken yet (empty: none)
@@ -410,6 +424,64 @@ inline Worker& worker() {
     return w;
 }
 
+// Windows calls this for every DLL that is loaded or unloaded, on the thread that does it and with the loader's lock
+// held: it only leaves a mark (LdrRegisterDllNotification, documented; ntdll.dll has it since Vista).
+inline std::atomic<bool> g_dllChange{false};
+inline void CALLBACK onDll(ULONG, const void*, void*) { g_dllChange.store(true, std::memory_order_relaxed); }
+
+// What LdrRegisterDllNotification gave, to end it with; null when it does not call us.
+inline std::atomic<void*> g_dllCookie{nullptr};
+
+// No more calls to onDll. Also from DllMain when this plugin is unloaded while the game goes on: a call after that
+// would run code that is gone.
+inline void unwatchDlls() {
+    void* cookie = g_dllCookie.exchange(nullptr);
+    if (!cookie) return;
+    auto drop = reinterpret_cast<LONG(NTAPI*)(void*)>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrUnregisterDllNotification")));
+    if (drop) drop(cookie);
+}
+
+// Hears of files that come into the mods folder and of DLLs loaded into the game. Without either, the scan of every
+// kEveryMs still finds them.
+class Watch {
+public:
+    explicit Watch(const std::wstring& modsDir) {
+        // Names only: the logs in this folder are written to all the time.
+        dir_ = FindFirstChangeNotificationW(modsDir.c_str(), TRUE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME);
+        if (HMODULE nt = GetModuleHandleW(L"ntdll.dll")) {
+            auto add = reinterpret_cast<LONG(NTAPI*)(ULONG, void(CALLBACK*)(ULONG, const void*, void*), void*, void**)>(
+                reinterpret_cast<void*>(GetProcAddress(nt, "LdrRegisterDllNotification")));
+            void* cookie = nullptr;
+            if (add && add(0, onDll, nullptr, &cookie) == 0) g_dllCookie.store(cookie);
+        }
+    }
+    ~Watch() {
+        if (dir_ != INVALID_HANDLE_VALUE) FindCloseChangeNotification(dir_);
+        unwatchDlls();
+    }
+    Watch(const Watch&) = delete;
+    Watch& operator=(const Watch&) = delete;
+
+    // Waits `ms` at most; whether something changed.
+    bool wait(DWORD ms) {
+        bool changed = false;
+        if (dir_ == INVALID_HANDLE_VALUE) {
+            Sleep(ms);
+        } else if (WaitForSingleObject(dir_, ms) == WAIT_OBJECT_0) {
+            changed = true;
+            if (!FindNextChangeNotification(dir_)) {  // the folder is gone: the scan of every kEveryMs is left
+                FindCloseChangeNotification(dir_);
+                dir_ = INVALID_HANDLE_VALUE;
+            }
+        }
+        return g_dllChange.exchange(false) || changed;
+    }
+
+private:
+    HANDLE dir_ = INVALID_HANDLE_VALUE;
+};
+
 // Starts the thread once. `self`: this plugin (its folder is the mods folder). `alive`: false when it unloads.
 inline void start(HMODULE self, const std::atomic<bool>* alive) {
     Worker& w = worker();
@@ -422,14 +494,13 @@ inline void start(HMODULE self, const std::atomic<bool>* alive) {
     std::thread([modsDir, alive] {
         Worker& wk = worker();
         Scanner scanner;
-        uint64_t next = 0;
+        Watch watch(modsDir);
+        Due due;
         while (alive->load()) {
-            Sleep(250);
+            if (watch.wait(250)) due.changed(GetTickCount64());
             if (!wk.wanted.load()) continue;
-            uint64_t now = GetTickCount64();
             bool again = wk.again.exchange(false);
-            if (!again && now < next) continue;
-            next = now + kEveryMs;
+            if (!due.take(GetTickCount64(), again)) continue;
             std::vector<File> files = scanner.scan(modsDir);
             std::vector<uint8_t> body = encode(files);
             std::lock_guard<std::mutex> g(wk.lock);

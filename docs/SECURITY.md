@@ -352,7 +352,8 @@ What this stops, and what it does not:
 
 - **Stops** (on a server with `vimp_game_files "refuse"`): a trainer or another `.asi` / `.dll` left in mods, a `vimp.asi` or loader that is not
   the release's, an unsigned DLL injected into the game while the client is the release's own, also when it is
-  loaded in the middle of a session (the list is read again every 30 s).
+  loaded in the middle of a session (the list is read again when a file comes into mods or a
+  DLL is loaded, and every 30 s).
 - **Does not stop:** someone who changes the client so that it reports a clean game. The report is made on the
   player's PC, by a program the player controls, and VI:MP is open source: no check of this kind can be made
   impossible to fake, only more work. It also does not see changes made to the game's memory from another process,
