@@ -80,7 +80,7 @@ print(('pos=(%.2f, %.2f, %.2f) h=%.2f'):format(pos.x, pos.y, pos.z, heading))
   - Output pointer markers (up to 8 per call; written values are returned as extra Lua results):
     `Citizen.PointerValueInt()`, `Citizen.PointerValueIntInitialized(v)`, `Citizen.PointerValueFloat()`, `Citizen.PointerValueFloatInitialized(v)`, `Citizen.PointerValueVector()`, `Citizen.PointerValueEntity()`.
   - `Citizen.PointerValueEntity()` is for a native that writes an entity through a pointer (GTA VI writes a 16-byte reference there, which `PointerValueInt()` would cut to 4 bytes): the result is the entity's handle, `0` for none. Example: `local found, ped = GetEntityPlayerIsFreeAimingAt(PlayerId(), Citizen.PointerValueEntity())`.
-  - `GetCurrentPedWeapon(ped, true)` needs no pointer: `local armed, weapon = GetCurrentPedWeapon(PlayerPedId(), true)`. Other natives with output pointers do (`local min, max = GetModelDimensions(model, Citizen.PointerValueVector(), Citizen.PointerValueVector())`): without them the call is safe, but its values are lost and the log names the native.
+  - `GetCurrentPedWeapon(ped, true)` and `GetModelDimensions(model)` need no pointer, as in FiveM: `local armed, weapon = GetCurrentPedWeapon(PlayerPedId(), true)`, `local min, max = GetModelDimensions(model)`. Other natives with output pointers do (`local one, two = GetVehicleColours(vehicle, Citizen.PointerValueInt(), Citizen.PointerValueInt())`): without them the call is safe, but its values are lost and the log names the native.
   - Untyped return markers: `Citizen.ResultAsString()`, `Citizen.ResultAsInteger()`, `Citizen.ResultAsFloat()`, `Citizen.ResultAsVector()`, `Citizen.ResultAsLong()`, `Citizen.ReturnResultAnyway()`.
 
 See [NATIVES.md](NATIVES.md) or browse all 6,829 entries interactively at **[vimp.app/natives](https://vimp.app/natives)**.
@@ -960,7 +960,7 @@ VI:MP carries 48 kHz Opus voice over UDP; the voice chat itself is a resource th
 | Key | Used by |
 |---|---|
 | `F5` – `F10` | Game layer (larp / VODKA modes, cursor lock, camera, performance panel, settings) |
-| `` ` `` (`OEM_3`) | The native console |
+| The key left of 1 (`` ` ``, `OEM_3`, on a US keyboard; `º` or `\|`, `OEM_5`, on a Spanish one) | The native console, where the server allows it ([`vimp_dev_tools`](SERVER-API.md)); elsewhere the key is free |
 | `F2`, `F3`, `F8`, `F11`, `T`, `N` | Default VI:MP keys (configurable in `vimp.ini`; `F8` is hidden from the game layer) |
 
 ---
@@ -1070,6 +1070,7 @@ Press **F8** (configurable via `console_key` in `vimp.ini`) to open the live log
 | `filter [errors \| warnings] [text]` | optional level and words | Shows only the lines with these words; alone, every line. |
 | `profiler` | `record <frames>` \| `record start` \| `record stop` \| `view` \| `save <name>` | Records what each client resource's scripts run, frame by frame ([profiler](CONSOLE.md#profiler)). |
 | `resmon [0 \| 1]` | optional toggle | Toggles the live resource profiler overlay (**ms/frame**, peak **ms**, memory for client resources; **ms/s** & memory for server resources if you hold ACE `command.resmon`). |
+| `cl_drawperf`, `perfgraph`, `netgraph` | optional `0 \| 1` | Performance strip, performance graphs and network graphs ([CONSOLE.md](CONSOLE.md#performance-and-network-overlays)). |
 | `nui_devtools` | — | Opens WebView2 DevTools for active NUI pages. |
 | `settings` | — | Lists all live-tunable client settings and their current values. |
 | `cmdlist` | — | Lists console, chat, client resource, and server commands. |
@@ -1087,6 +1088,8 @@ Press **F8** (configurable via `console_key` in `vimp.ini`) to open the live log
 | `ui_scale <n>` | scale (`0.5..3.0`) | Scales VI:MP's built-in overlay UI. |
 
 ### Debug test commands (require `debug 1`)
+
+Only on your own PC's server or one that allows them ([`vimp_dev_tools`](SERVER-API.md)).
 
 `ents` (dump remote players/vehicles + draw markers), `mark <text>` (timestamped + world-coords marker in `vimp.log`), `clearworld [peds | cars]` (remove local ambient peds/cars within 150 m), `tasks` (log local ped tasks), `scripts [kill <name>]` (list or terminate running game script threads), `controls` (log active control IDs for 15 s).
 

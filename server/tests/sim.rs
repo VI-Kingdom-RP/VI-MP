@@ -5799,14 +5799,17 @@ impl Remote {
     }
 }
 
-/// What the server did about a game it does not take. For now it puts nobody out (`integrity::PUTS_OUT`): the
-/// player stays and the log says what would be refused. When it puts players out again, the text they read.
+/// A server with vimp_allow_mods: it names in its log the players it would put out.
+fn allowing_mods() -> Config {
+    let mut cfg = Config::default();
+    cfg.integrity.allow_mods = true;
+    cfg
+}
+
+/// What a server that allows mods says of a game it does not take: the player stays and the log
+/// says what would be refused.
 fn not_taken(r: &Remote) -> Option<String> {
-    if vimp_server::integrity::PUTS_OUT {
-        assert!(r.cl.refused.is_none() || r.core.player_names().is_empty());
-        return r.cl.refused.clone();
-    }
-    assert!(r.cl.refused.is_none(), "nobody is put out for now: {:?}", r.cl.refused);
+    assert!(r.cl.refused.is_none(), "nobody is put out for a mod where mods are allowed: {:?}", r.cl.refused);
     assert_eq!(r.core.player_names().len(), 1, "the player stays");
     r.core.log.iter().rev().find(|l| l.contains("integrity: Ana") && l.contains("would be refused")).cloned()
 }
@@ -5824,9 +5827,9 @@ fn game_files(extra: &[(u8, u8, &str)]) -> Vec<vimp_proto::blob::IntegrityFile> 
 }
 
 #[test]
-fn a_clean_game_stays_and_one_with_a_trainer_is_put_out() {
+fn a_clean_game_is_ok_and_one_with_a_trainer_is_named_in_the_log_where_mods_are_allowed() {
     use vimp_proto::blob::{FILE_LOADED, PLACE_MODS};
-    let mut r = Remote::new(Config::default(), [203, 0, 113, 5]);
+    let mut r = Remote::new(allowing_mods(), [203, 0, 113, 5]);
     r.report(&game_files(&[]));
     assert!(r.cl.refused.is_none(), "not judged before its release is known");
     r.release(1);
@@ -5837,7 +5840,7 @@ fn a_clean_game_stays_and_one_with_a_trainer_is_put_out() {
     r.run(vimp_server::integrity::REPORT_MS + 5_000);
     assert!(r.core.take_integrity_wants().is_empty());
     assert_eq!(r.core.player_names().len(), 1);
-    // A trainer is dropped into mods and loaded while playing: the next report puts the player out.
+    // A trainer is dropped into mods and loaded while playing: the next report names it.
     r.cl.send_blob(vimp_proto::blob::KIND_INTEGRITY, &vimp_proto::blob::integrity(&game_files(&[(PLACE_MODS, FILE_LOADED, "trainer.asi")])));
     r.run(300);
     let said = not_taken(&r).expect("not taken");
@@ -5863,12 +5866,12 @@ fn a_game_on_larp_or_vodka_stays_with_the_client_of_0_3_3_and_with_one_that_know
 
     // A client that says INTEGRITY_LAYER places them in the layer's folders, and bytes after its caps are not read.
     let new = game_files(&[(PLACE_GAME, FILE_LOADED, image), (PLACE_GAME, FILE_LOADED, "amd_fidelityfx_upscaler_dx12.dll"), (PLACE_GAME, FILE_LOADED | FILE_SIGNED, "d3d12core.dll")]);
-    let mut r = Remote::new(Config::default(), [203, 0, 113, 5]);
+    let mut r = Remote::new(allowing_mods(), [203, 0, 113, 5]);
     r.report_as(&[INTEGRITY_LAYER, 0], &new);
     r.release(1);
     assert!(r.cl.refused.is_none(), "{:?}", r.cl.refused);
     assert!(r.core.log.iter().any(|l| l.contains(" ok: ") && !l.contains("not judged")), "{:?}", r.core.log);
-    // From such a client an unsigned DLL from elsewhere is one: put out.
+    // From such a client an unsigned DLL from elsewhere is one.
     let mut injected = new.clone();
     injected.extend(game_files(&[(PLACE_OTHER, FILE_LOADED, "inject.dll")]).into_iter().skip(4));
     r.cl.send_blob(vimp_proto::blob::KIND_INTEGRITY, &vimp_proto::blob::integrity(&injected));
@@ -5876,15 +5879,67 @@ fn a_game_on_larp_or_vodka_stays_with_the_client_of_0_3_3_and_with_one_that_know
     assert!(not_taken(&r).is_some_and(|s| s.contains("inject.dll")), "{:?}", r.core.log);
 }
 
+/// The default: players with mods are put out.
 #[test]
-fn a_changed_client_is_put_out_unless_server_cfg_allows_it() {
+fn a_server_puts_out_a_trainer_a_changed_client_and_a_silent_game() {
+    use vimp_proto::blob::{FILE_LOADED, PLACE_MODS};
+    let late = vimp_server::integrity::REPORT_MS;
+    let out = |r: &Remote, why: &str| {
+        assert!(r.cl.refused.as_ref().is_some_and(|t| t.contains(why)), "{why}: {:?} {:?}", r.cl.refused, r.core.log);
+        assert!(r.core.player_names().is_empty());
+    };
+    // A clean game stays, until a trainer is loaded in the middle of the session.
     let mut r = Remote::new(Config::default(), [203, 0, 113, 5]);
+    r.report(&game_files(&[]));
+    r.release(1);
+    r.run(late + 5_000);
+    assert!(r.cl.refused.is_none() && r.core.player_names().len() == 1, "{:?}", r.cl.refused);
+    r.cl.send_blob(vimp_proto::blob::KIND_INTEGRITY, &vimp_proto::blob::integrity(&game_files(&[(PLACE_MODS, FILE_LOADED, "trainer.asi")])));
+    r.run(300);
+    out(&r, "mods\\trainer.asi");
+    // A vimp.asi that is not the release's.
+    let mut r = Remote::new(Config::default(), [203, 0, 113, 5]);
+    r.report(&game_files(&[]));
+    r.release(2);
+    out(&r, "vimp.asi");
+    // No report; the server's own machine is not put out for it.
+    let mut r = Remote::new(Config::default(), [203, 0, 113, 5]);
+    r.run(late + 5_000);
+    out(&r, "no report");
+    let mut r = Remote::new(Config::default(), [127, 0, 0, 1]);
+    r.run(late + 5_000);
+    assert!(r.cl.refused.is_none() && r.core.log.iter().any(|l| l.contains("own machine")), "{:?}", r.core.log);
+}
+
+/// While the release cannot be looked up the client's own files go unchecked, and they are checked once it can.
+#[test]
+fn a_game_let_in_while_its_release_was_unknown_is_judged_again() {
+    use vimp_server::integrity::{hex, parse_sums, Official, UNKNOWN_MS};
+    let mut r = Remote::new(Config::default(), [203, 0, 113, 5]);
+    r.report(&game_files(&[]));
+    for _ in 0..2 {
+        let wants = r.core.take_integrity_wants();
+        assert_eq!(wants.len(), 1, "asked, and asked again later");
+        r.core.set_official(&wants[0], Official::Unknown("no network".into()));
+        r.run(UNKNOWN_MS + 1_000);
+        assert!(r.cl.refused.is_none(), "{:?}", r.cl.refused);
+    }
+    assert_eq!(r.core.log.iter().filter(|l| l.contains("could not be looked up: ")).count(), 1, "said once: {:?}", r.core.log);
+    let wants = r.core.take_integrity_wants();
+    r.core.set_official(&wants[0], parse_sums(&format!("{}  vimp.asi\n", hex(&[2; 32]))).unwrap());
+    r.run(300);
+    assert!(r.cl.refused.as_ref().is_some_and(|t| t.contains("vimp.asi")), "{:?}", r.core.log);
+}
+
+#[test]
+fn a_changed_client_is_not_taken_unless_server_cfg_allows_it() {
+    let mut r = Remote::new(allowing_mods(), [203, 0, 113, 5]);
     r.report(&game_files(&[]));
     r.release(2); // the release's files have another hash than this game's
     assert!(not_taken(&r).is_some_and(|s| s.contains("vimp.asi")), "{:?}", r.core.log);
 
     let (allowed, _) = vimp_server::integrity::parse_rules("vimp.asi ViceHook.dll xinput1_4.dll");
-    let mut cfg = Config::default();
+    let mut cfg = allowing_mods();
     cfg.integrity.allowed = allowed;
     let mut r = Remote::new(cfg, [203, 0, 113, 5]);
     r.report(&game_files(&[]));
@@ -5893,19 +5948,19 @@ fn a_changed_client_is_put_out_unless_server_cfg_allows_it() {
 }
 
 #[test]
-fn a_game_that_never_reports_is_put_out_but_not_on_the_server_s_own_machine() {
-    let mut r = Remote::new(Config::default(), [203, 0, 113, 5]);
+fn a_game_that_never_reports_is_named_in_the_log_where_mods_are_allowed() {
+    let mut r = Remote::new(allowing_mods(), [203, 0, 113, 5]);
     r.run(vimp_server::integrity::REPORT_MS - 5_000);
     assert!(r.cl.refused.is_none());
     r.run(10_000);
     assert!(not_taken(&r).is_some_and(|s| s.contains("no report")), "{:?}", r.core.log);
 
-    let mut r = Remote::new(Config::default(), [127, 0, 0, 1]);
+    let mut r = Remote::new(allowing_mods(), [127, 0, 0, 1]);
     r.run(vimp_server::integrity::REPORT_MS + 10_000);
     assert!(r.cl.refused.is_none());
     assert!(r.core.log.iter().any(|l| l.contains("would be refused")), "{:?}", r.core.log);
     // A report that cannot be read is a refusal too.
-    let mut r = Remote::new(Config::default(), [203, 0, 113, 5]);
+    let mut r = Remote::new(allowing_mods(), [203, 0, 113, 5]);
     r.cl.send_blob(vimp_proto::blob::KIND_HELLO_INTEGRITY, &[]);
     r.run(200);
     r.cl.send_blob(vimp_proto::blob::KIND_INTEGRITY, &[9, 9, 9]);
