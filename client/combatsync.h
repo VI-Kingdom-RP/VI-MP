@@ -993,6 +993,7 @@ void shotPlay(uint16_t id, Remote& rm, const float at[3], uint64_t now) {
     rm.sync.lastShotT = rm.sync.shotT ? rm.sync.shotT : 1;
     t.lastShot = now;
     std::memcpy(t.shotAt, at, sizeof t.shotAt);
+    boom::g_causes.add(at, moved::kShotM, moved::kShotMs, false, now);
     ++rm.sync.shown;
     ++rm.sync.shownNew;
     Vector3 c = ENTITY::GET_ENTITY_COORDS(rm.ped, FALSE);
@@ -1075,6 +1076,7 @@ void burstShot(uint16_t id, Remote& rm, const float shootAt[3], uint64_t now) {
     Track& t = track(id, rm.ped);
     t.lastShot = now;
     std::memcpy(t.shotAt, at, sizeof t.shotAt);
+    boom::g_causes.add(at, moved::kShotM, moved::kShotMs, false, now);
     if (often(++g_burstCounts.submitted))
         logf("shot: player %u (%s): one more shot of its burst at %.1f %.1f %.1f (%s; %u such shots so far)", id, rm.name.c_str(),
              at[0], at[1], at[2], haveLive ? "where it aims now" : "the SHOOT's point", g_burstCounts.submitted);
