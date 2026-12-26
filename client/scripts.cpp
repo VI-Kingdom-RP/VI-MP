@@ -1883,6 +1883,16 @@ int l_measure_text(lua_State* L) {
     return 1;
 }
 
+// GetVimpDrawSize(): where the right and bottom edges are for the calls below. 1920x1080 only on a 16:9 window at
+// ui_scale 1.
+int l_draw_size(lua_State* L) {
+    float w = 1920, h = 1080;
+    if (g_env.resourceDrawSize) g_env.resourceDrawSize(w, h);
+    lua_pushnumber(L, w);
+    lua_pushnumber(L, h);
+    return 2;
+}
+
 int draw_box(lua_State* L, resource_draw::Command::Kind kind) {
     const double x = drawNumber(L, 1, -8192, 8192), y = drawNumber(L, 2, -8192, 8192);
     const double w = drawNumber(L, 3, 0, 8192), h = drawNumber(L, 4, 0, 8192);
@@ -4316,7 +4326,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         {"GetSharedNpcs", l_shared_npcs}, {"GetSharedNpcOutfit", l_npc_outfit},
         {"RemoveSharedNpcOutfitPiece", l_remove_npc_piece},
         {"DrawVimpText", l_draw_text}, {"MeasureVimpText", l_measure_text}, {"DrawVimpRect", l_draw_rect},
-        {"DrawVimpPlate", l_draw_plate},
+        {"DrawVimpPlate", l_draw_plate}, {"GetVimpDrawSize", l_draw_size},
         {"RegisterVimpSetting", l_register_setting}, {"GetVimpSetting", l_get_setting},
         {"VimpBuildingDoor", l_building_door},
         {"GetVehicleTuning", l_get_vehicle_tuning},
