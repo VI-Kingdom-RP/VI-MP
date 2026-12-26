@@ -192,7 +192,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | W3 | Particle effects from scripts (smoke, sparks, flares) | Missing | | 0 |
 | W4 | Breakable objects (street lights, hydrants, fences, glass) | Untested | Only what the game says is broken; broken again when it streams back in. When many break at once all of them are told: what went past the server's limit used to be lost. Not yet checked in the game | 75 |
 | W5 | Water from a broken hydrant, gas leaks | Untested | | 75 |
-| W6 | Loose objects knocked over (dumpsters, cones, boxes) | Untested | One a player knocks over or pushes moves in every game near it and stays there, also for who joins later (blob OBJ_MOVED, #572). Measured with bots; not yet checked in the game. What a shot or an explosion throws from afar is not shared | 50 |
+| W6 | Loose objects knocked over (dumpsters, cones, boxes) | Untested | One a player knocks over or pushes moves in every game near it and stays there, also for who joins later (blob OBJ_MOVED, #572). What a player's shot or explosion throws goes the same way, up to 80 m from that player. Measured with bots, but not the shots and explosions; not yet checked in the game | 50 |
 | W7 | Doors (houses, shops, gates, garages) open, shut or locked | Missing | Not built: per rage.tools, the game's door registry faulted when scanned and the door natives were not run | 0 |
 | W8 | Pickups (money, health, ammo, weapons on the map) | Partial | Only dropped weapons | 40 |
 | W9 | Time of day and weather | Done | Set by the server | 100 |

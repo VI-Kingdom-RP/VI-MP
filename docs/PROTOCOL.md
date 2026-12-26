@@ -565,8 +565,9 @@ moves in one game only, as before.
 A client looks at the objects within 40 m. One that stood for 1 s and then moves 25 cm, or 5 cm while it turns 0.35 rad,
 is told by the game of the player who may have moved it: within 3 m of it on foot or 8 m at the wheel, with no other
 player nearer. It says where it is ten times a second, 20 messages a second for all, and once more when it has been still
-for half a second. Not told: what a script made, what someone holds, what the game's own people and cars move, and what a
-shot or an explosion throws from farther off.
+for half a second. What an explosion (within 10 m of it, for 1.5 s) or a shot (1.5 m, 0.6 s) of a player's moves is told by
+that player's game, up to 80 m away, and not by who stands near it. Not told: what a script made, what someone holds, and
+what the game's own people and cars move.
 
 The server takes 40 messages a second from one player (burst 200), no farther than 150 m from them and 500 m from its
 home. While one player moves an object, and for 1.5 s after their last word, another who says something of it is told where

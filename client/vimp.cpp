@@ -137,6 +137,7 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "stun.h"
 #include "emote.h"
 #include "blast.h"
+#include "moved.h"
 #include "aim.h"
 #include "reloadsync.h"
 #include <io.h>
@@ -9317,6 +9318,7 @@ void sendStage2(Ped me, uint64_t now) {
     if (shotCount.ready(now - g_lastShotSent)) {
         float at[3];
         aimPoint(at);
+        boom::g_causes.add(at, moved::kShotM, moved::kShotMs, true, now);
         std::vector<uint8_t> d(13);
         std::memcpy(d.data(), at, 12);
         d[12] = shotCount.take();
