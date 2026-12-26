@@ -55,7 +55,7 @@ static std::vector<Row> load(const char* path) {
 // A drive scripted through a straight, a long bend, hard braking, a sharp turn and a pull away. Its driver sends a pose
 // every 50 ms (its velocity and its spin, measured since its pose before); each one comes `lat` ms later plus up to
 // `jit` ms. Every 16 ms the receiver works out the point its copy follows, the old way and the new, and how far that is
-// from where the car really is at that moment, and how far that point jumps when a pose comes (what error_blend_ms
+// from where the car really is at that moment, and how far that point jumps when a pose comes (what the error blend
 // eases in). The copy's physics and its pull add their own lag to both; this is the point it follows.
 struct SimPose {
     double t;

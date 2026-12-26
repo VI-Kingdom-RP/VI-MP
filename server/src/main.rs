@@ -847,12 +847,12 @@ fn handle_in_batch(scripts: Option<&mut Scripts>, core: &mut Core, ins: Vec<Scri
                     core.tell_explosion(from, t, data);
                 }
             }
-            ScriptIn::VehicleDamage { from, net, generation, windows, tyres } => {
+            ScriptIn::VehicleDamage { from, net, generation, hit } => {
                 let Some(e) = core.entity_view(net).filter(|e| e.generation == generation) else { continue };
-                if core.hit_of_canceled_explosion(from, net) || rt.vehicle_damage_event(from, &e, windows, tyres) {
+                if core.hit_of_canceled_explosion(from, net) || rt.vehicle_damage_event(from, &e, &hit) {
                     core.hurt_canceled();
                 } else {
-                    core.deliver_veh_hit(from, net, generation, windows, tyres);
+                    core.deliver_veh_hit(from, net, generation, hit);
                 }
             }
             ScriptIn::PropSet { from, prop } => {
@@ -1446,6 +1446,8 @@ fn main() {
             h.poll(|| vimp_server::http::Info {
                 version: env!("CARGO_PKG_VERSION").to_string(),
                 min_client: core.cfg.min_client.clone(),
+                allow_mods: core.cfg.integrity.allow_mods,
+                allowed_files: core.cfg.integrity.announced(),
                 max,
                 hostname: core.cfg.name.clone(),
                 players: core.player_ids().into_iter().map(|id| (id, core.player_shown_name(id).unwrap_or("").to_string(), core.player_ping(id))).collect(),
