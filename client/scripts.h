@@ -243,6 +243,8 @@ struct Env {
     void (*blockPause)() = nullptr;
     void (*openFrontend)(bool settings) = nullptr;
     float (*measureResourceText)(const std::string& text, float size) = nullptr;
+    // GetVimpDrawSize: the game window in the design pixels resources draw with (ui_scale applied).
+    void (*resourceDrawSize)(float& width, float& height) = nullptr;
     bool js = false;
     std::string jsDir;
     bool cs = false;

@@ -842,6 +842,7 @@ Client Lua can draw text, rectangles and slanted plates over the game (the `voic
 | `MeasureVimpText(text, size, font)` | Same text, size and font as above | Width in design pixels |
 | `DrawVimpRect(x, y, width, height, colour, alpha)` | Top-left position, dimensions, RGB, opacity | — |
 | `DrawVimpPlate(x, y, width, height, colour, alpha)` | Top-left position, dimensions including the slanted right end, RGB, opacity | — |
+| `GetVimpDrawSize()` | none | Width and height of the game window in design pixels |
 
 Coordinates and dimensions are 1080p design pixels from the top left; the core applies the current `ui_scale`
 and window height. Positions may be -8192 to 8192; dimensions 0 to 8192; text size 6 to 200. Colour is an
@@ -852,8 +853,12 @@ chat, not a texture per string; measurement is an approximation of its width.
 Plates too narrow for their slanted end are drawn as rectangles; zero width or height draws nothing. On older
 clients, check `if DrawVimpPlate then ... end` before calling it.
 
-All four calls share a limit of 256 per frame across resources; exceeding it or passing invalid arguments raises
-a Lua error. Draws are submitted in call order after the built-in HUD and voice UI, before settings and the F8
+The window is 1920 by 1080 design pixels only at 16:9 with `ui_scale` 1: at 0.75 it is 2560 by 1440, and an
+ultrawide one is wider. Measure from `GetVimpDrawSize()` to stay at the right or bottom edge. Older clients do not
+have it: `local w, h = 1920, 1080; if GetVimpDrawSize then w, h = GetVimpDrawSize() end`.
+
+The three draws and the measurement share a limit of 256 per frame across resources; exceeding it or passing
+invalid arguments raises a Lua error. Draws are submitted in call order after the built-in HUD and voice UI, before settings and the F8
 console. They are hidden with the HUD while the pause menu is up. Draw again each frame: queued draws are
 discarded when the resource stops, the session resets, or the next frame begins.
 
