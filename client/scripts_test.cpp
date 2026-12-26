@@ -1011,41 +1011,23 @@ int drawingTest() {
     scripts::init(env, ".");
     scripts::beginDrawFrame();
     startTestResource("first", R"lua(
-        print("diag 0")
         assert(MeasureVimpText("abc", 10, "plain") == 30)
-        print("diag 1")
         local drawW, drawH = GetVimpDrawSize()
-        print("diag 2")
         assert(drawW == 2560 and drawH == 1440)
-        print("diag 3")
         assert(PressVimpPhoneButton() == false)  -- no game: nothing to press
-        print("diag 4")
         assert(not pcall(MeasureVimpText, "x", 10, "plain\0bad"))
-        print("diag 5")
         assert(not pcall(MeasureVimpText, string.rep("a", 257), 10, "plain"))
-        print("diag 6")
         assert(not pcall(DrawVimpText, "a\0b", 0, 0, 10, "plain", 0, 1, 0))
-        print("diag 7")
         assert(not pcall(DrawVimpRect, 0/0, 0, 1, 1, 0, 1))
-        print("diag 8")
         assert(not pcall(DrawVimpRect, 0, 0, -1, 1, 0, 1))
-        print("diag 9")
         assert(not pcall(DrawVimpRect, 0, 0, 1, 1, 0, 2))
-        print("diag 10")
         assert(not pcall(DrawVimpPlate, 0/0, 0, 1, 1, 0, 1))
-        print("diag 11")
         assert(not pcall(DrawVimpPlate, 0, 0, -1, 1, 0, 1))
-        print("diag 12")
         assert(not pcall(DrawVimpPlate, 0, 0, 1, 1, 0x1000000, 1))
-        print("diag 13")
         assert(not pcall(DrawVimpPlate, 0, 0, 1, 1, 0, 2))
-        print("diag 14")
         assert(not pcall(DrawVimpText, "a", 0, 0, 10, "plain", 0, 1, 3))
-        print("diag 15")
         DrawVimpRect(1, 2, 30, 40, 0xabcdef, 0.5)
-        print("diag 16")
         DrawVimpText("hello", 3, 4, 12, "plain", 0xffffff, 1, 2)
-        print("diag 17")
         DrawVimpPlate(-2, 4, 30, 40, 0x123456, 0.5)
         AddEventHandler("onResourceStop", function() DrawVimpPlate(0, 0, 1, 1, 0, 1) end)
     )lua");
@@ -2369,13 +2351,6 @@ int propTest() {
 }
 
 int main(int argc, char** argv) {
-    SetUnhandledExceptionFilter([](EXCEPTION_POINTERS* e) -> LONG {  // diag
-        std::printf("diag crash: code %08lX at exe+0x%llX, info %llX %llX\n", e->ExceptionRecord->ExceptionCode,
-            static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(e->ExceptionRecord->ExceptionAddress) - reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr))),
-            static_cast<unsigned long long>(e->ExceptionRecord->ExceptionInformation[0]), static_cast<unsigned long long>(e->ExceptionRecord->ExceptionInformation[1]));
-        std::fflush(stdout);
-        return EXCEPTION_EXECUTE_HANDLER;
-    });
     if (argc == 3 && std::strcmp(argv[1], "--nui-raw-test") == 0) return rawNuiTest(argv[2]);
     if (argc > 1 && std::strcmp(argv[1], "--prop-test") == 0) return propTest();
     if (argc > 1 && std::strcmp(argv[1], "--bone-test") == 0) return boneTest();

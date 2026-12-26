@@ -305,7 +305,6 @@ jobs:
           if ($LASTEXITCODE) { throw "Client presence API test failed" }
           & "build/client/Release/scripts_test.exe" --voice-api-test
           if ($LASTEXITCODE) { throw "Client voice API test failed" }
-          foreach ($t in "--setting-test","--npc-outfit-test","--draw-test") { & "build/client/Release/scripts_test.exe" $t; "diag $t exit $LASTEXITCODE" }
           & "build/client/Release/scripts_test.exe" --draw-test
           if ($LASTEXITCODE) { throw "Resource drawing test failed" }
           & "build/client/Release/scripts_test.exe" --plate-test
