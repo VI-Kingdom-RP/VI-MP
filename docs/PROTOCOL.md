@@ -370,7 +370,7 @@ u16 length and UTF-8. A blob over 4 MB is dropped. Kinds:
 | 65 | HELLO_DEFORMATION | empty | Client after HELLO_VEHICLES, then server reply. |
 | 66 | DEFORMATION | u16 vehicle net, u16 owner epoch, u32 revision, VDF1 bytes | Both ways after HELLO_DEFORMATION. See [Vehicle deformation](#vehicle-deformation). |
 | 68 | HELLO_VEH_HITS | empty | Client after HELLO_VEHICLES ("I tell a car's owner what I break on my copy of it, and break on mine what I am told"), then server reply ("I pass VEH_HIT on"). See [Windows and tyres others break](#windows-and-tyres-others-break). |
-| 69 | VEH_HIT | u16 vehicle net, u8 windows broken, u8 tyres burst (bit = index 0..5, as in VEHSTATE) | Client to a server that answered HELLO_VEH_HITS: these broke on my copy of this vehicle and its owner's state did not say so. Server to the vehicle's owner, as it came, when that owner said HELLO_VEH_HITS: break them on yours. |
+| 69 | VEH_HIT | u16 vehicle net, u8 windows broken, u8 tyres burst (bit = index 0..5, as in VEHSTATE); then, when the shots took any, u8 health the engine lost, u8 health the petrol tank lost (250: all of it) | Client to a server that answered HELLO_VEH_HITS: these broke on my copy of this vehicle and its owner's state did not say so. Server to the vehicle's owner, as it came, when that owner said HELLO_VEH_HITS: break them on yours. |
 | 70 | HELLO_TUNING | empty | Client after HELLO_VEHICLES, then server reply. |
 | 71 | TUNING | u16 net, u16 epoch, u32 revision, u64 model, u32 kit, u32 preset, u16 count, count u32 fitted hashes | Both ways after HELLO_TUNING. See [Vehicle tuning](#vehicle-tuning). |
 | 72 | HELLO_PROPS | client: u8 what it knows (bit 0: held props; 0.3.7-beta.2 sends nothing); server: u8 how many props one player may share, u8 what it knows (as the client's; missing in 0.3.7-beta.2) | client after WELCOME, then server reply. See [Props of scripts](#props-of-scripts). |
@@ -496,6 +496,14 @@ breaks a window the owner shot itself. A copy whose window breaks while it is in
 made) smashes it (`SMASH_VEHICLE_WINDOW`, the glass falls); a window already gone when the copy is made is removed, as
 before. When neither side says HELLO_VEH_HITS (an older client or server), nothing is sent and a window shot on a copy
 stays broken in the shooter's game only, as before.
+
+The engine and the petrol tank go the same way, in two more bytes at the end of the VEH_HIT (left out when neither lost
+anything; an older server or owner does not read them, and a VEH_HIT with nothing else in it does nothing there). The
+shooter's game reads both on the copies within 150 m: a drop counts within 3 s of a shot of its own, while the game says
+the player damaged that copy, and is told 300 ms later. One within 1.5 s of an explosion of the player's is not told: the
+explosion is shown in the owner's game, which hurts the car itself. The server takes the two bytes out when the PvP rule
+does not let the sender hurt the owner. The owner's game lowers the health of its own car's engine and tank by as much,
+and its VEHSTATE takes the engine's to everyone.
 
 ## Doors others open
 

@@ -2686,6 +2686,34 @@ mod handover {
         assert!(w.cl[a].blobs.iter().all(|(k, _)| *k != blob::KIND_HELLO_VEH_HITS));
     }
 
+    /// B shoots the engine and the tank of A's car on its copy: A is told what they lost while the PvP rule lets B hurt
+    /// A. With PvP off only the glass goes, and a hit with nothing else in it does not.
+    #[test]
+    fn an_engine_shot_on_a_copy_reaches_the_cars_owner_when_pvp_allows_it() {
+        use blob::VehHit;
+        let shot = VehHit { engine: 40, tank: 12, ..VehHit::default() };
+        let both = VehHit { windows: 1, ..shot };
+        for (rule, seed) in [(vimp_server::pvp::Rule::On, 44), (vimp_server::pvp::Rule::Off, 45)] {
+            let xs = [0.0, 20.0];
+            let (mut w, ids, car) = setup(Conditions::bad(0.05), seed, &xs);
+            let (a, b) = (ids[0], ids[1]);
+            w.core.pvp.rule = rule;
+            for i in [a, b] {
+                w.cl[i].send_blob(blob::KIND_HELLO_VEH_HITS, &[]);
+            }
+            w.run(1000, |w| tick(w, &ids, &xs, car, 1.0, &[]));
+            w.cl[b].send_blob(blob::KIND_VEH_HIT, &blob::veh_hurt(car, &shot));
+            w.cl[b].send_blob(blob::KIND_VEH_HIT, &blob::veh_hurt(car, &both));
+            w.run(1000, |w| tick(w, &ids, &xs, car, 1.0, &[]));
+            let got: Vec<_> = w.cl[a].blobs.iter().filter(|(k, _)| *k == blob::KIND_VEH_HIT).map(|(_, b)| blob::read_veh_hit(b)).collect();
+            let want = match rule {
+                vimp_server::pvp::Rule::Off => vec![Some((car, VehHit { windows: 1, ..VehHit::default() }))],
+                _ => vec![Some((car, shot)), Some((car, both))],
+            };
+            assert_eq!(got, want, "{:?}", w.core.log);
+        }
+    }
+
     /// B opens the trunk of A's car (KIND_VEH_DOORS): A, its owner, is told; not from far off, not A itself, and not an
     /// owner that never said HELLO_VEH_DOORS.
     #[test]
@@ -3703,7 +3731,7 @@ fn deferrals_keep_players_waiting_until_the_scripts_decide() {
             deferrals.defer()
             Wait(0)
             deferrals.update('Hello ' .. GetPlayerName(src) .. ', ' .. GetPlayerIdentifiers(src)[1] .. ', ' .. #GetPlayers() .. ' in')
-            Wait(60)
+            Wait(name == 'Ana' and 200 or 60)
             if name == 'Slow' or name == 'Held' or name == 'Banned' then return end
             if name == 'Eve' then deferrals.done('You are not on the list.') return end
             if name == 'Carla' then deferrals.presentCard({ type = 'AdaptiveCard', body = { { type = 'TextBlock', text = 'Rules' } } }) Wait(60) end
@@ -3724,7 +3752,7 @@ fn deferrals_keep_players_waiting_until_the_scripts_decide() {
     let run = |w: &mut World, rt: &mut Runtime, log: &mut Vec<String>, ms: u64| {
         for _ in 0..ms / 10 {
             // The scripts' Wait is by the real clock.
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            std::thread::sleep(std::time::Duration::from_millis(2));
             w.frame();
             pump(w, rt, log);
         }
@@ -3737,20 +3765,25 @@ fn deferrals_keep_players_waiting_until_the_scripts_decide() {
     };
 
     let (ana, eve, rude, slow) = (knock(&mut w, "Ana"), knock(&mut w, "Eve"), knock(&mut w, "Rude"), knock(&mut w, "Slow"));
-    // Look as soon as Ana's screen shows the text, inside the script's Wait(60): that Wait is by the real clock, and on
-    // a slow machine (a CI runner) 20 frames of `run` can take longer than it.
+    // Look as soon as Ana's screen shows the text, inside the script's Wait(200): that Wait is by the real clock, and on
+    // a slow machine (a CI runner) 20 frames of `run` can take longer than a short one.
     for _ in 0..20 {
         run(&mut w, &mut rt, &mut log, 10);
-        if w.cl[ana].connecting.as_deref().is_some_and(|t| t.contains("Hello")) && w.cl[rude].refused.is_some() {
+        if w.cl[ana].connecting.as_deref().is_some_and(|t| t.contains("Hello")) {
             break;
         }
     }
     assert_eq!(w.cl[ana].connecting.as_deref(), Some("allow: Hello Ana, vimp:Ana, 0 in"));
     assert!(w.cl[ana].id.is_none() && w.cl[ana].refused.is_none());
-    assert_eq!(w.cl[rude].refused.as_deref(), Some("rude name"));
     assert!(w.core.player_names().is_empty());
 
-    run(&mut w, &mut rt, &mut log, 800);
+    for _ in 0..200 {
+        run(&mut w, &mut rt, &mut log, 10);
+        if w.cl[ana].id.is_some() && w.cl[eve].refused.is_some() && w.cl[rude].refused.is_some() {
+            break;
+        }
+    }
+    assert_eq!(w.cl[rude].refused.as_deref(), Some("rude name"));
     assert!(w.cl[ana].id.is_some(), "allowed: welcomed");
     assert_eq!(w.cl[eve].refused.as_deref(), Some("You are not on the list."));
     assert!(w.cl[slow].id.is_none() && w.cl[slow].refused.is_none());

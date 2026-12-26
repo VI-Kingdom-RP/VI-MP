@@ -668,7 +668,7 @@ pub enum ScriptIn {
     Explosion { from: u16, t: u32, data: Vec<u8> },
     /// What a player broke on their copy of someone else's vehicle, for vehicleDamageEvent (cancelable). Else
     /// `Core::deliver_veh_hit`.
-    VehicleDamage { from: u16, net: u16, generation: u64, windows: u8, tyres: u8 },
+    VehicleDamage { from: u16, net: u16, generation: u64, hit: blob::VehHit },
     /// A player's shared prop, new or changed, and one that is no more: in the order they came, as propAttachEvent
     /// (cancelable) may refuse one (`Core::foreign_holder`). Then `Core::prop_set` or `Core::prop_refused`; `Core::prop_gone`.
     PropSet { from: u16, prop: blob::Prop },
@@ -3349,8 +3349,8 @@ impl Core {
                         }
                     }
                     blob::KIND_VEH_HIT if p.veh_hits => {
-                        if let Some((net, windows, tyres)) = blob::read_veh_hit(&body) {
-                            self.on_veh_hit(id, net, windows, tyres);
+                        if let Some((net, hit)) = blob::read_veh_hit(&body) {
+                            self.on_veh_hit(id, net, hit);
                         }
                     }
                     blob::KIND_HELLO_WORLD if !p.world && self.cfg.world => {
@@ -4926,17 +4926,17 @@ impl Core {
         (dist <= blob::push_reach(closing)).then_some((dist, closing))
     }
 
-    /// `id` broke `windows` and `tyres` on its copy of vehicle `net` (KIND_VEH_HIT): passed to the vehicle's owner, whose
+    /// `id` broke windows and tyres of its copy of vehicle `net`, or shot its engine or tank (KIND_VEH_HIT): passed to the vehicle's owner, whose
     /// game breaks them and tells everyone in its next VEHSTATE. Only when the owner is another player who said
     /// HELLO_VEH_HITS, the sender is in the vehicle's routing bucket within VEH_HIT_REACH of it, and it sent fewer than
     /// VEH_HITS_PER_S this second. Else nothing: the window stays broken in the sender's game only, as before.
-    fn on_veh_hit(&mut self, id: u16, net: u16, windows: u8, tyres: u8) {
+    fn on_veh_hit(&mut self, id: u16, net: u16, mut hit: blob::VehHit) {
         let now = self.now;
         let Some(e) = self.entities.get(&net) else { return };
         if e.kind != ENTITY_VEHICLE || e.owner == id || e.owner == 0 {
             return;
         }
-        let bucket = e.bucket;
+        let (owner, bucket) = (e.owner, e.bucket);
         let Some((_, pose)) = e.pose else { return };
         if !self.players.get(&e.owner).is_some_and(|o| o.veh_hits) {
             return;
@@ -4954,11 +4954,19 @@ impl Core {
             return;
         }
         p.veh_hit_window.1 += 1;
+        // The engine and the tank go by the PvP rule, as explosions do (tell_explosion); glass and tyres never did.
+        let (by, to) = (self.pvp_key(id), self.pvp_key(owner));
+        if !self.pvp.could_damage(&by, &to, now) {
+            (hit.engine, hit.tank) = (0, 0);
+        }
+        if hit.is_empty() {
+            return;
+        }
         let generation = self.entities.get(&net).map_or(0, |e| e.generation);
         if self.script_damage {
-            self.script_in.push(ScriptIn::VehicleDamage { from: id, net, generation, windows, tyres });
+            self.script_in.push(ScriptIn::VehicleDamage { from: id, net, generation, hit });
         } else {
-            self.deliver_veh_hit(id, net, generation, windows, tyres);
+            self.deliver_veh_hit(id, net, generation, hit);
         }
     }
 
@@ -4993,12 +5001,14 @@ impl Core {
     }
 
     /// Windows and tyres the scripts let `id` break on someone else's vehicle (or any, with no scripts): to its owner.
-    pub fn deliver_veh_hit(&mut self, id: u16, net: u16, generation: u64, windows: u8, tyres: u8) {
+    pub fn deliver_veh_hit(&mut self, id: u16, net: u16, generation: u64, hit: blob::VehHit) {
         let owner = self.entities.get(&net).filter(|e| e.kind == ENTITY_VEHICLE && e.generation == generation).map(|e| e.owner);
         let Some(owner) = owner.filter(|o| *o != id && self.players.get(o).is_some_and(|p| p.veh_hits)) else { return };
         let name = self.who(id);
-        self.log.push(format!("vehicle {net}: {name} broke windows 0x{windows:02X} tyres 0x{tyres:02X} on it; its owner (id {owner}) is told"));
-        self.blob_to(owner, blob::KIND_VEH_HIT, &blob::veh_hit(net, windows, tyres));
+        let blob::VehHit { windows, tyres, engine, tank } = hit;
+        let lost = if engine != 0 || tank != 0 { format!(", engine -{engine}/250 tank -{tank}/250") } else { String::new() };
+        self.log.push(format!("vehicle {net}: {name} broke windows 0x{windows:02X} tyres 0x{tyres:02X}{lost} on it; its owner (id {owner}) is told"));
+        self.blob_to(owner, blob::KIND_VEH_HIT, &blob::veh_hurt(net, &hit));
     }
 
     /// A player asks for (or leaves) a seat: refused if the vehicle is unknown, the player is beyond

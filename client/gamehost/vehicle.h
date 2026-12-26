@@ -7,6 +7,9 @@ namespace vimp::gamehost {
 // Game-thread operations. Callers retain all authority, eligibility and timing checks.
 float vehicle_engine_health(EntityRef vehicle);
 float vehicle_body_health(EntityRef vehicle);
+float vehicle_tank_health(EntityRef vehicle);
+// Takes health, 0 to 1, from its engine and its petrol tank, down to 0. A part that loses none is left alone.
+void hurt_vehicle(EntityRef vehicle, float engine, float tank);
 void unlock_vehicle_doors(EntityRef vehicle);
 // The litres its tank holds and the litres in it. Both stay as they are, or become 0, for one with no tank.
 void vehicle_petrol(EntityRef vehicle, float& capacity, float& level);
