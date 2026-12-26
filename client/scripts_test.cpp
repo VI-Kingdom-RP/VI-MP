@@ -2058,12 +2058,12 @@ int streamApiTest() {
     scripts::init(env, ".");
     startTestResource("streamapi", R"lua(
         local state, status = GetStreamState()
-        assert(type(state) == 'number' and type(status) == 'string')
+        assert(state == 0 and status == '')
         assert(type(GetStreamRevision()) == 'string')
         local f = GetStreamFileStatus('nonexistent.zft')
         assert(type(f) == 'table' and f.found == false and f.state == 'missing')
         local s = GetStreamSummary()
-        assert(type(s) == 'table' and type(s.hookState) == 'number' and type(s.total) == 'number')
+        assert(type(s) == 'table' and s.hookState == state and s.total == 0)
         assert(type(s.pending) == 'number' and type(s.bound) == 'number' and type(s.intercepted) == 'number')
         assert(type(s.added) == 'number' and type(s.replacedLate) == 'number' and type(s.skipped) == 'number' and type(s.failed) == 'number')
     )lua");

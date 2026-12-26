@@ -10511,12 +10511,11 @@ void personalStep(Ped me, uint64_t now) {
 
 void tickBody();
 // A pass of ours over 500 ms: the game stood still for it (a copy being made waits up to 300 ticks).
-// vimp_stream.dll (the server's streamed files, vimp_stream.cpp), when the launcher put it in the mods folder: what
-// loads after the game started is bound on the game's thread, from here. Its state goes to our log when it changes.
+// The integrated streamer binds late arrivals on the game's thread. Log its state when it changes.
 // The server's streamed files changed while we play (KIND_STREAM_CHANGED: the new revision, or empty for none). The
 // launcher's own code downloads them (`vimp stream-fetch`, the vimp.exe that started the game: VIMP_NUI_HOST) on a
-// thread of ours; vimp_stream.dll then takes the files of new names (vimp_stream_add) and binds them on the game's
-// thread (vimp_stream_sync). Files the game already has under another content, and files gone, wait for the next
+// thread of ours. streamfiles::add takes new names and streamfiles::sync binds them on the game's thread.
+// Files the game already has under another content, and files gone, wait for the next
 // join: the player is told so. Then KIND_HELLO_STREAM again with the revision taken.
 namespace streamlive {
 std::mutex lock;
