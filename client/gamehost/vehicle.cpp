@@ -1,4 +1,5 @@
 #include "vehicle.h"
+#include <cstring>
 #include "../host/natives.h"
 
 namespace vimp::gamehost {
@@ -33,6 +34,28 @@ bool vehicle_searchlight(EntityRef v) {
 void set_vehicle_searchlight(EntityRef v, bool on) {
     VEHICLE::_0x656F4E4D7BF52DB0(Vehicle{v.first, v.second}, on ? TRUE : FALSE, FALSE, FALSE);
 }
+
+// Read in the exe (1.0.2.1). GET_RADIO_STATION_NAME (game+0x4BF4A40) gives the hash of the station at a place of the list,
+// one fixed hash past its end. 0x334FA1E99A0A0520 (entity, settings; game+0x4BF73E0) reads the settings after 8 bytes: u32
+// who sets it (8: a script), u32 the station, three hashes (a list of stations, a genre, an object; 0: none), i32 1 on or 2
+// off, i32 0, two i32 below 0 when not used, six flags (the first, fourth and fifth on as the game's own default), and puts
+// them over what the vehicle's radio had. It copies them. 0x4ED9D3B85094E07B (game+0x4BF7E10) takes a script's on or off
+// away. When a player tunes the radio the game drops everything put over it (game+0x36A7770).
+bool play_vehicle_radio(EntityRef v, int station) {
+    constexpr int kPastTheEnd = 254;
+    if (station < 0 || station >= kPastTheEnd) return false;
+    const int hash = AUDIO::GET_RADIO_STATION_NAME(station);
+    if (!hash || hash == AUDIO::GET_RADIO_STATION_NAME(kPastTheEnd)) return false;
+    alignas(16) static unsigned char block[64];
+    std::memset(block, 0, sizeof block);
+    const int settings[9] = {8, hash, 0, 0, 0, 1, 0, -1, -1};
+    std::memcpy(block + 8, settings, sizeof settings);
+    block[8 + 0x24] = block[8 + 0x27] = block[8 + 0x28] = 1;
+    const Vehicle car{v.first, v.second};
+    return AUDIO::_0x334FA1E99A0A0520(car, reinterpret_cast<Any>(block)) != FALSE;
+}
+
+void release_vehicle_radio(EntityRef v) { _UNNAMED::_0x4ED9D3B85094E07B(Vehicle{v.first, v.second}); }
 
 void set_vehicle_density_this_frame(float normal, float random, float parked) {
     VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(normal);

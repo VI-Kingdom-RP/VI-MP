@@ -17,6 +17,11 @@ bool vehicle_searchlight(EntityRef vehicle);
 // Gives a vehicle that has none the game's record of vehicle weapons: only for one whose owner's has its light on, or
 // to put out a light we lit.
 void set_vehicle_searchlight(EntityRef vehicle, bool on);
+// Turns a vehicle's radio on at a station, by its place in the game's list (GET_PLAYER_RADIO_STATION_INDEX). False: no such
+// station, or it has no radio. A player who tunes it later has the last word.
+bool play_vehicle_radio(EntityRef vehicle, int station);
+// ... and leaves it as the game has it again.
+void release_vehicle_radio(EntityRef vehicle);
 // Apply only for the current frame, in the game's normal/random/parked order.
 void set_vehicle_density_this_frame(float normal, float random, float parked);
 

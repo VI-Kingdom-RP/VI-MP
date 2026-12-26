@@ -145,6 +145,23 @@ struct EngineWatch {
     }
 };
 
+// What a copy's radio plays: its driver's station (D9), its place in the game's list and 1; 0: off, or nobody drives it. A
+// driver goes through the stations quickly: one that has stayed for kRadioMs is put on.
+constexpr uint64_t kRadioMs = 400;
+struct RadioWatch {
+    uint32_t want = 0, plays = 0;
+    uint64_t since = 0;
+    bool set(uint32_t station, uint64_t now) {
+        if (station != want) {
+            want = station;
+            since = now;
+        }
+        if (want == plays || now - since < kRadioMs) return false;
+        plays = want;
+        return true;
+    }
+};
+
 // A copy's searchlight as its owner's (K4), tried as the engine is. Only one we lit is put out.
 struct SearchlightWatch {
     EngineWatch watch;
