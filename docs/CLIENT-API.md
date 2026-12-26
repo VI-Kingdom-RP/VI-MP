@@ -952,7 +952,7 @@ VI:MP carries 48 kHz Opus voice over UDP; the voice chat itself is a resource th
 | Key | Used by |
 |---|---|
 | `F5` – `F10` | Game layer (larp / VODKA modes, cursor lock, camera, performance panel, settings) |
-| `` ` `` (`OEM_3`) | The native console |
+| The key left of 1 (`` ` ``, `OEM_3`, on a US keyboard; `º` or `\|`, `OEM_5`, on a Spanish one) | The native console, where the server allows it ([`vimp_dev_tools`](SERVER-API.md)); elsewhere the key is free |
 | `F2`, `F3`, `F8`, `F11`, `T`, `N` | Default VI:MP keys (configurable in `vimp.ini`; `F8` is hidden from the game layer) |
 
 ---
@@ -1062,6 +1062,7 @@ Press **F8** (configurable via `console_key` in `vimp.ini`) to open the live log
 | `filter [errors \| warnings] [text]` | optional level and words | Shows only the lines with these words; alone, every line. |
 | `profiler` | `record <frames>` \| `record start` \| `record stop` \| `view` \| `save <name>` | Records what each client resource's scripts run, frame by frame ([profiler](CONSOLE.md#profiler)). |
 | `resmon [0 \| 1]` | optional toggle | Toggles the live resource profiler overlay (**ms/frame**, peak **ms**, memory for client resources; **ms/s** & memory for server resources if you hold ACE `command.resmon`). |
+| `cl_drawperf`, `perfgraph`, `netgraph` | optional `0 \| 1` | Performance strip, performance graphs and network graphs ([CONSOLE.md](CONSOLE.md#performance-and-network-overlays)). |
 | `nui_devtools` | — | Opens WebView2 DevTools for active NUI pages. |
 | `settings` | — | Lists all live-tunable client settings and their current values. |
 | `cmdlist` | — | Lists console, chat, client resource, and server commands. |
@@ -1079,6 +1080,8 @@ Press **F8** (configurable via `console_key` in `vimp.ini`) to open the live log
 | `ui_scale <n>` | scale (`0.5..3.0`) | Scales VI:MP's built-in overlay UI. |
 
 ### Debug test commands (require `debug 1`)
+
+Only on your own PC's server or one that allows them ([`vimp_dev_tools`](SERVER-API.md)).
 
 `ents` (dump remote players/vehicles + draw markers), `mark <text>` (timestamped + world-coords marker in `vimp.log`), `clearworld [peds | cars]` (remove local ambient peds/cars within 150 m), `tasks` (log local ped tasks), `scripts [kill <name>]` (list or terminate running game script threads), `controls` (log active control IDs for 15 s).
 
