@@ -39,6 +39,10 @@ constexpr size_t kOffMagic = 0, kOffVersion = 4, kOffWidth = 8, kOffHeight = 12,
                  kOffPublished = 24, kOffDirty = 32;
 // Unused in older helpers; metadata belongs to each owned slot (published with its pixels).
 constexpr size_t kOffFrameMeta = 80, kFrameMetaBytes = 12;
+// CEF's pictures as shared textures (cli/src/nui_surface.rs has the whole layout): the offer, the helper's adapter,
+// what the game takes (1 textures, 2 pixels; written here), and per slot the ready and release fence values and kind.
+constexpr size_t kOffGpuOffer = 128, kOffGpuLuid = 136, kOffGpuState = 144, kOffGpuReady = 160, kOffGpuRelease = 192,
+                 kOffGpuKind = 224;
 
 inline size_t surfaceBytes(uint32_t w, uint32_t h) { return kHeaderBytes + 3ull * w * 4 * h; }
 inline size_t slotOffset(uint32_t slot, uint32_t w, uint32_t h) { return kHeaderBytes + static_cast<size_t>(slot) * w * 4 * h; }
@@ -381,11 +385,15 @@ void setDrawInFrame(bool frame);
 // On the script thread, when a resource asks for a game frame. The same Present hook can run before
 // the first page opens, without starting a browser, a surface thread or an input hook.
 bool ensureFrame(std::string& why);
+// An input event straight into the page ring (tests: no real mouse or keyboard).
+void injectForTest(const Event& e);
 
 // FROM_SURFACE: the helper made a picture section (a new one for each size). The first call starts the thread
 // that shows it and the hook that takes the game's input.
 void open(const char* section, uint32_t w, uint32_t h, const char* frameEvent, const char* inputSection,
           const char* inputEvent);
+// The same thread without a page yet: the interface is drawn in the game's frame by it too (nui_frame.h). Once.
+void start();
 void setFocus(const Focus& f, const std::string& page = {});
 keyheld::MotionFrame sampleMovement(unsigned bindings);
 // The cursor: 0 auto (Windows' cursor while the game shows it, else ours on the raw mouse), 1 always
@@ -402,6 +410,8 @@ void takeLog(void (*log)(const char*));
 // Something the in-game mode needs failed (a section, the window, the bitmaps, the hook, the thread): the thread
 // has ended (hook removed, windows gone) and `why` says what. nui.cpp then goes back to the window mode.
 bool failed(std::string& why);
+// The game ends or vimp.dll is unloaded (DllMain), cleanly: a trial of the frame drawing going on was no crash.
+void ending();
 // vimp.dll is being unloaded (DllMain): the hook goes and the thread ends. No lock, no allocation.
 void stop();
 

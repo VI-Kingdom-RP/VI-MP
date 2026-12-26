@@ -60,7 +60,7 @@ inline Place place() {
     Place p{};
     p.x = u(16), p.y = u(16), p.w = W - u(32), p.h = std::round(H * 0.44f);
     p.rowH = u(21), p.barH = u(36);
-    p.top = p.y + u(34) + u(10);
+    p.top = p.y + u(34) + u(5) + u(25) + u(8);  // keep one row for the F8 toolbar
     p.barY = p.y + p.h - p.barH - u(8);
     p.rows = static_cast<size_t>(std::max(1, static_cast<int>((p.barY - p.top - u(6)) / p.rowH)));
     p.stampW = plainMeasure("00:00:00", std::round(u(14))) + u(20);
@@ -115,7 +115,7 @@ inline void draw(Panel& v, uint64_t now) {
                        : fold == concore::View::CLOSED ? "ENTER OPENS IT · CTRL+C COPIES · CTRL+UP/DOWN PICKS ANOTHER"
                        : fold == concore::View::OPEN   ? "ENTER CLOSES IT · CTRL+C COPIES · CTRL+UP/DOWN PICKS ANOTHER"
                        : v.view->picked()              ? "CTRL+C COPIES THE LINE · CTRL+UP/DOWN PICKS ANOTHER"
-                                                       : "CTRL+F FILTER · CTRL+E ERRORS · CTRL+UP PICK A LINE · PGUP/PGDN SCROLL · F8 CLOSES";
+                                                       : "CTRL+M MENUS · CTRL+F FILTER · CTRL+E ERRORS · CTRL+UP PICK · F8 CLOSES";
     text(v.flash.empty() ? keys : v.flash.c_str(), x + w - u(14), y + u(11), u(13), v.flash.empty() ? SEMI : XBOLD, v.flash.empty() ? kMist2 : kSun, 1,
          2, false, 100);
     stripe(x, y + u(34), w * 0.25f, u(3), 1);

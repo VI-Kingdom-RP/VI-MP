@@ -39,6 +39,9 @@ inline Level levelOf(const std::string& s) {
     return INFO;
 }
 
+// Only explicit console output is visible by default. Everything written by the
+// client's file logger is opt-in, regardless of its text or guessed severity.
+enum class Source { Console, ClientLog };
 inline Level saidLevel(const std::string& s) {
     size_t i = 0;
     char colour = 0;
@@ -88,31 +91,50 @@ public:
 
     explicit Log(size_t max = 2000) : max_(max) {}
 
-    void push(const std::string& text, Level level, bool own = false) {
-        const std::time_t at = std::time(nullptr);
+    void push(const std::string& text, Level level, bool own = false, Source source = Source::Console) {
         std::lock_guard<std::mutex> lk(mu_);
-        lines_.push_back({next_++, text, level, own, at});
-        bytes_ += text.size();
-        while (lines_.size() > max_ || (bytes_ > kMaxBytes && lines_.size() > 1)) {
-            bytes_ -= lines_.front().text.size();
-            lines_.pop_front();
+        const Line line{next_++, text, level, own, std::time(nullptr)};
+        auto append = [&](auto& ring, size_t& bytes) {
+            ring.push_back(line);
+            bytes += text.size();
+            while (ring.size() > max_ || (bytes > kMaxBytes && ring.size() > 1)) {
+                bytes -= ring.front().text.size();
+                ring.pop_front();
+            }
+        };
+        append(lines_, bytes_);
+        if (source == Source::Console) {
+            append(normal_, normalBytes_);
         }
     }
     void push(const std::string& text) { push(text, levelOf(text)); }
+    void pushClientLog(const std::string& text) { push(text, levelOf(text), false, Source::ClientLog); }
 
-    std::vector<Line> since(uint64_t seq) const {
+    // Up to `n` lines that end `skip` lines before the newest, oldest first.
+    std::vector<Line> tail(size_t n, size_t skip = 0, bool includeClientLog = false) const {
         std::lock_guard<std::mutex> lk(mu_);
-        size_t from = lines_.size();
-        while (from > 0 && lines_[from - 1].seq > seq) --from;
-        return {lines_.begin() + static_cast<std::ptrdiff_t>(from), lines_.end()};
+        const auto& visible = includeClientLog ? lines_ : normal_;
+        std::vector<Line> out;
+        if (skip >= visible.size()) return out;
+        size_t end = visible.size() - skip, begin = end > n ? end - n : 0;
+        out.assign(visible.begin() + static_cast<std::ptrdiff_t>(begin), visible.begin() + static_cast<std::ptrdiff_t>(end));
+        return out;
     }
-    uint64_t first() const {
+    std::vector<Line> since(uint64_t seq, bool all = false) const {
         std::lock_guard<std::mutex> lk(mu_);
-        return lines_.empty() ? next_ : lines_.front().seq;
+        const auto& visible = all ? lines_ : normal_;
+        size_t from = visible.size();
+        while (from > 0 && visible[from - 1].seq > seq) --from;
+        return {visible.begin() + static_cast<std::ptrdiff_t>(from), visible.end()};
     }
-    size_t size() const {
+    uint64_t first(bool all = false) const {
         std::lock_guard<std::mutex> lk(mu_);
-        return lines_.size();
+        const auto& visible = all ? lines_ : normal_;
+        return visible.empty() ? next_ : visible.front().seq;
+    }
+    size_t size(bool includeClientLog = false) const {
+        std::lock_guard<std::mutex> lk(mu_);
+        return includeClientLog ? lines_.size() : normal_.size();
     }
     // The newest line's number (0: none yet): the console scrolls to the end when it grows.
     uint64_t last() const {
@@ -122,13 +144,15 @@ public:
     void clear() {
         std::lock_guard<std::mutex> lk(mu_);
         lines_.clear();
+        normal_.clear();
         bytes_ = 0;
+        normalBytes_ = 0;
     }
 
 private:
     mutable std::mutex mu_;
-    std::deque<Line> lines_;
-    size_t max_, bytes_ = 0;
+    std::deque<Line> lines_, normal_;
+    size_t max_, bytes_ = 0, normalBytes_ = 0;
     uint64_t next_ = 1;
 };
 
@@ -226,10 +250,10 @@ public:
         size_t row;
     };
 
-    void sync(const Log& log) {
-        const uint64_t first = log.first();
+    void sync(const Log& log, bool all = false) {
+        const uint64_t first = log.first(all);
         while (!entries_.empty() && entries_.front().line.seq < first) entries_.pop_front();
-        for (Line& l : log.since(seen_)) {
+        for (Line& l : log.since(seen_, all)) {
             seen_ = l.seq;
             Entry e;
             l.text = withoutColours(l.text);
@@ -480,8 +504,11 @@ inline const std::vector<Spec>& specs() {
         {"resmon", "[0 | 1]", "what each resource takes: this game's, and the server's for its admins", BUILTIN},
         {"profiler", "record <frames> | nui [seconds] | view | help", "records script or in-frame NUI compositor performance", BUILTIN},
         {"nui_status", "", "shows local page-helper, registered-page and presentation counters (no capture)", BUILTIN},
-        {"nui_devtools", "", "opens WebView2 DevTools for active resource pages (NUI)", BUILTIN},
+        {"nui_devtools", "", "opens Chromium DevTools for active resource pages (NUI)", BUILTIN},
         {"nui_gpu_diagnostics", "arm | status | off", "local one-shot device-loss diagnostics for the in-frame NUI compositor", BUILTIN},
+        {"console_log", "[0 | 1 | toggle]", "shows or hides the client log feed in F8; does not change vimp.log", BUILTIN},
+        {"open_log", "", "opens the local client log in the Windows text editor", BUILTIN},
+        {"nui_profile", "", "records or stops a 15-second native NUI timing trace", BUILTIN},
         {"settings", "", "the settings you can change here and their values", BUILTIN},
         {"cmdlist", "", "every command: the console's, the chat's, the resources' and the server's", BUILTIN},
         {"say", "<text>", "a chat line, or a server command with /", BUILTIN},

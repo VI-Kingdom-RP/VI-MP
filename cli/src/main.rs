@@ -17,6 +17,8 @@
 
 #[cfg(windows)]
 mod audio;
+#[cfg(windows)]
+mod chromium;
 mod client_digest;
 mod clientdata;
 #[cfg_attr(not(windows), allow(dead_code))]
