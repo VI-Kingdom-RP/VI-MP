@@ -695,6 +695,8 @@ pub const CLIENT_SYNC_CONVARS: &[&str] = &[
     "vimp_ahead_cap",
     // How a remote player's jump is played (0-25, jump_mode's ways): the jumptest resource's A/B
     "vimp_jump_style",
+    // Who may use the client's test tools; each player is told their own value (devtools.rs)
+    crate::devtools::CONVAR,
     // How many people and cars the games make, 0 to 100 (world_density); the older two, 0 to 1, for clients before them
     "vimp_npc_dense",
     "vimp_traffic_dense",
