@@ -192,7 +192,7 @@ const stream = await navigator.mediaDevices.getUserMedia({ audio: true });   // 
    requests are refused without asking for another 60 seconds.
 3. While a page uses one of them, a sign at the top of the screen says so, with the resource's name. No page or script
    can hide it.
-4. `F2` > Settings lists every resource that asked on this server under "Resource: ...", as *Allowed*, *Ask* or
+4. `Shift` + `F2` > Settings lists every resource that asked on this server under "Resource: ...", as *Allowed*, *Ask* or
    *Blocked*. Taking the microphone back ends the page's track (`ended`), and the page is loaded again if it still holds
    it 2 seconds later. Taking the webcam back loads the page again at once.
 
