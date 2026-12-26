@@ -2951,6 +2951,21 @@ mod handover {
         assert_eq!(w.cl[a].seats.get(&(car, 0)), None);
     }
 
+    /// Staging, 2026-12-26: the game of who had just taken the wheel asked for it once more, and 10 s later the seat was
+    /// free with them driving.
+    #[test]
+    fn asking_again_for_the_seat_it_sits_in_does_not_free_it_later() {
+        let xs = [0.0, 4.0];
+        let (mut w, ids, car) = setup(Conditions::bad(0.10), 6, &xs);
+        let ida = w.id(ids[0]);
+        w.run(1000, |w| tick(w, &ids, &xs, car, 1.0, &[]));
+        assert_eq!(w.core.seat_holder(car, -1), Some(ida));
+        w.cl[ids[0]].request_seat(car, -1, true);
+        w.run(12_000, |w| tick(w, &ids, &xs, car, 1.0, &[]));
+        assert_eq!(w.core.seat_holder(car, -1), Some(ida), "still at the wheel");
+        assert_eq!(w.cl[ids[1]].seats.get(&(car, -1)), Some(&ida), "and the others see it so");
+    }
+
     #[test]
     fn a_jack_takes_the_seat_and_tells_the_one_pulled_out() {
         let xs = [0.0, 4.0, 100.0];

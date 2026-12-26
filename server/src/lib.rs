@@ -5086,7 +5086,10 @@ impl Core {
                 }
             }
         }
-        self.entities.get_mut(&net).unwrap().seats.insert(seat, (id, now, false));
+        // Its game asks again for the seat it sits in (still at its door when the first answer came): it sits there all the
+        // same, and says so only once. Forgotten, the seat went free after SEAT_HOLD_MS with its driver at the wheel.
+        let sits = e.seats.get(&seat).is_some_and(|&(h, _, said)| h == id && said);
+        self.entities.get_mut(&net).unwrap().seats.insert(seat, (id, now, sits));
         if let Some(h) = body_of {
             self.seat_taken_from(h, net, seat, id);
         }
