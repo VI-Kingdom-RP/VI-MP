@@ -102,6 +102,8 @@ pub enum Cue {
     Emote { clip: Clip, ms: u32, upper: bool },
     /// ... and it is over.
     EmoteEnd,
+    /// NODE_ACTIVITY: its hands go up, or down.
+    Hands(bool),
 }
 
 /// An animation of the game, as TaskPlayAnim is given one.
@@ -185,6 +187,7 @@ pub fn round_ms(k: Kind) -> u64 {
         Kind::DriveBy | Kind::Gunner => 20_000,
         Kind::JumpOut => 24_000,
         Kind::Emote | Kind::Pose | Kind::Wave => emotes(k).last().map_or(1_000, |e| e.3 + EMOTE_REST_MS),
+        Kind::Hands => 30_000,
         _ => 1_000,
     }
 }
@@ -537,7 +540,7 @@ pub fn act(k: Kind, elapsed: u64, length: f32, gap: f32) -> Act {
             }
         }
         // On its spot, facing the player.
-        Kind::Emote | Kind::Pose => a.yaw = PI,
+        Kind::Emote | Kind::Pose | Kind::Hands => a.yaw = PI,
         // Walks off waving, turns, comes back: the wave begins and ends while it stands.
         Kind::Wave => {
             a.along = WAVE_M.min(length) * there_and_back(t, [2_000, 6_500, 7_000, 11_500]);
@@ -629,6 +632,8 @@ pub fn cues(k: Kind) -> Vec<(u64, Cue)> {
         Kind::Carried => vec![(2_600, Cue::Hold(true)), (13_200, Cue::Hold(false))],
         Kind::DriveBy => shots(3_200, 23, 600).collect(),
         Kind::Gunner => shots(4_100, 24, 500).collect(),
+        // Longer than the 20 s the game gives a TASK_HANDS_UP.
+        Kind::Hands => vec![(1_000, Cue::Hands(true)), (26_000, Cue::Hands(false))],
         Kind::Emote | Kind::Pose | Kind::Wave => {
             let upper = k == Kind::Wave;
             emotes(k).into_iter().flat_map(|(from, clip, ms, to)| [(from, Cue::Emote { clip, ms, upper }), (to, Cue::EmoteEnd)]).collect()
