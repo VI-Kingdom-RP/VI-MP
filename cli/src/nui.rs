@@ -106,6 +106,8 @@ const FROM_REQUEST_SURFACE_OFF: u8 = 19;
 const FROM_GAME_VIEW: u8 = 18;
 const TO_ZINDEX: u8 = 19;
 const TO_RAW_ROUTE: u8 = 20;
+/// What to tell the server once the game's process is gone (goodbye.rs). Empty fields: nothing.
+const TO_GOODBYE: u8 = 21;
 // CreateDui (cli/src/dui.rs), numbers apart from the pages'.
 const TO_DUI_OPEN: u8 = 50;
 const TO_DUI_CLOSE: u8 = 51;
@@ -114,8 +116,8 @@ const TO_DUI_MESSAGE: u8 = 53;
 const TO_DUI_MOUSE: u8 = 54;
 const FROM_DUI_SURFACE: u8 = 55;
 const FROM_DUI_FAILED: u8 = 56;
-// The microphone and the webcam (nui_media.rs). Ask: id, resource, `mic` or `cam`; answer: id, `1`/`0`; live: resource,
-// microphone `1`/`0`, webcam `1`/`0`; revoke: resource, `mic` or `cam`.
+// The microphone, the webcam and the local network (nui_media.rs). Ask: id, resource, `mic`, `cam` or `net`; answer: id, `1`/`0`; live: resource,
+// microphone `1`/`0`, webcam `1`/`0`; revoke: resource, `mic`, `cam` or `net`.
 const FROM_MEDIA_ASK: u8 = 40;
 const TO_MEDIA_ANSWER: u8 = 41;
 const FROM_MEDIA_LIVE: u8 = 42;
@@ -950,21 +952,22 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
             }
         }));
     }
+    // The game's process, to know when it ends.
+    let proc = if pid != 0 { (unsafe { OpenProcess(0x0010_0000, 0, pid) }) as usize } else { 0 };
+    let mut goodbye: Option<crate::goodbye::Goodbye> = None;
     // ~30 Hz: follow the game's window smoothly (only acts when rect/order changes); end with the game.
     {
         let proxy = event_loop.create_proxy();
         let stop = workers.stop.clone();
         workers.joins.push(std::thread::spawn(move || {
-            let proc = if pid != 0 { unsafe { OpenProcess(0x0010_0000, 0, pid) } } else { std::ptr::null_mut() };
             while !stop.load(Ordering::Acquire) {
                 std::thread::sleep(Duration::from_millis(33));
-                if !proc.is_null() && unsafe { WaitForSingleObject(proc, 0) } == 0 {
+                if proc != 0 && unsafe { WaitForSingleObject(proc as *mut core::ffi::c_void, 0) } == 0 {
                     let _ = proxy.send_event(Ev::Quit("the game ended".into()));
                     break;
                 }
                 if proxy.send_event(Ev::Tick).is_err() { break; }
             }
-            if !proc.is_null() { unsafe { CloseHandle(proc); } }
         }));
     }
 
@@ -981,10 +984,14 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
     let ready_proxy = event_loop.create_proxy();
     // For cli/tests/nui_media.rs and nui_dui.rs. WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS in an
     // elevated process, which GitHub's runners are.
-    let browser_args = surface_mode.then(|| {
+    let page_args = |off_screen: bool| {
         let fake = if args.iter().any(|a| a == "--fake-media") { " --use-fake-device-for-media-stream" } else { "" };
-        format!("{SURFACE_BROWSER_ARGS}{fake}")
-    });
+        // The server is on the player's own PC or network: its pages fetch from it.
+        let own = if args.iter().any(|a| a == "--own-network") { "" } else { ASK_LOCAL_NETWORK };
+        let surface = if off_screen { SURFACE_BROWSER_ARGS } else { "" };
+        format!("{BROWSER_ARGS}{surface}{own}{fake}")
+    };
+    let browser_args = Some(page_args(surface_mode));
     let make_webview = |web: &mut WebContext, off_screen: bool| -> Result<Browser,String> {
     let (served, served_personal, cfx_files, calls, ready_proxy) =
         (served.clone(), served_personal.clone(), cfx_files.clone(), calls.clone(), ready_proxy.clone());
@@ -1010,15 +1017,19 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
             open_external(&url);
             false
         })
+        .with_download_started_handler(|url, _path| {
+            // A page must not put files on the player's disk: the window is not even one they see.
+            eprintln!("vimp nui: a page's download was refused: {:?}", url.chars().take(200).collect::<String>());
+            false
+        })
         .with_devtools(std::env::var_os("VIMP_NUI_DEVTOOLS").is_some())
         .with_url("http://nui.localhost/");
     // In-game mode: the window is off-screen, so Chromium must not count it as hidden (it would stop drawing and
     // slow the pages' timers).
-    let builder = if let Some(args) = browser_args.clone().filter(|_| off_screen) {
+    let builder = {
+        let args = page_args(off_screen);
         use wry::WebViewBuilderExtWindows;
         builder.with_additional_browser_args(args)
-    } else {
-        builder
     };
     let webview = builder
         .build(&window)
@@ -1028,6 +1039,7 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
         game_like(&webview);
     }
 
+    eprintln!("vimp nui: WebView2 {}", wry::webview_version().unwrap_or_default());
     Ok(Browser::WebView2(webview))
     };
     let mut web = WebContext::new(data);
@@ -1253,6 +1265,15 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
         match ev {
             Ev::Quit(why) => {
                 eprintln!("vimp nui: {why}");
+                window.set_visible(false);
+                // The socket goes a moment before the process does. A game that only closed its pages goes on: no goodbye.
+                if let Some(g) = goodbye.take() {
+                    if proc != 0 && unsafe { WaitForSingleObject(proc as *mut core::ffi::c_void, 3000) } == 0 {
+                        if let Err(e) = g.send() {
+                            eprintln!("vimp nui: could not tell the server: {e}");
+                        }
+                    }
+                }
                 *flow = ControlFlow::Exit;
             }
             Ev::Input(events) => {
@@ -1608,6 +1629,7 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
                     }
                 };
                 match kind {
+                    TO_GOODBYE => goodbye = crate::goodbye::Goodbye::read(&f),
                     TO_FILE => {
                         if let (Some(res), Some(path), Some(bytes)) = (f.first(), f.get(1), f.get(2)) {
                             let res = String::from_utf8_lossy(res);
@@ -2647,19 +2669,34 @@ fn is_own_page(url: &str) -> bool {
     })
 }
 
-/// Hands an allowed address to Windows, at most one a second (a page cannot open a flood of tabs).
+/// How many addresses the pages may hand to Windows: one a second, and OPENS_PER_MINUTE in any minute.
+#[derive(Default)]
+struct OpenGate(std::collections::VecDeque<std::time::Instant>);
+
+const OPENS_PER_MINUTE: usize = 6;
+
+impl OpenGate {
+    fn pass(&mut self, now: std::time::Instant) -> bool {
+        while self.0.front().is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(60)) {
+            self.0.pop_front();
+        }
+        if self.0.len() >= OPENS_PER_MINUTE || self.0.back().is_some_and(|t| now.duration_since(*t) < Duration::from_secs(1)) {
+            return false;
+        }
+        self.0.push_back(now);
+        true
+    }
+}
+
+/// Hands an allowed address to Windows, as often as `OpenGate` lets it (a page cannot open a flood of tabs).
 pub(crate) fn open_external(url: &str) {
-    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    static GATE: Mutex<OpenGate> = Mutex::new(OpenGate(std::collections::VecDeque::new()));
     if !external_link_allowed(url) {
         eprintln!("vimp nui: not opening {:?}: only https, http and discord links", url.chars().take(200).collect::<String>());
         return;
     }
-    {
-        let mut last = LAST.lock().unwrap();
-        if last.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
-            return;
-        }
-        *last = Some(std::time::Instant::now());
+    if !GATE.lock().unwrap().pass(std::time::Instant::now()) {
+        return;
     }
     if !shell_open_url(url) {
         eprintln!("vimp nui: Windows could not open {url}");
@@ -3247,7 +3284,7 @@ const applyFrameFocus=fr=>{const on=fr.res===focusState.res&&(focusState.kb||foc
  if(on&&focusState.kb&&fr.ready){fr.el.focus();try{fr.el.contentWindow.focus()}catch(e){}}};
 const markReady=fr=>{if(fr.ready)return;fr.ready=true;for(const m of fr.q)deliver(fr,m);fr.q.length=0;applyFrameFocus(fr)};
 window.__vimpPage=(res,url,origin)=>{__vimpDrop(res);const el=document.createElement('iframe');
- el.setAttribute('allowtransparency','true');el.setAttribute('allow','clipboard-read; clipboard-write; autoplay; microphone; camera');
+ el.setAttribute('allowtransparency','true');el.setAttribute('allow','clipboard-read; clipboard-write; autoplay; microphone; camera; local-network-access; local-network; loopback-network');
  el.name='vimp-res:'+res;
  const fr={res,el,url,origin:origin||new URL(url,location.href).origin,ready:false,q:[],pending:new Map(),z:0,order:++order,explicit:false};
  frames[res]=fr;layerFrames();
@@ -3584,11 +3621,19 @@ if(window.MutationObserver)new MutationObserver(function(ms){ms.forEach(function
  .observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['style']});
 })();"#;
 
-/// Chromium's arguments in in-game mode. Giving any replaces wry's own, so these are wry's (`--disable-features=...`
-/// and `--autoplay-policy`, without which a page has no sound until the player clicks on one) and ours.
-pub(crate) const SURFACE_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
-     --autoplay-policy=no-user-gesture-required \
-     --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling";
+/// Chromium's arguments. Giving any replaces wry's own, so these are wry's (`--disable-features=...` and
+/// `--autoplay-policy`, without which a page has no sound until the player clicks on one) and ours.
+pub(crate) const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
+     --autoplay-policy=no-user-gesture-required";
+/// The in-game mode's.
+pub(crate) const SURFACE_BROWSER_ARGS: &str = " --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling";
+
+/// Chromium asks before a page reaches the player's PC or network (Local Network Access): WebView2 has it, turned off by
+/// a switch of its own, and hands the question to nui_media.rs. The pages without a player to ask (CreateDui) are
+/// refused. WebView2 158 holds such a request for good and asks nobody, 159 asks; one too old for the check ignores this.
+/// cli/tests/nui_network.rs tells when a new one stops asking.
+const ASK_LOCAL_NETWORK: &str = " --enable-features=msWebViewAllowLocalNetworkAccessChecks,\
+LocalNetworkAccessChecks:LocalNetworkAccessChecksWarn/false,LocalNetworkAccessChecksWebSockets";
 
 #[cfg(test)]
 mod tests {
@@ -3622,9 +3667,12 @@ mod tests {
     fn in_game_pages_keep_what_wry_would_have_passed() {
         // wry 0.58 webview2/mod.rs: its defaults, which with_additional_browser_args replaces.
         for arg in ["msWebOOUI", "msPdfOOUI", "msSmartScreenProtection", "--autoplay-policy=no-user-gesture-required"] {
-            assert!(SURFACE_BROWSER_ARGS.contains(arg), "{arg}");
+            assert!(BROWSER_ARGS.contains(arg), "{arg}");
         }
-        assert_eq!(SURFACE_BROWSER_ARGS.matches("--disable-features=").count(), 1, "Chromium reads only one");
+        let all = format!("{BROWSER_ARGS}{SURFACE_BROWSER_ARGS}{ASK_LOCAL_NETWORK}");
+        assert_eq!(all.matches("--disable-features=").count(), 1, "Chromium reads only one");
+        assert_eq!(all.matches("--enable-features=").count(), 1);
+        assert_eq!(all.split(' ').filter(|a| !a.starts_with("--")).count(), 0, "{all}");
     }
 
     #[test]
@@ -3938,6 +3986,16 @@ mod tests {
         for bad in ["a", "My-hud", "-a", "a.b", "a/b", &"x".repeat(49)] {
             assert!(!valid_personal_name(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_page_opens_a_few_addresses_a_minute() {
+        let (mut gate, start) = (OpenGate::default(), std::time::Instant::now());
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        assert!(gate.pass(at(0)) && !gate.pass(at(900)) && gate.pass(at(1000)));
+        let more = (2..60).filter(|s| gate.pass(at(s * 1000))).count();
+        assert_eq!(more, OPENS_PER_MINUTE - 2);
+        assert!(gate.pass(at(60_000)) && !gate.pass(at(60_500)));
     }
 
     #[test]

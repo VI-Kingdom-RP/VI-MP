@@ -12,6 +12,7 @@
 #include <shellapi.h>
 
 #include "nui.h"
+#include "playerorder.h"
 #include "page_texture.h"
 #include "discord_presence.h"
 #include "nui_frame.h"
@@ -22,6 +23,7 @@
 #include "loadscreen.h"
 #include "kvp_namespace.h"
 #include "script_sandbox.h"
+#include "script_watch.h"
 #include "scripterror.h"
 #include "scripts.h"
 #include "gamehost/natives.h"
@@ -202,6 +204,7 @@ bool g_enabled = true;
 bool g_latent = false;
 latent::Outbox g_latentOut;
 latent::Inbox g_latentIn;
+script_sandbox::Memory g_luaMemory;  // of every resource together; before g_vms, whose states count in it
 std::vector<std::unique_ptr<Vm>> g_vms;
 resource_draw::Frame g_drawFrame;
 resource_settings::Registry g_settings;
@@ -1084,6 +1087,36 @@ bool refusedNative(uint64_t id) {
     return false;
 }
 
+// Natives that would last beyond the server the player is on, or only harm: the story's save and statistics, the photos
+// on the player's disk, the game's own crash and network-failure calls, its report menu and its settings from the cloud.
+// A resource that calls one gets what a failed call gives (nothing, 0 or false) and goes on; the log says it once each.
+constexpr uint64_t kKeptFromScripts[] = {
+    0x25B9A814D864F969ull,  // _QUEUE_SAVEGAME_OPERATION
+    0xCD98285EC4AEF8CAull,  // STAT_ID_SET_BOOL
+    0xEF3A1097B7E42095ull,  // STAT_ID_SET_FLOAT
+    0x6A19A1115B220A20ull,  // STAT_ID_SET_INT
+    0x5C29F6C6B5B81C71ull,  // _STAT_ID_INCREMENT_FLOAT
+    0xFB320DA195FE7B16ull,  // _STAT_ID_INCREMENT_INT
+    0xFB5814D79144F589ull,  // STAT_SET_CHEAT_IS_ACTIVE
+    0x8949756EA89C6027ull,  // SAVE_HIGH_QUALITY_PHOTO
+    0x8FF02DDB3D89C6BEull,  // VI_CRASH_NOW_INT
+    0x2F379AA0F02C1306ull,  // VI_CRASH_NOW_STRING
+    0x12B59CE98E74147Full,  // NETWORK_BAIL
+    0x450048896ACC781Dull,  // OPEN_REPORTUGC_MENU
+    0x62D6FDFEA82F839Eull,  // SET_CLOUD_SETTINGS_OVERRIDE
+};
+
+bool keptFromScripts(const NativeDef* d) {
+    static std::set<uint64_t> said;
+    for (uint64_t k : kKeptFromScripts) {
+        if (k != d->id) continue;
+        if (said.insert(k).second)
+            logLine(std::string("scripts: ") + d->name + " is kept from resources (docs/SECURITY.md): the call did nothing");
+        return true;
+    }
+    return false;
+}
+
 void forgetBlip(Vm* vm, int handle) {
     auto it = vm->blips.find(handle);
     if (it == vm->blips.end()) return;
@@ -1146,12 +1179,21 @@ bool givesOrder(const NativeDef* d) {
 
 constexpr uint64_t kAttachEntity = 0x54F86920946442C7ull;  // ATTACH_ENTITY_TO_ENTITY
 constexpr uint64_t kSetEntityHealth = 0x742054EA53D89812ull;  // SET_ENTITY_HEALTH
+constexpr uint64_t kSetVisible = 0x37B27ED0E86B4B03ull;     // SET_ENTITY_VISIBLE
+constexpr uint64_t kSetAlpha = 0xE2618458F20896D4ull;       // SET_ENTITY_ALPHA
+constexpr uint64_t kResetAlpha = 0xB88626548BB4610Bull;     // RESET_ENTITY_ALPHA
 constexpr uint64_t kIntoVehicle = 0x61E3F9C208A4F29Dull;   // SET_PED_INTO_VEHICLE
 constexpr uint64_t kWarpIntoVehicle = 0xEE3A097B6582F6EBull;  // TASK_WARP_PED_INTO_VEHICLE
 
 int callTyped(lua_State* L, const NativeDef* d, int first, Vm* owner = nullptr) {
     // Before anything is pushed or allocated, so the Lua error jumps over nothing.
     if (refusedNative(d->id)) return luaL_error(L, "%s is not available: it hangs the game with these arguments", d->name);
+    if (keptFromScripts(d)) {
+        if (d->ret == '-') return 0;
+        if (d->ret == 'b') lua_pushboolean(L, 0);
+        else lua_pushinteger(L, 0);
+        return 1;
+    }
     if (g_env.pedTakesOrders && givesOrder(d) && !g_env.pedTakesOrders(entityOf(lua_tointeger(L, first)))) return 0;
     if (d->id == kSetEntityHealth && g_env.takesHealth && !g_env.takesHealth(entityOf(lua_tointeger(L, first)))) return 0;
     if (setsWorld(d->name)) g_worldTouchedAt.store(GetTickCount64(), std::memory_order_relaxed);
@@ -1319,6 +1361,11 @@ int callTyped(lua_State* L, const NativeDef* d, int first, Vm* owner = nullptr) 
         memcpy(&removed, slots[0].bytes, sizeof removed);
     const uint64_t* r = call.finish();
     if (attaches) g_env.attached(att);
+    if (g_env.looked && (d->id == kSetVisible || d->id == kSetAlpha || d->id == kResetAlpha)) {
+        const Entity e = entityOf(lua_tointeger(L, first));
+        if (d->id == kSetVisible) g_env.looked(e, lua_toboolean(L, first + 1) ? 1 : 0, -1);
+        else g_env.looked(e, -1, d->id == kSetAlpha ? std::clamp(static_cast<int>(argInt(L, first + 1)), 0, 255) : 255);
+    }
     if (removed > 0) {
         int remaining;
         memcpy(&remaining, slots[0].bytes, sizeof remaining);
@@ -1524,7 +1571,7 @@ bool callIn(Vm* vm, const char* kind, const std::string& what, const char* fn, F
     }
     int n = push(L);
     const int64_t t0 = qpcNow();
-    if (lua_pcall(L, n, nres, 0) != LUA_OK) {
+    if (script_watch::call(L, n, nres) != LUA_OK) {
         charge(vm, t0);
         reportError(vm->name, lua_tostring(L, -1) ? lua_tostring(L, -1) : "?");
         lua_pop(L, 1);
@@ -1912,7 +1959,7 @@ int callOther(lua_State* L, const char* fn, const std::string& target, const std
     lua_pushlstring(O, c.data(), c.size());
     size_t depth = prof::kOff;  // no ProfCall: luaL_error below leaves without destructors
     if (g_prof.on()) depth = g_prof.enter(target, (c.empty() ? "function from " : "export [" + a + "] from ") + vmOf(L)->name, profNow());
-    const int called = lua_pcall(O, 3, 1, 0);
+    const int called = script_watch::call(O, 3, 1);
     if (depth != prof::kOff) g_prof.leave(depth, profNow());
     if (called != LUA_OK) {
         std::string e = lua_tostring(O, -1) ? lua_tostring(O, -1) : "?";
@@ -3137,6 +3184,31 @@ int h_play_ped_anim(lua_State* L) {
     lua_pushstring(L, why);
     return 2;
 }
+// StartParticleFx...(asset, name, entity or nil, bone or nil, x3 where, x3 the turn in degrees as FiveM's, scale, x3 axes,
+// looped, for everyone): the handle (1: it plays once), or false and why.
+int h_start_effect(lua_State* L) {
+    scripts::Env::EffectAsk a;
+    a.asset = argInt(L, 1), a.name = argInt(L, 2);
+    a.attached = !lua_isnoneornil(L, 3);
+    if (a.attached) a.on = entityOf(luaL_checkinteger(L, 3));
+    a.bone = static_cast<int>(luaL_optinteger(L, 4, -1));
+    for (int i = 0; i < 3; ++i) {
+        a.at[i] = static_cast<float>(luaL_checknumber(L, 5 + i));
+        a.turn[i] = static_cast<float>(luaL_checknumber(L, 8 + i) * 3.14159265358979 / 180.0);
+        if (lua_toboolean(L, 12 + i)) a.axes |= static_cast<uint8_t>(1 << i);
+    }
+    a.scale = static_cast<float>(luaL_checknumber(L, 11));
+    a.looped = lua_toboolean(L, 15) != 0, a.shared = lua_toboolean(L, 16) != 0;
+    const char* why = "not available";
+    const int h = g_env.startEffect ? g_env.startEffect(vmOf(L)->name, a, &why) : 0;
+    if (h) {
+        lua_pushinteger(L, h);
+        return 1;
+    }
+    lua_pushboolean(L, 0);
+    lua_pushstring(L, why);
+    return 2;
+}
 // CreateObject: as CreateVehicle, for a prop.
 int h_spawn_object(lua_State* L) {
     if (!g_env.askObject) { lua_pushnil(L); return 1; }
@@ -3988,7 +4060,7 @@ bool runtimeLua(const std::string& res, const std::string& op, const std::string
     lua_pushlstring(L, a.data(), a.size());
     lua_pushlstring(L, b.data(), b.size());
     lua_pushlstring(L, payload.data(), payload.size());
-    const bool ok = lua_pcall(L, 4, 1, 0) == LUA_OK;
+    const bool ok = script_watch::call(L, 4, 1) == LUA_OK;
     size_t n = 0;
     const char* r = lua_tolstring(L, -1, &n);
     out.assign(r ? r : (ok ? "" : "?"), r ? n : (ok ? 0 : 1));
@@ -4097,7 +4169,9 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
     lua_State* L = luaL_newstate();
     vm->L = L;
     Vm* raw = vm.get();
+    script_sandbox::limitMemory(L, g_luaMemory);
     script_sandbox::open(L);
+    script_watch::open(L);
     // msgpack, json
     lua_newtable(L);
     lua_pushcfunction(L, l_pack); lua_setfield(L, -2, "pack");
@@ -4147,7 +4221,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         {"reset_ped_body", h_reset_ped_body},
         {"vehicle_plate", h_vehicle_plate}, {"set_vehicle_plate", h_set_vehicle_plate},
         {"vehicle_sign", h_vehicle_sign},
-        {"nui_has_page", h_nui_has_page}, {"screenshot", h_screenshot}, {"spawn_ped", h_spawn_ped}, {"play_ped_anim", h_play_ped_anim}, {"spawn_vehicle", h_spawn_vehicle}, {"give_weapon", h_give_weapon}, {"remove_weapon", h_remove_weapon}, {"draw_weapon", h_draw_weapon}, {"remove_all_weapons", h_remove_all_weapons}, {"create_world_marker", h_create_world_marker}, {"delete_world_marker", h_delete_world_marker}, {"set_player_outfit", h_set_player_outfit}, {"get_player_outfit", h_get_player_outfit},
+        {"nui_has_page", h_nui_has_page}, {"screenshot", h_screenshot}, {"spawn_ped", h_spawn_ped}, {"play_ped_anim", h_play_ped_anim}, {"start_effect", h_start_effect}, {"spawn_vehicle", h_spawn_vehicle}, {"give_weapon", h_give_weapon}, {"remove_weapon", h_remove_weapon}, {"draw_weapon", h_draw_weapon}, {"remove_all_weapons", h_remove_all_weapons}, {"create_world_marker", h_create_world_marker}, {"delete_world_marker", h_delete_world_marker}, {"set_player_outfit", h_set_player_outfit}, {"get_player_outfit", h_get_player_outfit},
         {"get_player_outfit_now", readOutfit<false>}, {"get_player_outfit_components", readOutfit<true>}, {"spawn_result", h_spawn_result}, {"spawn_object", h_spawn_object}, {"object_result", h_object_result}, {"model_key", h_model_key},
         {"delete_entity", h_delete_entity}, {"entity_screen", h_entity_screen}, {"pause_menu", h_pause_menu}, {"press_phone", h_press_phone}, {"phone_pose", h_phone_pose}, {"press_game_key", h_press_game_key}, {"page_texture", h_page_texture}, {"dui_create", h_dui_create}, {"dui_destroy", h_dui_destroy}, {"dui_available", h_dui_available}, {"dui_url", h_dui_url}, {"dui_message", h_dui_message}, {"dui_mouse", h_dui_mouse}, {"dui_texture", h_dui_texture}, {"dui_texture_clear", h_dui_texture_clear}, {"page_texture_copies", h_page_texture_copies}, {"page_texture_info", h_page_texture_info}, {"page_texture_pause", h_page_texture_pause}, {"page_texture_clear", h_page_texture_clear}, {"block_pause", h_block_pause}, {"open_frontend", h_open_frontend}, {"ground_z", h_ground_z}, {"entity_model", h_entity_model}, {"entity_model_name_hash", h_entity_model_name_hash},
         {"loaded_vehicle_models", h_loaded_vehicle_models},
@@ -4169,14 +4243,14 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
     lua_pushvalue(L, -1);
     int hostRef = luaL_ref(L, LUA_REGISTRYINDEX);  // the prelude takes __host away; the second layer gets it again
     lua_setglobal(L, "__host");
-    if (luaL_loadbuffer(L, kPreludeLua, strlen(kPreludeLua), "@vimp/prelude.lua") != LUA_OK || lua_pcall(L, 0, 0, 0) != LUA_OK) {
+    if (luaL_loadbuffer(L, kPreludeLua, strlen(kPreludeLua), "@vimp/prelude.lua") != LUA_OK || script_watch::call(L, 0, 0) != LUA_OK) {
         reportError(name, std::string("prelude: ") + (lua_tostring(L, -1) ? lua_tostring(L, -1) : "?"));
         lua_close(L);
         return false;
     }
     lua_rawgeti(L, LUA_REGISTRYINDEX, hostRef);
     lua_setglobal(L, "__host");
-    if (luaL_loadbuffer(L, kPreludeCompatLua, strlen(kPreludeCompatLua), "@vimp/prelude_compat.lua") != LUA_OK || lua_pcall(L, 0, 0, 0) != LUA_OK) {
+    if (luaL_loadbuffer(L, kPreludeCompatLua, strlen(kPreludeCompatLua), "@vimp/prelude_compat.lua") != LUA_OK || script_watch::call(L, 0, 0) != LUA_OK) {
         reportError(name, std::string("prelude_compat: ") + (lua_tostring(L, -1) ? lua_tostring(L, -1) : "?"));
         lua_close(L);
         return false;
@@ -4190,7 +4264,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         lua_rawgeti(L, LUA_REGISTRYINDEX, hostRef);
         lua_setglobal(L, "__host");
         if (luaL_loadbuffer(L, kPreludeRuntimesLua, strlen(kPreludeRuntimesLua), "@vimp/prelude_runtimes.lua") != LUA_OK ||
-            lua_pcall(L, 0, 0, 0) != LUA_OK) {
+            script_watch::call(L, 0, 0) != LUA_OK) {
             reportError(name, std::string("prelude_runtimes: ") + (lua_tostring(L, -1) ? lua_tostring(L, -1) : "?"));
             lua_pop(L, 1);
             lua_pushnil(L);
@@ -4343,7 +4417,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         lua_getglobal(L, "__vimp_load");
         lua_pushlstring(L, f->second.data(), f->second.size());
         lua_pushstring(L, chunkName.c_str());
-        if (lua_pcall(L, 2, 2, 0) != LUA_OK || lua_isnil(L, -2)) {
+        if (script_watch::call(L, 2, 2) != LUA_OK || lua_isnil(L, -2)) {
             reportError(name, lua_tostring(L, -1) ? lua_tostring(L, -1) : "?");
             lua_pop(L, 2);
             continue;
@@ -4354,7 +4428,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         lua_insert(L, -2);
         const int64_t t0 = qpcNow();
         const size_t depth = g_prof.on() ? g_prof.enter(name, "load [" + path + "]", profNow()) : prof::kOff;
-        const int ran = lua_pcall(L, 1, 0, 0);
+        const int ran = script_watch::call(L, 1, 0);
         if (depth != prof::kOff) g_prof.leave(depth, profNow());
         charge(raw, t0);
         if (ran != LUA_OK) {
@@ -4425,6 +4499,7 @@ void stopResource(const std::string& nameIn) {
     native_interactions::resourceStopped(name.c_str());
     if (g_env.bodyResourceStopped) g_env.bodyResourceStopped(name);
     if (g_env.vehicleJobsResourceStopped) g_env.vehicleJobsResourceStopped(name);
+    if (g_env.effectsResourceStopped) g_env.effectsResourceStopped(name);
     if (g_env.pedsResourceStopped) g_env.pedsResourceStopped(name);  // last: nothing of it holds them any more
     g_colshapes.resourceStopped(name);
     if (name == g_voiceOwner) {  // its voice goes with it: no resource drives voice, the microphone closes
@@ -4704,7 +4779,13 @@ void onBlob(uint8_t kind, const std::vector<uint8_t>& body) {
     }
     case KIND_EVENT: {
         std::string name;
-        if (takeStr(p, n, name)) dispatch(name, std::string(reinterpret_cast<const char*>(p), n), kFromServer, true, nullptr);
+        if (!takeStr(p, n, name)) break;
+        const std::string args(reinterpret_cast<const char*>(p), n);
+        if (name == playerorder::kEvent) {
+            if (g_env.playerOrder) g_env.playerOrder(args);
+            break;
+        }
+        dispatch(name, args, kFromServer, true, nullptr);
         break;
     }
     case KIND_HELLO_LATENT:

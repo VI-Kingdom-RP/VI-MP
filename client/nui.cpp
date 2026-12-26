@@ -48,6 +48,7 @@ enum : uint8_t {
     FROM_GAME_VIEW = 18,  // first local game view request, shared section named after the helper PID
     TO_ZINDEX = 19,
     TO_RAW_ROUTE = 20,
+    TO_GOODBYE = 21,  // for the server once this process is gone; a helper older than it ignores it
     // CreateDui (cli/src/dui.rs); a helper older than it ignores them
     TO_DUI_OPEN = 50,
     TO_DUI_CLOSE = 51,
@@ -56,7 +57,7 @@ enum : uint8_t {
     TO_DUI_MOUSE = 54,
     FROM_DUI_SURFACE = 55,  // number, picture section, width, height, frame event
     FROM_DUI_FAILED = 56,   // number, why
-    FROM_MEDIA_ASK = 40,  // the microphone and the webcam (nui_media.h)
+    FROM_MEDIA_ASK = 40,  // the microphone, the webcam and the local network (nui_media.h)
     TO_MEDIA_ANSWER = 41,
     FROM_MEDIA_LIVE = 42,
     TO_MEDIA_REVOKE = 43,
@@ -81,6 +82,7 @@ size_t g_outOff = 0, g_inOff = 0;  // read cursors: O(N) drain instead of O(N^2)
 ResourceStartup* g_startup = nullptr;
 std::set<std::string> g_pages;
 std::map<std::string, std::set<std::string>> g_rawRoutes;
+std::string g_byeTo, g_byePort, g_bye;  // goodbye
 std::set<std::string> g_personal;  // the player's own pages shown
 struct Dui {
     uint32_t id = 0;  // 0: free
@@ -249,7 +251,8 @@ std::string preferredHelper() {
 bool spawnHelper(const std::string& executable, HWND game, uint16_t port, bool off) {
     const std::string cmd = "\"" + executable + "\" nui --port " + std::to_string(port)
         + " --hwnd " + std::to_string(reinterpret_cast<uintptr_t>(game))
-        + " --pid " + std::to_string(GetCurrentProcessId()) + (g_ingameWanted ? " --surface" : "");
+        + " --pid " + std::to_string(GetCurrentProcessId()) + (g_ingameWanted ? " --surface" : "")
+        + (g_media.ownNetwork() ? " --own-network" : "");
     const auto path = windowsPath(executable);
     const auto text = windowsPath(cmd);
     if (path.empty() || text.empty()) return false;
@@ -283,6 +286,7 @@ bool spawnHelper(const std::string& executable, HWND game, uint16_t port, bool o
     const std::string enabled = "1";
     for (const auto& [res, routes] : g_rawRoutes)
         for (const auto& route : routes) frame(TO_RAW_ROUTE, {&res, &route, &enabled});
+    if (!g_bye.empty()) frame(TO_GOODBYE, {&g_byeTo, &g_byePort, &g_bye});
     log(std::string("started the page window: ") + cmd);
     return true;
 }
@@ -571,6 +575,13 @@ void message(const std::string& res, const std::string& json) {
     frame(TO_MESSAGE, {&res, &json});
 }
 
+void goodbye(const std::string& server, uint16_t port, const std::string& datagram) {
+    g_byeTo = server;
+    g_byePort = std::to_string(port);
+    g_bye = datagram;
+    if (g_proc && !g_failed) frame(TO_GOODBYE, {&g_byeTo, &g_byePort, &g_bye});
+}
+
 void zIndex(const std::string& res, int32_t value) {
     if (g_failed || !g_pages.count(res)) return;
     const std::string layer = std::to_string(value);
@@ -761,9 +772,10 @@ void poll(const std::function<void(const std::string&, const std::string&, const
             }
         } else if (kind == FROM_MEDIA_ASK) {
             std::string id, res, what;
-            if (takeField(p, n, id) && takeField(p, n, res) && takeField(p, n, what) && (what == "mic" || what == "cam")) {
+            if (takeField(p, n, id) && takeField(p, n, res) && takeField(p, n, what)) {
                 const uint32_t request = static_cast<uint32_t>(strtoul(id.c_str(), nullptr, 10));
-                if (g_pages.count(res)) g_media.ask(request, res, what == "mic" ? nui_media::Kind::Mic : nui_media::Kind::Cam, GetTickCount64());
+                nui_media::Kind device;
+                if (g_pages.count(res) && nui_media::parse(what, device)) g_media.ask(request, res, device, GetTickCount64());
             }
         } else if (kind == FROM_MEDIA_LIVE) {
             std::string res, mic, cam;
