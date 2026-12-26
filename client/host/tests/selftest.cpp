@@ -115,10 +115,36 @@ void tracerTests() {
     g_natives.erase(0x1111);
 }
 
+// hold_threads.h: which threads MinHook gets to stop.
+void holdTests() {
+    HANDLE quit = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    DWORD id = 0;
+    HANDLE thread = CreateThread(nullptr, 0, [](LPVOID e) -> DWORD { return WaitForSingleObject(e, INFINITE); }, quit, 0, &id);
+    auto gets = [&] {
+        HANDLE h = vimpOpenThreadToHold(THREAD_SUSPEND_RESUME | THREAD_QUERY_INFORMATION, FALSE, id);
+        if (h) CloseHandle(h);
+        return h != nullptr;
+    };
+    auto self = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+    auto nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(self + reinterpret_cast<IMAGE_DOS_HEADER*>(self)->e_lfanew);
+    expect(gets(), "hold: every thread when no image was given");
+    vimpHoldOnly(self, nt->OptionalHeader.SizeOfImage);
+    expect(gets(), "hold: a thread that starts in the image");
+    vimpHoldOnly(GetModuleHandleW(L"ntdll.dll"), 0x1000);
+    expect(!gets(), "hold: not a thread that starts elsewhere");
+    vimpHoldOnly(nullptr, 0);
+    expect(gets(), "hold: every thread again");
+    SetEvent(quit);
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+    CloseHandle(quit);
+}
+
 }  // namespace
 
 int run(int argc, wchar_t** argv) {
     parserTests();
+    holdTests();
     tracerTests();
     if (argc >= 2) {
         g_base = reinterpret_cast<uint8_t*>(LoadLibraryExW(argv[1], nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE)) - 2;

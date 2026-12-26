@@ -56,8 +56,11 @@ if(NOT minhook_POPULATED)
 endif()
 add_library(minhook STATIC
   "${minhook_SOURCE_DIR}/src/buffer.c" "${minhook_SOURCE_DIR}/src/hook.c" "${minhook_SOURCE_DIR}/src/trampoline.c"
-  "${minhook_SOURCE_DIR}/src/hde/hde64.c")
+  "${minhook_SOURCE_DIR}/src/hde/hde64.c" host/hold_threads.c)
 target_include_directories(minhook PUBLIC "${minhook_SOURCE_DIR}/include")
+# MinHook asks host/hold_threads.h which threads it may stop.
+set_source_files_properties("${minhook_SOURCE_DIR}/src/hook.c" PROPERTIES
+  COMPILE_DEFINITIONS VIMP_MINHOOK_SOURCE COMPILE_OPTIONS "/FI${CMAKE_CURRENT_SOURCE_DIR}/host/hold_threads.h")
 set(HOST_PARTS host/overlay.cpp host/console.cpp host/trace.cpp host/input.cpp host/spawn.cpp)
 add_library(vimp_host STATIC host/core.cpp ${HOST_PARTS})
 target_link_libraries(vimp_host PUBLIC minhook psapi)

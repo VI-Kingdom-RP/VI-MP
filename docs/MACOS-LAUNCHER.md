@@ -56,9 +56,13 @@ Graphics are WinMac's: its script's defaults and what F10 saved. The launcher's 
 settings are for VODKA and are hidden with WinMac; what is chosen in WinMac.app's own Settings page is not read.
 Its shader cache is shared, not copied.
 
-**Not tried in the game yet.** The launch, the folders and the file report were written from WinMac's source
-(`1e07684`, 2026-12-26) and checked with offline tests. Expect at least the open points of
-[the list below](#seen-in-play-and-what-is-still-open) about VI:MP's own chat and status bar under Wine.
+**Not playable yet.** Tried on 2026-12-26 on an Apple M5 Pro (macOS 27.0.1, WinMac 0.1.18). With these settings and
+no VI:MP the game was in the world 42 s after the start. With VI:MP the world never finished loading: client 0.3.9
+stopped before its script began, and 0.3.10-beta.2 joined the server but its models never streamed in. Suspected, not
+proven: each hook stopped every thread of the process, WinMac's too, which WinMac itself avoids because it can leave
+a lock of Wine's held for good. Under WinMac the client now stops only the game's own threads
+(`client/host/hold_threads.h`). Expect also the open points of [the list below](#seen-in-play-and-what-is-still-open)
+about VI:MP's own chat and status bar under Wine.
 
 For an offline beta.8 compatibility package, supply the official beta.8 Windows ZIP:
 

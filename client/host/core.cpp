@@ -17,6 +17,7 @@
 #include <xinput.h>
 
 #include "MinHook.h"
+#include "hold_threads.h"
 #include "internal.h"
 #include "native_lock.h"
 #include "host.h"
@@ -106,7 +107,8 @@ IMAGE_NT_HEADERS64* ntOf(uint8_t* base) {
 // <layer>-image-<hash>[-p<hash>].dll, relocated; the game is by far the largest. VIctory and its forks
 // (foxhound, ...) name them victory-image-*, darner darner-image-*, larp (CNF) larp-image-*, WinMac winmac-image-*. Layers rename
 // them, so the game is also known by content: its CodeView record names game_scarlett_master.pdb.
-const wchar_t* const kImagePrefixes[] = {L"victory-image-", L"darner-image-", L"larp-image-", L"winmac-image-"};
+const wchar_t kWinMacImage[] = L"winmac-image-";
+const wchar_t* const kImagePrefixes[] = {L"victory-image-", L"darner-image-", L"larp-image-", kWinMacImage};
 wchar_t g_imageName[MAX_PATH] = L"";  // the module the game image was found as, for the log
 
 bool namesGamePdb(uint8_t* base) {
@@ -521,6 +523,10 @@ DWORD WINAPI startThread(void*) {
     g_frameCount = reinterpret_cast<Handler>(frames->second);
     g_thisThread = reinterpret_cast<Handler>(thread->second);
     void* target = ped->second;
+    if (_wcsnicmp(g_imageName, kWinMacImage, wcslen(kWinMacImage)) == 0) {
+        vimpHoldOnly(g_base, ntOf(g_base)->OptionalHeader.SizeOfImage);
+        hostLog("WinMac: a hook stops only the game's own threads");
+    }
     MH_STATUS st = MH_Initialize();
     if (st != MH_OK) { hostLog("MinHook did not start (%s): VI:MP stays off", MH_StatusToString(st)); return 0; }
     st = MH_CreateHook(target, reinterpret_cast<void*>(&hkPlayerPedId), reinterpret_cast<void**>(&g_origPlayerPedId));
