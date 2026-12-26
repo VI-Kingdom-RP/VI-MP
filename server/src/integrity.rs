@@ -2,7 +2,7 @@
 //!
 //! A client that says HELLO_INTEGRITY reports the files of its game process (KIND_INTEGRITY, `vimp_proto::blob`):
 //! every .asi / .dll / .exe in the mods folder, and every module loaded from outside Windows' own folder, each with
-//! its SHA-256. The server compares the client's own files (vimp.asi, the loader, and the ViceHook.dll of clients up to 0.3.x) with the hashes of
+//! its SHA-256. The server compares the client's own files (vimp.asi, vimp_stream.dll, the loader, and the ViceHook.dll of clients up to 0.3.x) with the hashes of
 //! the release the client says it is (SHA256SUMS.txt of that release on GitHub, or a file the owner put beside
 //! server.cfg), and refuses anything else in mods and any unsigned module loaded from elsewhere, unless server.cfg
 //! allows it (`vimp_allowed_files`). `vimp_blocked_files` refuses a file wherever it is.
@@ -31,7 +31,7 @@ use vimp_proto::blob::{IntegrityFile, FILE_LOADED, FILE_SIGNED, FILE_UNREAD, PLA
 pub const PUTS_OUT: bool = false;
 
 /// The client's own files, by the name they have in the game (lower case). ViceHook.dll: clients up to 0.3.x have it.
-pub const CLIENT_FILES: [&str; 3] = ["vimp.asi", "vicehook.dll", "xinput1_4.dll"];
+pub const CLIENT_FILES: [&str; 4] = ["vimp.asi", "vimp_stream.dll", "vicehook.dll", "xinput1_4.dll"];
 /// A client of this server's version or newer has this long after it joined to send its first report.
 pub const REPORT_MS: u64 = 120_000;
 /// How long an answer about a release is used before it is asked again (a release's files can be replaced).
@@ -114,9 +114,9 @@ pub fn parse_sums(text: &str) -> Option<Official> {
         let Some((hash, path)) = line.trim().split_once(char::is_whitespace) else { continue };
         let Some(h) = hex32(&hash.to_ascii_lowercase()) else { continue };
         let path = path.trim().replace('\\', "/").to_lowercase();
-        // The release's own copies only: vimp.asi and ViceHook.dll at its root, the loader in loader/.
+        // The release's own copies only: vimp.asi, vimp_stream.dll and ViceHook.dll at its root, the loader in loader/.
         let name = match path.as_str() {
-            "vimp.asi" | "vicehook.dll" => path.as_str(),
+            "vimp.asi" | "vimp_stream.dll" | "vicehook.dll" => path.as_str(),
             "loader/xinput1_4.dll" => "xinput1_4.dll",
             _ => continue,
         };
@@ -269,8 +269,10 @@ pub fn judge(files: &[IntegrityFile], version: &str, official: &Official, lists:
             v.problems.push(format!("{} ({}) is blocked by this server", f.name, short_hash(f)));
             continue;
         }
-        let is_client = CLIENT_FILES.contains(&f.name.as_str()) && f.place != PLACE_OTHER;
-        if f.name == "vimp.asi" && f.place == PLACE_MODS && f.flags & FILE_LOADED != 0 {
+        // The release's own file, byte for byte, is ours wherever it was loaded from: some layers load mods from a copy.
+        let ours = matches!(official, Official::Known(m) if f.flags & FILE_UNREAD == 0 && m.get(&f.name).is_some_and(|hs| hs.contains(&f.sha256)));
+        let is_client = CLIENT_FILES.contains(&f.name.as_str()) && (f.place != PLACE_OTHER || ours);
+        if f.name == "vimp.asi" && (f.place == PLACE_MODS || ours) && f.flags & FILE_LOADED != 0 {
             has_client = true;
         }
         if lists.allowed.iter().any(|r| r.fits(f)) {
@@ -279,9 +281,8 @@ pub fn judge(files: &[IntegrityFile], version: &str, official: &Official, lists:
         }
         if is_client {
             match official {
-                Official::Known(m) => {
-                    let fits = f.flags & FILE_UNREAD == 0 && m.get(&f.name).is_some_and(|hs| hs.contains(&f.sha256));
-                    if fits {
+                Official::Known(_) => {
+                    if ours {
                         own += 1;
                     } else {
                         v.problems.push(format!("{} ({}) is not the file of VI:MP {version}", f.name, short_hash(f)));
@@ -491,6 +492,21 @@ mod tests {
             assert!(v.ok(), "{}: {:?}", b.name, v.problems);
             assert!(!v.notes.iter().any(|n| n.contains("not judged")), "{}: {:?}", b.name, v.notes);
         }
+    }
+
+    /// As the servers' logs show it: vimp_stream.dll in mods, and vimp.asi loaded from outside the layer's folders.
+    #[test]
+    fn the_releases_own_files_are_ours_wherever_they_are() {
+        let sums = format!("{}  vimp.asi\n{}  vimp_stream.dll\n", hex(&[1; 32]), hex(&[4; 32]));
+        let release = parse_sums(&sums).unwrap();
+        let f = vec![file(PLACE_OTHER, FILE_LOADED, 1, "vimp.asi"), file(PLACE_MODS, FILE_LOADED, 4, "vimp_stream.dll")];
+        let v = judge(&f, "1.0.0", &release, &Lists::default(), true);
+        assert!(v.ok(), "{:?}", v.problems);
+        // Changed ones are not.
+        let f = vec![file(PLACE_OTHER, FILE_LOADED, 9, "vimp.asi"), file(PLACE_MODS, FILE_LOADED, 9, "vimp_stream.dll")];
+        let v = judge(&f, "1.0.0", &release, &Lists::default(), true);
+        assert_eq!(v.problems.len(), 3, "{:?}", v.problems);
+        assert!(v.problems.iter().any(|p| p.starts_with("vimp_stream.dll") && p.contains("is not the file of")));
     }
 
     #[test]

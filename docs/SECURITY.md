@@ -338,7 +338,7 @@ and of the modules loaded into the game from outside Windows' own folder, and wh
 signature on each. Nothing is sent to a server that does not ask, and nothing else is read: no other folders, no
 list of running programs, no file contents.
 
-The server compares VI:MP's own three files with the hashes of the release the game says it is, and refuses other
+The server compares VI:MP's own files (`vimp.asi`, `vimp_stream.dll`, the loader) with the hashes of the release the game says it is, wherever they were loaded from, and refuses other
 programs in mods (a trainer, another menu) and unsigned DLLs loaded from outside the game layer's folders, unless
 its owner allowed them (`vimp_allowed_files`). The layer's folders are its own folder with everything under it and
 its cache: larp and its forks load the game itself from there, as unsigned DLLs they prepare on the player's PC.
