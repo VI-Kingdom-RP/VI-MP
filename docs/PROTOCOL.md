@@ -770,7 +770,9 @@ has (`proto/src/card.rs`, `client/joincard.h`, `server/src/deferral.rs`). A CARD
 
 A player kicked or banned (`kick`, `ban`, DropPlayer, TempBanPlayer) is sent REFUSE and dropped; for 30 s its
 PINGs, and a HELLO of the same session, are answered with that REFUSE again, in case the first was lost. A banned
-client's HELLO is answered with REFUSE. A client refused sends no more HELLOs. The short reason fits what an
+client's HELLO is answered with REFUSE. A client refused sends no more HELLOs, and one refused
+while it plays leaves at once and shows the reason (up to 0.3.10-beta.2 it stayed in the world for 8 s of silence
+first). The short reason fits what an
 older client reads (32 bytes); the whole one follows it.
 
 A client that sees `vimpChat.commandFallback: true` in `/info.json` can ask about an unknown slash

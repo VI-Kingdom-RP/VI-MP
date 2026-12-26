@@ -3627,7 +3627,8 @@ void applySnapshotEntries(const std::vector<wire::QuantEntry>& entries, uint64_t
 
 void onDatagram(const uint8_t* b, size_t n, uint64_t now) {
     if (n < 3 || b[0] != 'V' || b[1] != 'M') return;
-    if (g_leftByChoice) return;  // the server is well and what it sent before our BYE still comes: nothing of it is ours
+    // We left, or were put out: the server is well and what it sent before still comes. Nothing of it is ours.
+    if (g_leftByChoice || g_lost.out) return;
     std::vector<uint8_t> unwrapped;
     if (b[2] == TOKEN_WRAP) {
         uint32_t tok = 0;
@@ -3812,7 +3813,9 @@ void onDatagram(const uint8_t* b, size_t n, uint64_t now) {
             const size_t len = r.get<uint16_t>();
             if (len && len <= r.n && len <= 512) why.assign(reinterpret_cast<const char*>(r.p), len);
         }
-        if (r.ok && g_refused != why) logf("refused: %s", why.c_str());
+        if (!r.ok) break;
+        if (why.empty()) why = "The server gave no reason.";  // empty would mean not refused, and we would join again
+        if (g_refused != why) logf("refused: %s", why.c_str());
         g_refused = why;
         g_connecting.clear();
         break;
@@ -10496,14 +10499,17 @@ const char* scriptPedAnim(Entity ped, const scriptpeds::Anim& a) {
 
 // conn_lost: the countdown ran out. A BYE (the server would drop us anyway), the other players' copies taken away, our
 // lanes reset; no more HELLOs (g_lost.dropped).
-// Also the pause menu's Disconnect (g_leftByChoice).
+// Also the pause menu's Disconnect (g_leftByChoice), and the server putting us out (g_lost.out: it has dropped us
+// already, so no BYE).
 void netDisconnect(uint64_t now) {
     if (g_leftByChoice)
         logf("net: disconnected: the player left the server");
+    else if (g_lost.out)
+        logf("net: disconnected: the server put us out (%s)", g_refused.c_str());
     else
         logf("net: the server sent nothing for %llu s: disconnected%s", (unsigned long long)((now - g_lastHeard) / 1000),
              " (join again from the launcher)");
-    sendMsg(Writer(BYE));
+    if (!g_lost.out) sendMsg(Writer(BYE));
     for (auto it = g_remotes.begin(); it != g_remotes.end();) {
         if (it->first == kMirrorId) { ++it; continue; }
         deletePed(it->second);
@@ -11038,6 +11044,8 @@ void tickBody() {
     g_step = "personal";
     personalStep(me, now);
 
+    // The server put us out while we play: leave now. The join screen says why (g_refused), and no HELLO goes out.
+    if (g_lost.putOut(g_myId >= 0, !g_refused.empty())) netDisconnect(now);
     // The server dropped us (a long stall: a ped being made waits up to 300 frames) or restarted: join again.
     if (g_myId >= 0 && g_lastFromServer && now - g_lastFromServer > 8000) {
         logf("the server has sent nothing for %llu s: joining again", (unsigned long long)((now - g_lastFromServer) / 1000));
