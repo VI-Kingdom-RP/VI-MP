@@ -40,6 +40,8 @@ mod runtime;
 mod update;
 mod update_health;
 #[cfg(windows)]
+mod ingame;
+#[cfg(windows)]
 mod nui;
 #[cfg(windows)]
 mod nui_surface;
@@ -2343,6 +2345,12 @@ fn main() -> ExitCode {
         // Started by vimp.asi for resource pages (cli/src/nui.rs); not for people.
         #[cfg(windows)]
         "nui" => match nui::run(&a.0) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => fail(e),
+        },
+        // Started by vimp.asi for the launcher's page in the game (cli/src/ingame.rs); not for people.
+        #[cfg(windows)]
+        "ingame" => match ingame::run(&a.0) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => fail(e),
         },

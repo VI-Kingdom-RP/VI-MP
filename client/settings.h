@@ -1,6 +1,11 @@
 // settings.h: the in-game settings menu, and settings that change while playing.
 //
-// menu_key (F2 by default; Esc is the game's own menu) opens it: up and down choose a row, left and right
+// menu_key (F2 by default; Esc is the game's own menu) opens the launcher's page in the game (launcherpage.h), which has
+// these settings and the servers. This menu is Shift + menu_key: the resources' own settings, who may use the microphone
+// and the webcam, and the debug switches are only here. It is also what menu_key opens when the page cannot run, and
+// when a page of a resource asks for the microphone or the webcam.
+//
+// Up and down choose a row, left and right
 // (or Enter) change it, Esc or menu_key close it. A pad works too: the D-pad, A and B. A change shows at
 // once and is written to vimp.ini.
 //
@@ -231,7 +236,7 @@ void keyRows(std::vector<Opt>& o) {
     o.push_back(keyOpt("chat_key", "Open the chat", "Enter, or a letter if you prefer.", &ui::g_chatKey, {"Enter", "T", "Y", "U"}));
     o.push_back(keyOpt("players_key", "Player list", "Shows and hides the list of players.", &ui::s.listKey, {"F3", "F1", "F12", "P"}));
     o.push_back(keyOpt("voice_key", "Push to talk", "Held to talk, when Talk is push to talk.", &g_cfg.voiceKey, {"N", "CAPSLOCK", "LALT", "B", "Z"}));
-    o.push_back(keyOpt("menu_key", "This menu", "Opens and closes these settings.", &g_menuKey, {"F2", "F1", "F12"}));
+    o.push_back(keyOpt("menu_key", "VI:MP in the game", "Opens the launcher here; with Shift, this menu.", &g_menuKey, {"F2", "F1", "F12"}));
     o.push_back(keyOpt("debug_key", "Debug panel", "Shows and hides the debug panel, when it is on.", &g_cfg.debugKey, {"F11", "F12", "F1"}));
     o.push_back(keyOpt("scoreboard_key", "Scoreboard", "Held to show the scoreboard.", &g_cfg.scoreboardKey, {"F4", "F1", "F12", "none"}));
     o.push_back(keyOpt("map_key", "Minimap", "Brings the game's minimap up for a few seconds.", &g_cfg.mapKey, {"DOWN", "UP", "LEFT", "RIGHT", "none"}));
@@ -670,6 +675,32 @@ void openMenu(int page) {
     if (page == kServers && (!lobby::g_readAt || GetTickCount64() - lobby::g_readAt > 60000)) lobby::refresh();
 }
 
+// The launcher's page, or this menu when it cannot be shown.
+void openLauncher(uint64_t now) {
+    if (launcherpage::open(lobby::hostExe(), lobby::g_on ? std::string() : g_cfg.server, g_menuKey, now, [](const char* s) { logf("%s", s); })) {
+        if (launcherpage::state() == launcherpage::State::Opening) ui::notice("VI:MP", "Opening...", kit::kAqua);
+    } else {
+        openMenu(lobby::g_on ? kServers : 0);
+    }
+}
+
+// Every frame. Whether the page is open: the menu is not, and the game and the scripts get no input.
+bool launcherFrame(uint64_t now) {
+    const launcherpage::Step s = launcherpage::step(now);
+    if (!s.failed.empty()) openMenu(lobby::g_on ? kServers : 0);
+    if (s.join) lobby::joinFromPage(*s.join);
+    if (s.closed) {
+        // As close(): the game sees neither the end of the key that closed it nor that of a click.
+        const auto down = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
+        g_closingKey = down(VK_ESCAPE) ? VK_ESCAPE : down(g_menuKey) ? static_cast<DWORD>(g_menuKey) : 0;
+        g_holdFrames = 10;
+    }
+    if (launcherpage::state() != launcherpage::State::Open) return false;
+    ui::g_menuOpen = true;
+    vimp::gamehost::input::Active::blockForFrame(vimp::gamehost::input::FrameBlock::keyboardAndPadNavigation);
+    return true;
+}
+
 void onKey(const vimp::gamehost::input::KeyEvent& event) {
     const auto key = event.key;
     const bool wasDown = event.wasDown, isUp = event.isUp;
@@ -682,8 +713,11 @@ void onKey(const vimp::gamehost::input::KeyEvent& event) {
     }
     if (g_closingKey) return;
     if (!g_open) {
-        // Offline (lobby.h) it opens on the servers; in a server, on the settings as before.
-        if (static_cast<int>(key) == g_menuKey && !wasDown && !ui::g_typing && !ui::g_consoleOpen) openMenu(lobby::g_on ? kServers : 0);
+        if (static_cast<int>(key) != g_menuKey || wasDown || ui::g_typing || ui::g_consoleOpen) return;
+        const uint64_t now = GetTickCount64();
+        if (launcherpage::state() != launcherpage::State::Closed) launcherpage::close();  // pressed again before it came
+        else if ((GetKeyState(VK_SHIFT) & 0x8000) || nui::media().asking(now).id) openMenu(lobby::g_on ? kServers : 0);
+        else openLauncher(now);
         return;
     }
     int n = g_page == kServers ? static_cast<int>(serverRows().size()) + 1 : static_cast<int>(rows(g_page).size());
@@ -733,7 +767,7 @@ void mediaFrame() {
     if (a.id != asked) logf("nui: [%s] asks for %s (%s answers)", a.resource.c_str(), wanted(a).c_str(), keyName(g_menuKey).c_str());
     asked = a.id;
     const bool down = (GetAsyncKeyState(g_menuKey) & 0x8000) != 0;
-    if (down && !wasDown && !g_open && !g_closingKey && ((nui::keyboardTaken() && gameInFront()) || nui::helperFocused()) && !ui::g_typing && !ui::g_consoleOpen)
+    if (down && !wasDown && !g_open && !g_closingKey && launcherpage::state() == launcherpage::State::Closed && ((nui::keyboardTaken() && gameInFront()) || nui::helperFocused()) && !ui::g_typing && !ui::g_consoleOpen)
         openMenu(0);
     wasDown = down;
     if (!g_open || !g_forAsk) kit::mediaAsk({a.resource, wanted(a), keyName(g_menuKey), a.left});
@@ -760,8 +794,9 @@ void frame(uint64_t now) {
         }
     if (lobby::g_wantMenu) {
         lobby::g_wantMenu = false;
-        if (!g_open && !ui::g_typing && !ui::g_consoleOpen) openMenu(kServers);
+        if (!g_open && !ui::g_typing && !ui::g_consoleOpen) openLauncher(now);
     }
+    if (launcherFrame(now)) return;
     if (!g_open) {
         if (g_closingKey || g_holdFrames > 0) {
             vimp::gamehost::input::Active::blockForFrame(vimp::gamehost::input::FrameBlock::keyboardAndPadNavigation);

@@ -4824,7 +4824,7 @@ void tick() {
     // In-game mode the game stays in front: keys count unless a page holds the keyboard (without keepInput).
     static bool wasFocused = false;
     const bool front = gameFocused(), taken = g_env.keysTaken && g_env.keysTaken();
-    const bool gameKeys = nui::ingame() ? front && !nui::keyboardTaken()
+    const bool gameKeys = nui::ingame() || nuisurf::launcherShown() ? front && !nui::keyboardTaken()
                                          : front || (nui::focused() && nui::keepingInput() && nui::helperFocused());
     const bool focused = keyheld::steady(gameKeys && !taken, wasFocused);
     // Keep the existing key mappings' focus and stale-key rules unchanged. A

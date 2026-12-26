@@ -799,7 +799,7 @@ end)
 
 ### Resource settings in F2
 
-Client Lua can add personal preferences to the existing F2 menu:
+Client Lua can add personal preferences to the in-game settings menu (Shift + F2):
 
 ```lua
 local showPanel = true
@@ -1116,7 +1116,7 @@ Located in `<game-layer>\mods\vimp.ini` beside `vimp.asi` (see `client/vimp.ini.
 | `personal_pages` | `1` | `0` \| `1` | Enable/disable personal HUD pages from `resources.vimp.app`. |
 | `theme` | *(last installed)* | name \| `none` | Active personal UI color theme. |
 | `console` / `console_key` | `1` / `F8` | bool / key | Enable/key for the F8 developer console. |
-| `menu_key` | `F2` | key | In-game VI:MP settings menu key. |
+| `menu_key` | `F2` | key | Opens the launcher in the game; with Shift, the settings menu. |
 | `players_key` | `F3` | key | Player list key (the list is on while the server runs `playerlist`). |
 | `debug` / `debug_key` | `0` / `F11` | bool / key | Debug panel & test commands toggle/key. |
 | `prompt_debug` | `0` | `0` \| `1` | Log native prompt diagnostics and label hashes. |

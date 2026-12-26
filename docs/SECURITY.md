@@ -17,6 +17,7 @@ Everything below is checked against the source; file references are to this repo
 | `vimp.exe play` | the window, or you in a terminal | no (from the window) | puts the client into the game layer's `mods` folder and starts the layer (`cli/src/main.rs`) |
 | `vimp.exe mods-guard` | `vimp play`, only when another mod's file had to be set aside | no | waits until the game closes, then takes the client back out of `mods` and puts back any file it replaced; then exits. `vimp play` prints its pid and log path; it writes `mods-guard.log` beside `config.ini` (`cli/src/modguard.rs`) |
 | the game layer (`larp.exe`, `vodka.exe`, `victory.exe`...) | `vimp play` | its own | the program that runs the game; VI:MP starts it the way its own launcher would (`cli/src/runtime.rs`) |
+| `vimp.exe ingame` | `vimp.asi`, the first time you press F2 in the game | off the screen | the launcher's own page, drawn in the game ([below](#the-launchers-page-in-the-game)); it ends with the game (`cli/src/ingame.rs`, `client/launcherpage.cpp`) |
 | `vimp.exe servers --public --tsv` | `vimp.asi`, inside the game (F2 > Servers) | no | reads the public list and asks each server for players and ping, prints them and exits (`cli/src/main.rs`, `client/lobby.h`) |
 | `vimp.exe play <server> --after-pid <game>` | `vimp.asi`, when you pick a server in F2 | no | waits for that game to close, then starts it again on the server, as Connect does |
 | `vimp.exe nui` | `vimp.asi`, inside the game | a transparent page over the game | shows a server resource's HTML page (WebView2), talking to the game over a local-only socket (`cli/src/nui.rs`, `client/nui.cpp`) |
@@ -30,7 +31,7 @@ Every program VI:MP starts is one of these, started with ordinary user rights.
 - **`%APPDATA%\ViMP\`** (or beside `vimp.exe` if a `config.ini` is there, a portable copy): `config.ini` (your
   settings), `mods-installed.txt` (what `vimp play` put into a game, so it can be taken out), `mods-guard.log`, and
   `server\` (the Host server screen's `server.cfg`, its `resources\` and `server.log`).
-- **`%LOCALAPPDATA%\ViMP\`**: `webview\` and `nui\` (WebView2's own data for the window and the resource pages), and
+- **`%LOCALAPPDATA%\ViMP\`**: `webview\`, `webview-ingame\` and `nui\` (WebView2's own data for the window, its page in the game and the resource pages), and
   for VIctory-family layers a `<family>\...\data` folder, made once from the layer's, because VIctory refuses data
   inside its own folder.
 - **The game layer's folder**: `vimp.asi` in its `mods` folder. It stays there after the game
@@ -159,6 +160,21 @@ Nothing else is contacted: no analytics, no telemetry, no crash reporting, no ac
 - **Admin rights by name or address**: `identifier.vimp:<name>` is whatever name a player types, and
   `identifier.ip:<address>` is shared by everyone behind one router. The console warns when either is given a right.
   Use `identifier.license:<license>`.
+
+### The launcher's page in the game
+
+F2 shows the launcher's page over the game. That page can start programs, change settings and see your saved servers, so
+nothing of a server may reach it:
+
+- It runs in a program and a browser of its own (`vimp.exe ingame`, data folder `webview-ingame\`), apart from
+  `vimp.exe nui`, which has the resources' pages. They share no page, frame, storage or socket.
+- The game talks to it over two pipes that only the two of them hold: no port and no name another program or a page could
+  look for. It loads its own page from inside `vimp.exe` and refuses to go to any other address.
+- No native, event, export or command opens it, closes it or reads it. While it is open, keys and clicks go to it alone:
+  a focus or a cursor position a script asks for is kept until it closes, and the cursor's place is not told.
+- Screenshots and game views a resource asks for are taken before it is drawn, so they never have it.
+- Connect needs a second press there, and works only while the page is open. The game is restarted by the same
+  `vimp.exe play` as from the F2 menu.
 
 ### Who a player is (`license:`)
 

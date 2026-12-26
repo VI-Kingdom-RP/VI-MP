@@ -671,8 +671,11 @@ bool openSection(Renderer& r, const nuisurf::FrameView& v, uint64_t now) {
     const HANDLE fresh = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, name.c_str());
     if (!fresh) {
         const DWORD error = GetLastError();
-        if (!r.missing.retry(error == ERROR_FILE_NOT_FOUND, now))
-            failNow("cannot open " + v.section + " (error " + std::to_string(error) + ")");
+        if (!r.missing.retry(error == ERROR_FILE_NOT_FOUND, now)) {
+            const std::string why = "cannot open " + v.section + " (error " + std::to_string(error) + ")";
+            r.missing.mapped();
+            if (!nuisurf::dropLauncher(v.gen, why)) failNow(why);
+        }
         return false;
     }
     closeSection(r);
@@ -688,9 +691,16 @@ bool openSection(Renderer& r, const nuisurf::FrameView& v, uint64_t now) {
     }
     if (magic != nuisurf::kSurfaceMagic || ww != v.w || hh != v.h || !ww || !hh) {
         closeSection(r);
-        return failNow(v.section + " is not a page picture of the size announced"), false;
+        const std::string why = v.section + " is not a page picture of the size announced";
+        if (!nuisurf::dropLauncher(v.gen, why)) failNow(why);
+        return false;
     }
     r.gen = v.gen;
+    // A section shown before (the launcher's page was over it): its last picture is in the slot it was left with, and
+    // is drawn whole, also into the textures of the game that show a piece of it.
+    r.front = v.front;
+    r.taken = v.taken;
+    r.holeEpoch = pagetex::epoch() - 1;
     r.w = ww;
     r.h = hh;
     r.missing.mapped();
@@ -1075,8 +1085,8 @@ void drawFrame(IDXGISwapChain* sc, nuiprof::Sample* sample, uint32_t epoch) {
     if (holeEpoch != r.holeEpoch) {
         r.holeEpoch = holeEpoch;
         r.texNeedFull = true;
-        pagetex::picture(pixels, r.w, r.h, nuisurf::Rect{0, 0, static_cast<int32_t>(r.w), static_cast<int32_t>(r.h)});
-    } else if (slot >= 0) {
+        if (!v.launcher) pagetex::picture(pixels, r.w, r.h, nuisurf::Rect{0, 0, static_cast<int32_t>(r.w), static_cast<int32_t>(r.h)});
+    } else if (slot >= 0 && !v.launcher) {
         nuisurf::Rect d;
         std::memcpy(&d, r.view + nuisurf::kOffDirty + static_cast<size_t>(slot) * 16, 16);
         pagetex::picture(pixels, r.w, r.h, nuisurf::clampDirty(d, r.w, r.h));
@@ -1142,7 +1152,7 @@ void drawFrame(IDXGISwapChain* sc, nuiprof::Sample* sample, uint32_t epoch) {
         }
         copyRows(pixels, r.w * 4, c.mapped, page);
         nuisurf::Rect holes[pagetex::kSlots];
-        const int n = pagetex::holes(r.w, r.h, holes);
+        const int n = v.launcher ? 0 : pagetex::holes(r.w, r.h, holes);
         for (int i = 0; i < n; ++i)
             pagetex::punch(c.mapped, page.pitch, nuisurf::Rect{static_cast<int32_t>(page.x), static_cast<int32_t>(page.y),
                                                                static_cast<int32_t>(page.x + page.w), static_cast<int32_t>(page.y + page.h)}, holes[i]);

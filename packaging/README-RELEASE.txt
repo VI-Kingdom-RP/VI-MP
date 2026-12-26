@@ -62,7 +62,8 @@ Admin commands (the example server.cfg has the lines that give them to you, comm
   /players, /tp <id or name>, /bring <id or name>, /announce <text>, /kick, /ban, /unban, /banlist
 
 In game:
-  F2   settings menu (interface, chat, voice; changes are saved to vimp.ini at once)
+  F2   the launcher, inside the game: servers, resources, settings (Esc or F2 closes it)
+  Shift+F2  quick settings menu (interface, chat, voice; changes are saved to vimp.ini at once)
   F3   show/hide the player list
   Enter  text chat (Enter sends, Esc closes)
   N    hold to talk (voice chat; or "Open microphone" in F2). Bottom right shows TALKING, your mic level

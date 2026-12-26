@@ -396,9 +396,12 @@ bool ingame() { return g_ingame; }
             g_pages.size(), g_personal.size(), g_ingameWanted, g_ingame, nuiframe::draws()};
 }
 
-bool keyboardTaken() { return g_ingame && !g_kbSuspended && !g_focusRes.empty() && g_kb && !keepInputOf(g_focusRes); }
+// The launcher's page over the resources' (launcherpage.h) has both, whatever they hold.
+bool keyboardTaken() {
+    return nuisurf::launcherShown() || (g_ingame && !g_kbSuspended && !g_focusRes.empty() && g_kb && !keepInputOf(g_focusRes));
+}
 
-bool cursorTaken() { return !g_failed && !g_focusRes.empty() && g_cursor && !keepInputOf(g_focusRes); }
+bool cursorTaken() { return nuisurf::launcherShown() || (!g_failed && !g_focusRes.empty() && g_cursor && !keepInputOf(g_focusRes)); }
 
 void page(const std::string& res, const std::string& path, const std::map<std::string, std::string>& files) {
     start();
@@ -502,6 +505,7 @@ bool helperFocused() {
 bool cursorPosition(int& x, int& y) {
     x = 0;
     y = 0;
+    if (nuisurf::launcherShown()) return false;
     if (g_ingame) return nuisurf::cursorPos(x, y);
     POINT pt{};
     if (!GetCursorPos(&pt)) return false;
@@ -514,6 +518,7 @@ bool cursorPosition(int& x, int& y) {
 }
 
 bool setCursorLocation(float x, float y) {
+    if (nuisurf::launcherShown()) return false;
     if (g_ingame) return gameFocusedNow() && nuisurf::placeCursor(x, y);
     HWND fg = GetForegroundWindow();
     DWORD fgPid = 0;

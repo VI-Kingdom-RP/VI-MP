@@ -382,10 +382,24 @@ void setDrawInFrame(bool frame);
 // the first page opens, without starting a browser, a surface thread or an input hook.
 bool ensureFrame(std::string& why);
 
+// Whose picture is shown and who gets the input: the resources' pages (`vimp nui`), or the launcher's page over them
+// (launcherpage.h). One at a time and never mixed: while the launcher is shown the pages get no key, no click and no
+// focus, and what a resource asks for them meanwhile is kept and applied once the launcher is gone.
+enum class Source { Pages, Launcher };
+
 // FROM_SURFACE: the helper made a picture section (a new one for each size). The first call starts the thread
-// that shows it and the hook that takes the game's input.
-void open(const char* section, uint32_t w, uint32_t h, const char* frameEvent, const char* inputSection,
-          const char* inputEvent);
+// that shows it and the hook that takes the game's input. False: the launcher's input could not be opened (the
+// resources' pages say it with failed()).
+bool open(const char* section, uint32_t w, uint32_t h, const char* frameEvent, const char* inputSection,
+          const char* inputEvent, Source source = Source::Pages);
+// Shows the launcher's page (once it was open()ed), with the keyboard and the mouse, or gives both back to the
+// resources' pages and the game. `closeKey`: the key that asks to close it, kept from the page and the game.
+void showLauncher(bool on, int closeKey = 0);
+bool launcherShown();
+// closeKey was pressed since the last call.
+bool takeLauncherKey();
+// The launcher's picture is gone (its program ended): showLauncher(false) is due. Once for each time.
+bool launcherLost(std::string& why);
 void setFocus(const Focus& f, const std::string& page = {});
 keyheld::MotionFrame sampleMovement(unsigned bindings);
 // The cursor: 0 auto (Windows' cursor while the game shows it, else ours on the raw mouse), 1 always
@@ -411,6 +425,9 @@ struct FrameView {
     bool shown = false;                  // a page is open and the game's window is there
     std::string section;                 // the picture's section
     uint32_t w = 0, h = 0, gen = 0;      // its size and generation (0: none yet)
+    uint32_t front = 2;                  // the reader's slot this section was left with (noteFront)
+    bool taken = false;                  // ... and whether that slot has a picture
+    bool launcher = false;               // it is the launcher's page: no resource sees its pixels (page_texture.h)
     HWND game = nullptr;                 // the game's window
     bool cursor = false;                 // draw the page's cursor (a page holds the cursor, the game hides Windows')
     int cx = 0, cy = 0, cw = 1, ch = 1;  // where, in pixels of the client area (cw x ch)
@@ -420,6 +437,8 @@ void frameView(FrameView& v);
 // The triple buffer's reader slot (take()) now held for picture generation `gen`, so the overlay can carry on
 // from it if the frame drawing gives up.
 void noteFront(uint32_t gen, uint32_t front);
+// The section of generation `gen` cannot be opened. True: it was the launcher's, which alone is given up.
+bool dropLauncher(uint32_t gen, const std::string& why);
 // A line for vimp.log (any thread).
 void note(const std::string& line);
 

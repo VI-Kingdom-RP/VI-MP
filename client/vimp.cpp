@@ -106,6 +106,8 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "scriptpeds.h"
 #include "scriptvehiclejobs.h"
 #include "nui.h"
+#include "nui_surface.h"
+#include "launcherpage.h"
 #include "joincard.h"
 #include "joincard_html.h"  // kJoinCardHtml: client/joincard.html
 #include "loadscreen.h"
@@ -10980,6 +10982,8 @@ void tickBody() {
     if (lobby::g_on) {
         g_step = "lobby";
         console::step(now);
+        mouseblock::step(nui::cursorTaken(), scripts::gameMouseBlockedBy(), now);  // under the launcher's page
+        syscursor::step(now);
         lobby::draw(pausekeep::menuUp());
         pausemenu_rows::step(pausekeep::menuUp());
         pausemenu_rows::frame(now);
@@ -11031,7 +11035,7 @@ void tickBody() {
     pedbody::g_peds.step(now);
     native_prompts::tick();
     g_step = "voice";
-    voiceFrame(me, now, nui::ingame() ? gameInFront() && !nui::keyboardTaken()
+    voiceFrame(me, now, nui::ingame() || nuisurf::launcherShown() ? gameInFront() && !nui::keyboardTaken()
                                       : gameInFront() || (nui::focused() && nui::keepingInput() && nui::helperFocused()));
     g_step = "lips";
     lipsFrame(now);
@@ -12097,7 +12101,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         if (!reserved) keyfilter::restore();  // and GetAsyncKeyState's at user32 (phone_key)
         if (!reserved) mouseblock::restore();  // and GetRawInputData's and GetRawInputBuffer's
         if (!reserved) pausemenu::stop();  // the pause menu's two functions back
-        if (!reserved) nui::shutdown();  // and the page window goes
+        if (!reserved) launcherpage::shutdown();  // the launcher's page goes
+        if (!reserved) nui::shutdown();  // and the page window
         if (!reserved) syscursor::restore();  // after the pages: the cursor's functions at user32
         // Delete only this writer's marker, while it still owns the log file.
         if (g_ownLogMarker) DeleteFileA(g_sessionMark.c_str());
