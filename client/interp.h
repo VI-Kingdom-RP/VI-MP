@@ -40,19 +40,29 @@ inline void tangent(const float vel[3], const float secant[3], float out[3]) {
     for (int k = 0; k < 3; ++k) out[k] = ok ? vel[k] : secant[k];
 }
 
+// Whether the way from p0 to p1 in `spanS` seconds was travelled: short, or no longer than both ends' speeds make it (a
+// jet at 190 m/s goes 9.5 m in 50 ms, 19 in 100). Put somewhere else, at most one of the two poses says such a speed.
+inline bool stepOk(const float p0[3], const float v0[3], const float p1[3], const float v1[3], float spanS) {
+    float d2 = 0, a = 0, b = 0;
+    for (int k = 0; k < 3; ++k) {
+        d2 += (p1[k] - p0[k]) * (p1[k] - p0[k]);
+        a += v0[k] * v0[k];
+        b += v1[k] * v1[k];
+    }
+    const float slower = std::sqrt(std::min(a, b)), most = std::isfinite(slower) ? std::max(kMaxStepM, 1.5f * slower * spanS) : kMaxStepM;
+    return d2 <= most * most;
+}
+
 // Whether a span from p0 to p1 lasting `spanS` seconds may be drawn as a curve.
-inline bool hermiteOk(const float p0[3], const float p1[3], float spanS) {
-    if (!(spanS > 0.0f) || spanS > kMaxSpanS) return false;
-    float d2 = 0;
-    for (int k = 0; k < 3; ++k) d2 += (p1[k] - p0[k]) * (p1[k] - p0[k]);
-    return d2 <= kMaxStepM * kMaxStepM;
+inline bool hermiteOk(const float p0[3], const float v0[3], const float p1[3], const float v1[3], float spanS) {
+    return spanS > 0.0f && spanS <= kMaxSpanS && stepOk(p0, v0, p1, v1, spanS);
 }
 
 // The point and velocity at fraction f (0..1) of a span of `spanS` seconds from (p0, v0) to (p1, v1). false: the span
 // is not drawn as a curve (hermiteOk), out untouched.
 inline bool hermite(const float p0[3], const float v0[3], const float p1[3], const float v1[3], float spanS, float f,
                     float pos[3], float vel[3]) {
-    if (!hermiteOk(p0, p1, spanS)) return false;
+    if (!hermiteOk(p0, v0, p1, v1, spanS)) return false;
     if (f < 0) f = 0;
     if (f > 1) f = 1;
     float secant[3], m0[3], m1[3];
@@ -376,6 +386,84 @@ inline void turnOn(const float pos[3], const float vel[3], float rate, float dtS
     outVel[0] = vx * ca - vy * sa;
     outVel[1] = vx * sa + vy * ca;
     outVel[2] = vel[2];
+}
+
+// Where a car is and how it goes, from its poses of the last kSteadyS and not from its newest one alone. A pose is stamped
+// with the clock of the frame that read it, but the car had moved by the game's own step, which is not as long: at 33 ms
+// a frame a few ms of difference put its sent velocity (one frame's way over one frame's time) 5 to 30 % off. Carried on
+// for 160 ms at 45 m/s, the car was drawn a metre off and jumped back at each pose. Measured on a real drive on a
+// public server (1179 poses over 30 m/s, 160 ms past the newest): the point stepped 1.15 m at a pose (median) and 3.0 m
+// (one in ten); with this 0.3 m and 0.7 m. A straight line through the poses with their turn taken out, so a
+// steady bend is still a bend.
+struct Fix {
+    float ago = 0;  // s before the newest pose
+    float pos[3] = {}, vel[3] = {}, heading = 0;
+};
+constexpr float kSteadyS = 0.14f;     // s: the poses used
+constexpr float kSteadyGapS = 0.12f;  // s: poses farther apart than this were lost: those before are not used
+constexpr float kGrip = 12.0f;        // m/s^2: a car does not turn harder; a faster heading rate is a slide, not a bend
+constexpr size_t kSteadyMin = 3;
+
+// `f`: its poses, newest first. false (out untouched): too few, or it hit something: its newest pose as it is.
+inline bool steady(const Fix* f, size_t n, float pos[3], float vel[3], float& rate) {
+    size_t used = 0;
+    while (used < n && f[used].ago <= kSteadyS && (used == 0 || f[used].ago - f[used - 1].ago <= kSteadyGapS)) {
+        if (used && !stepOk(f[used].pos, f[used].vel, f[used - 1].pos, f[used - 1].vel, f[used].ago - f[used - 1].ago))
+            break;  // put somewhere else
+        ++used;
+    }
+    if (used < kSteadyMin) return false;
+    float mt = 0, mean[4] = {};
+    for (size_t i = 0; i < used; ++i) {
+        mt -= f[i].ago;
+        for (int k = 0; k < 3; ++k) mean[k] += f[i].pos[k] - f[0].pos[k];
+        mean[3] += std::remainder(f[i].heading - f[0].heading, kTwoPi);
+    }
+    mt /= used;
+    for (float& m : mean) m /= used;
+    float var = 0, slope[4] = {};
+    for (size_t i = 0; i < used; ++i) {
+        const float t = -f[i].ago - mt;
+        var += t * t;
+        for (int k = 0; k < 3; ++k) slope[k] += t * (f[i].pos[k] - f[0].pos[k] - mean[k]);
+        slope[3] += t * (std::remainder(f[i].heading - f[0].heading, kTwoPi) - mean[3]);
+    }
+    if (!(var > 1e-6f)) return false;
+    for (float& s : slope) s /= var;
+    const float speed = std::hypot(slope[0], slope[1]);
+    if (!std::isfinite(speed) || !std::isfinite(slope[2]) || !std::isfinite(slope[3])) return false;
+    // Both its newest poses far slower than the line: a crash. Its line would run on through the wall.
+    const float newest = std::max(std::hypot(f[0].vel[0], f[0].vel[1]), std::hypot(f[1].vel[0], f[1].vel[1]));
+    if (newest < 0.6f * speed && speed - newest > 3.0f) return false;
+    float w = slope[3];
+    if (std::fabs(w) > kMaxTurnRate) w = 0.0f;
+    const float most = kGrip / std::max(speed, 1.0f);
+    w = std::clamp(w, -most, most);
+    // The line's direction is the one of the middle of its poses: turned on to the newest.
+    const float a = -w * mt, ca = std::cos(a), sa = std::sin(a);
+    const float v[3] = {slope[0] * ca - slope[1] * sa, slope[0] * sa + slope[1] * ca, slope[2]};
+    // Where each pose says it is now, on that bend: their mean.
+    float at[3] = {};
+    for (size_t i = 0; i < used; ++i) {
+        const float t = -f[i].ago, turned = w * t;
+        float s, c;
+        if (std::fabs(turned) < 1e-4f) {
+            s = t;
+            c = 0.5f * w * t * t;
+        } else {
+            s = std::sin(turned) / w;
+            c = (1.0f - std::cos(turned)) / w;
+        }
+        at[0] += f[i].pos[0] - f[0].pos[0] - (v[0] * s - v[1] * c);
+        at[1] += f[i].pos[1] - f[0].pos[1] - (v[0] * c + v[1] * s);
+        at[2] += f[i].pos[2] - f[0].pos[2] - v[2] * t;
+    }
+    for (int k = 0; k < 3; ++k) {
+        pos[k] = f[0].pos[k] + at[k] / used;
+        vel[k] = v[k];
+    }
+    rate = w;
+    return true;
 }
 
 // A car `dtS` seconds past its newest pose: turning on (turnOn) up to `horizonS`, then braking to a stop in kCarBrakeS
