@@ -1029,7 +1029,7 @@ fn settings_json(ctx: &Ctx) -> String {
 /// The client's settings the in-game menu (F2) has too, with the client's defaults (chat, the player list, name
 /// tags and blips are not here: the server's resources decide them). The launcher writes them
 /// to the client's vimp.ini, and a running game picks the change up within a second.
-const GAME_SETTINGS: [(&str, &str); 35] = [
+const GAME_SETTINGS: [(&str, &str); 30] = [
     ("debug", "0"),
     ("tag_range", "150"),
     ("ui_scale", "1"),
@@ -1063,13 +1063,6 @@ const GAME_SETTINGS: [(&str, &str); 35] = [
     ("trace_csv", ""),
     // Advanced: the most car copies of other players made at once (client/vimp.cpp).
     ("car_copies_max", "256"),
-    // Advanced: tuning of how the copies of other players are ordered and told apart (client/vimp.cpp).
-    ("stand_heading_deg", "6"),
-    ("jump_turn_pause_ms", "300"),
-    ("order_budget", "16"),
-    ("jump_vz_air", "1.2"),
-    // Advanced: how far the head must drop below standing to confirm a crouch (client/crouch.h).
-    ("duck_drop_m", "0.28"),
 ];
 
 /// The client's vimp.ini (clientdata.rs); None while there is no game layer to play with.
@@ -1105,12 +1098,7 @@ fn check_game_setting(key: &str, value: &str) -> Result<String, String> {
         // Windows' endpoint ids ("{0.0.1.00000000}.{guid}"); "" is the default device.
         "voice_input_device" | "voice_output_device" if v.len() <= 300 && !v.chars().any(|c| c.is_control() || c == '[' || c == ']') => Ok(v.to_string()),
         "voice_input_device" | "voice_output_device" => Err(format!("{key}: not a device id")),
-        "stand_heading_deg" => range(0.0, 45.0),
-        "jump_turn_pause_ms" => range(0.0, 2000.0),
-        "order_budget" => range(0.0, 256.0),
-        "jump_vz_air" => range(0.5, 10.0),
         // client/vimp.cpp clamps it to 0.10-0.80.
-        "duck_drop_m" => range(0.1, 0.8),
         "chat_lines" if matches!(v.parse::<u32>(), Ok(1..=30)) => Ok(v.to_string()),
         "chat_lines" => Err(format!("chat_lines: {v} is not a number from 1 to 30")),
         "chat_lines_typing" if matches!(v.parse::<u32>(), Ok(1..=40)) => Ok(v.to_string()),
@@ -4096,18 +4084,6 @@ mod tests {
         assert!(check_game_setting("trace_level", "all").is_err());
         assert_eq!(check_game_setting("trace_snapshot_hz", "5"), Ok("5".into()));
         assert!(check_game_setting("trace_snapshot_hz", "50").is_err());
-        assert!(check_game_setting("stand_heading_deg", "6").is_ok());
-        assert!(check_game_setting("stand_heading_deg", "9999").is_err());
-        assert!(check_game_setting("jump_turn_pause_ms", "300").is_ok());
-        assert!(check_game_setting("jump_turn_pause_ms", "9999").is_err());
-        assert!(check_game_setting("order_budget", "16").is_ok());
-        assert!(check_game_setting("order_budget", "999").is_err());
-        assert!(check_game_setting("jump_vz_air", "1.2").is_ok());
-        assert!(check_game_setting("jump_vz_air", "50").is_err());
-        assert!(check_game_setting("jump_vz_air", "0.1").is_err());
-        assert!(check_game_setting("duck_drop_m", "0.28").is_ok());
-        assert!(check_game_setting("duck_drop_m", "0.05").is_err());
-        assert!(check_game_setting("duck_drop_m", "1").is_err());
         assert!(GAME_SETTINGS.iter().all(|(k, d)| check_game_setting(k, d).is_ok()));
         assert_eq!(check_game_setting("chat_lines", "7"), Ok("7".into()));
         assert!(check_game_setting("chat_lines", "0").is_err());

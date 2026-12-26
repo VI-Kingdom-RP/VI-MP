@@ -418,9 +418,17 @@ target_compile_options(look_test PRIVATE /W4 /EHsc /utf-8)
 add_executable(grime_test grime_test.cpp)
 target_compile_options(grime_test PRIVATE /W4 /EHsc /utf-8)
 
+# speech_test: the lines peds say (speech.h), no game.
+add_executable(speech_test speech_test.cpp)
+target_compile_options(speech_test PRIVATE /W4 /EHsc /utf-8)
+
 # typing_test: the typing dots on name tags (typing.h), no game.
 add_executable(typing_test typing_test.cpp)
 target_compile_options(typing_test PRIVATE /W4 /EHsc /utf-8)
+
+# wanted_test: a player's wanted stars for the others (wanted.h), no game.
+add_executable(wanted_test wanted_test.cpp)
+target_compile_options(wanted_test PRIVATE /W4 /EHsc /utf-8)
 
 # ride_test: standing on something that moves (ride.h), no game.
 add_executable(ride_test ride_test.cpp)
