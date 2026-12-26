@@ -669,6 +669,15 @@ function RebuildPlayerOutfit() end
 ---@param fn function #Handler receiving (...). May yield and return multiple values.
 function RegisterClientCallback(name, fn) end
 
+--- VI:MP extension: adds a clothing item of the server's own; no item of the game is replaced.
+--- Call it on every client, in a client script: the others see the item only when their game has it too. 'not ready' and 'unknown item' can pass while the game loads, so ask again. The item stays until the game closes; the same call again gives the same hash. Not yet tried in the game. Not defined in older clients.
+---@param name string #The new item's name, 1 to 64 of a-z, 0-9 and _: the name of its model, stream/addon/<name>.zdd.
+---@param like integer #The hash of the game's item that is copied: the body, the place it is worn and what it hides.
+---@param picture? integer #The 64-bit key ('0x...' or integer) of a colour picture in a streamed .ttpf. Without it the copied item's picture stays.
+---@return integer #The new item's hash, or nil.
+---@return string #Why not, when nil.
+function RegisterClothingItem(name, like, picture) end
+
 --- Binds a keyboard key to a client command registered with RegisterCommand().
 --- Avoid F5-F10 (game layer / VODKA), and OEM_3/` (the native console) because the game layer also receives those keys.
 ---@param commandString string #Command to execute (prefix '+' runs +cmd on press and -cmd on release).

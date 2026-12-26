@@ -2440,6 +2440,24 @@
       "example": "local st = GetPlayerOutfitRefsState()"
     },
     {
+      "name": "RegisterClothingItem",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "vimp",
+      "params": [
+        {"name": "name", "type": "string", "desc": "The new item's name, 1 to 64 of a-z, 0-9 and _: the name of its model, stream/addon/<name>.zdd."},
+        {"name": "like", "type": "integer", "desc": "The hash of the game's item that is copied: the body, the place it is worn and what it hides."},
+        {"name": "picture", "type": "integer", "optional": true, "desc": "The 64-bit key ('0x...' or integer) of a colour picture in a streamed .ttpf. Without it the copied item's picture stays."}
+      ],
+      "returns": [
+        {"name": "item", "type": "integer", "desc": "The new item's hash, or nil."},
+        {"name": "reason", "type": "string", "desc": "Why not, when nil."}
+      ],
+      "summary": "VI:MP extension: adds a clothing item of the server's own; no item of the game is replaced.",
+      "notes": "Call it on every client, in a client script: the others see the item only when their game has it too. 'not ready' and 'unknown item' can pass while the game loads, so ask again. The item stays until the game closes; the same call again gives the same hash. Not yet tried in the game. Not defined in older clients.",
+      "example": "local item, why\nrepeat\n    item, why = RegisterClothingItem('our_thobe', 0x20603C91)\n    if not item then Wait(1000) end\nuntil item or (why ~= 'not ready' and why ~= 'unknown item')\nif item then SetPlayerOutfitPiece(item) end"
+    },
+    {
       "name": "RebuildPlayerOutfit",
       "category": "Game Helpers",
       "side": "client",

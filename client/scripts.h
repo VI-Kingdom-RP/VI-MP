@@ -183,6 +183,9 @@ struct Env {
     // Null result means the game accepted the request, otherwise a reason.
     const char* (*setOutfitPiece)(uint32_t hash, uint32_t variant, bool remove) = nullptr;
     const char* (*replaceOutfitItem)(uint32_t hash, uint32_t variant) = nullptr;
+    // RegisterClothingItem: a new wardrobe item with the model `name` of the server's files, a copy of the item `like` in
+    // all else (addon_clothes.h). Null: it is there, and `item` is its hash.
+    const char* (*registerClothingItem)(const std::string& name, uint32_t like, uint64_t picture, uint32_t& item) = nullptr;
     // RebuildPlayerOutfit: what the player's own ped wears, built again as a whole. Null: the build started, else why not.
     const char* (*rebuildOutfit)() = nullptr;
     // On-demand reads, separate from the network cache. Null on success.

@@ -69,6 +69,7 @@ Where GTA VI differs from GTA V (async spawning, 64-bit model keys, inventory we
 | `GetPlayerModelChangeState` | VI:MP extension: returns the status of the latest SetPlayerModel() request. |
 | `SetPlayerOutfitRefs` | VI:MP extension: dresses the local player in the model's look a snapshot was taken in. |
 | `GetPlayerOutfitRefsState` | VI:MP extension: returns the status of the latest SetPlayerOutfitRefs() request. |
+| `RegisterClothingItem` | VI:MP extension: adds a clothing item of the server's own; no item of the game is replaced. |
 | `RebuildPlayerOutfit` | VI:MP extension: builds what the local player wears again as a whole. |
 | `SetPlayerOutfit` | VI:MP extension: dresses the local player using GTA VI MetaPed item database hashes. |
 | `SetPedBodyShape` | VI:MP extension: holds a ped's body shape on this client, as offsets on its own values. |

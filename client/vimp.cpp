@@ -133,6 +133,7 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "pushask.h"
 #include "arm.h"
 #include "gear.h"
+#include "addon_clothes.h"
 #include "outfit.h"
 #include "outfit_reader.h"
 #include "bodyshape.h"
@@ -6067,6 +6068,7 @@ namespace {
 #include "drivetrainread.h"
 #include "weaponsync.h"
 #include "outfitsync.h"
+#include "addon_clothes_game.h"
 #include "aimsync.h"
 #include "combatsync.h"
 #include "blips.h"
@@ -11640,6 +11642,7 @@ void scriptMain() {
             if (!remove) osync::allow("us", {{hash, variant, 0}}, GetTickCount64());  // as SetPlayerOutfit
             return osync::changeLocalPiece(pedread::local_ped(), hash, variant, remove);
         };
+        env.registerClothingItem = clothes_game::registerItem;
         env.rebuildOutfit = []() -> const char* {
             static uint64_t nextBuild = 0;  // shared across all resources
             const auto now = GetTickCount64();

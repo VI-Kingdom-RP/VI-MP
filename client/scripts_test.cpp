@@ -837,6 +837,40 @@ int outfitReadTest() {
     return passed && !g_errors ? 0 : 1;
 }
 
+int clothingItemTest() {
+    scripts::Env env;
+    env.log = [](const char* line) {
+        std::printf("%s\n", line);
+        if (std::strstr(line, "script error")) ++g_errors;
+    };
+    scripts::init(env, ".");
+    startTestResource("clothing_item_no_provider", R"lua(
+        local item, why = RegisterClothingItem("our_thobe", 0x20603C91)
+        assert(item == nil and why == "not available")
+    )lua");
+    scripts::reset();
+
+    env.registerClothingItem = [](const std::string& name, uint32_t like, uint64_t picture, uint32_t& item) -> const char* {
+        if (name == "early") return "not ready";
+        if (name != "our_thobe" || like != 0x20603C91) return "bad argument";
+        item = picture == 0xF123456789ABCDEFull ? 0xFEDCBA98u : 7;
+        return nullptr;
+    };
+    scripts::init(env, ".");
+    startTestResource("clothing_item", R"lua(
+        assert(RegisterClothingItem("our_thobe", 0x20603C91) == 7)
+        assert(RegisterClothingItem("our_thobe", "0x20603C91", "0xF123456789ABCDEF") == 0xFEDCBA98)
+        local item, why = RegisterClothingItem("early", 0x20603C91)
+        assert(item == nil and why == "not ready")
+        assert(not pcall(RegisterClothingItem, "our_thobe", 0))
+        assert(not pcall(RegisterClothingItem, "our_thobe", 0x120603C91))
+        assert(not pcall(RegisterClothingItem, nil, 1))
+    )lua");
+    scripts::reset();
+    std::printf(g_errors ? "clothing item API test failed: %d\n" : "clothing item API test passed\n", g_errors);
+    return g_errors ? 1 : 0;
+}
+
 int outfitRefsTest() {
     scripts::Env env;
     env.log = [](const char* line) {
@@ -2393,6 +2427,7 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::strcmp(argv[1], "--draw-test") == 0) return drawingTest();
     if (argc > 1 && std::strcmp(argv[1], "--setting-test") == 0) return settingTest();
     if (argc > 1 && std::strcmp(argv[1], "--outfit-refs-test") == 0) return outfitRefsTest();
+    if (argc > 1 && std::strcmp(argv[1], "--clothing-item-test") == 0) return clothingItemTest();
     if (argc > 1 && std::strcmp(argv[1], "--colshape-test") == 0) return colshapeTest();
     if (argc > 1 && std::strcmp(argv[1], "--pause-test") == 0) return pauseTest();
     if (argc > 1 && std::strcmp(argv[1], "--outfit-test") == 0) return outfitReadTest();

@@ -1677,6 +1677,12 @@ if not IS_SERVER then
 			return host.set_outfit_piece(hash, variant, remove)
 		end
 	end
+	-- RegisterClothingItem: a new wardrobe item with the model of stream/addon/<name>.zdd, a copy of the game's item
+	-- `like` in all else; nothing of the game is replaced. picture (optional): the 64-bit key of a colour picture in a
+	-- streamed .ttpf. Returns the item's hash, for SetPlayerOutfitPiece, or nil and why ("not ready": ask again).
+	if host.register_clothing_item then
+		function RegisterClothingItem(name, like, picture) return host.register_clothing_item(name, like, picture) end
+	end
 	-- RebuildPlayerOutfit: what the player wears, built again as a whole, after pieces put on one by one (a hair colour
 	-- on an NPC model). Returns true once the build started, or false and why.
 	if host.rebuild_outfit then

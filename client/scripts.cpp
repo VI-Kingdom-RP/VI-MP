@@ -3468,6 +3468,24 @@ int h_set_outfit_piece(lua_State* L) {
     lua_pushstring(L, reason);
     return 2;
 }
+// RegisterClothingItem(name, like, picture?): the new item's hash, or nil and why.
+int h_register_clothing_item(lua_State* L) {
+    size_t n = 0;
+    const char* name = luaL_checklstring(L, 1, &n);
+    const uint64_t like = argHash(L, 2), picture = lua_isnoneornil(L, 3) ? 0 : argHash(L, 3);
+    luaL_argcheck(L, like > 0 && like <= UINT32_MAX, 2, "expected nonzero uint32");
+    luaL_argcheck(L, lua_isnoneornil(L, 3) || picture, 3, "expected a 64-bit key");
+    uint32_t item = 0;
+    const char* reason = "not available";
+    if (g_env.registerClothingItem) reason = g_env.registerClothingItem(std::string(name, n), static_cast<uint32_t>(like), picture, item);
+    if (!reason) {
+        lua_pushinteger(L, item);
+        return 1;
+    }
+    lua_pushnil(L);
+    lua_pushstring(L, reason);
+    return 2;
+}
 // RebuildPlayerOutfit(): true once the build started, or false and why.
 int h_rebuild_outfit(lua_State* L) {
     const char* reason = g_env.rebuildOutfit ? g_env.rebuildOutfit() : "not available";
@@ -4307,6 +4325,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         {"nui_raw_route", h_nui_raw_route},
         {"set_outfit_piece", h_set_outfit_piece},
         {"rebuild_outfit", h_rebuild_outfit},
+        {"register_clothing_item", h_register_clothing_item},
         {"replace_outfit_item", h_replace_outfit_item}, {"get_player_outfit_refs", h_get_player_outfit_refs},
         {"set_player_outfit_refs", h_set_player_outfit_refs}, {"player_outfit_refs_state", h_player_outfit_refs_state},
         {"scan_player_bones", h_scan_bones}, {"preview_player_bones", h_preview_bones}, {"clear_player_bones", h_clear_bones},

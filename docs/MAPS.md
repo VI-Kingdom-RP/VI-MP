@@ -202,6 +202,22 @@ references its keys. The server lists the bank separately from the merged vehicl
 outside the model index, so check `vimp_stream.log` for the texture count. Neither the client model summary nor
 a server manifest entry confirms a bank loaded. Vehicle textures still need an in-game test.
 
+### Clothes of their own
+
+A clothing item that replaces none of the game's needs its model, a skinned drawable dictionary in the game's format, at
+three levels of detail: `stream/addon/<name>.zdd`, `<name>+hi.zdd` and `<name>+lo.zdd`. The name is one the game does not
+have, in small letters, digits and `_`. The dictionary inside goes by the hash of `<name>` in all three files. A picture
+of its own goes in a [texture bank](#texture-banks).
+
+A client script then adds the item with `RegisterClothingItem(name, like, picture)`. It is a copy of the game's item
+`like` (the same body, place on it and hidden parts) with the server's model and picture. The game's item stays as it
+is. Every player's client has to run the script: the others are sent the item's hash, and each game dresses the copy
+from its own list.
+
+The client's log says `clothes: item '...' is in the game's list`, or why it is not. The model is not checked there:
+`GetStreamFileStatus('<name>.zdd')` tells whether the game was given the file. Tested on made-up memory only
+(`client/addon_clothes_test.cpp`); a new item has not been worn in the game yet.
+
 ### Streaming and data-file Lua API
 
 - **Server:** `GetStreamRevision()`, `GetStreamedFiles([resource])`, `GetStreamedVehicles()`,

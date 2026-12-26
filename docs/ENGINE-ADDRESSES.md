@@ -736,6 +736,36 @@ it is loaded and every key has to be found. Whatever fails, the aliases get thei
 fails keeps the banks off with one `textures: off:` line in `vimp_stream.log`. Calls are inside an SEH guard; a fault in
 one turns them off for the session.
 
+## New clothing items (`client/addon_clothes.h`, `client/addon_clothes_game.h`)
+
+From Modmee Character Editor (GPL-3.0, commit 08614ed; `source/src/local_garment.inc`, `source/src/core/garment_name.hpp`,
+`source/src/garment_picture.inc`), which dresses its own clothes with them. Not tried by VI:MP in the game yet. Used only
+on the 1.0.2.1 build, and only while the checked functions below start with the bytes in `addon_clothes_game.h`.
+
+| RVA | What | Checked |
+|---|---|---|
+| `0x0AB566B0` | the wardrobe's list object; `+0x10` (`0x0AB566C0`) is the pointer to its table | by its contents |
+| `0x098D4618` | the lock of that list | |
+| `0x00004B40`, `0x04D9DAB0` | lock enter, lock leave (`void(void* lock)`) | first 16 bytes, by `client/outfitsync.h` |
+| `0x03E4A090` | insert: `void(u8 body, const void* item)`; copies the item, its states and their parts, or counts one more use of an item it has. body 0: people | build only; its first bytes go to the log |
+| `0x03E4A410` | remove: `void(void* list, u8 body, u32 item)` | build only; its first bytes go to the log |
+| `0x0655B740`, `0x0655B780` | vtables of the two kinds of state part that name a model | |
+| `0x09DC62C8` | pointer to the manager of picture names; tables at `+0x10 + kind * 0x10` (0 colour, 1 normal, 2 material) | by its contents |
+| `0x0764A7A8` | the lock of those tables | |
+| `0x02582010`, `0x0257FFC0` | the tables' insert and search, not called | first 16 bytes |
+
+Table of items: `+0x0C` u32 count, `+0x10` items, `+0x18` u32 groups (a power of two), `+0x20` groups, `+0x28` u8 1 when
+ready. A group is `0xD0` bytes: 16 tags (`hash & 0x7F`; `0x80` and up: free), then 16 places `{ u32 hash, u32 index, u32
+uses }`. The search starts at group `hash >> 7`.
+
+Item, `0x58` bytes: `+0x00` hash, `+0x04` the item above it, `+0x08` u32 states, `+0x10` states, `+0x1C` palette, `+0x20`
+three tints, `+0x24` garment preset. State, `0xB8` bytes: `+0x08` model key, `+0x10` colour picture, `+0x18` normal picture,
+`+0x20` material picture, `+0x30` parts, `+0x38` u16 their count; a part is 16 bytes with its object at `+8`, and the object
+has its vtable at `+0` and a model key at `+8`.
+
+Table of picture names: u32 groups, u32 count, u64 rows. A group is `0x390` bytes: 16 tags (`name & 0x7F`, `0x80`: free),
+then 16 rows of `0x38` bytes. The game makes the table bigger at `groups * 1392 / 100` rows; the client adds none then.
+
 ## The move a ped plays in a melee fight (`client/animsync.h`, punches)
 
 There is no native that returns it, only `IS_PED_PERFORMING_MELEE_ACTION(ped, flags, hash)`, which compares it with a
