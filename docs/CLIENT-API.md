@@ -29,6 +29,9 @@ Client scripts are downloaded from whichever server a player joins, so `vimp.asi
 - **Blocked:** `io`, `package`, `require`, `dofile`, `loadfile`, `string.dump`, FFI, and binary Lua bytecode chunks (`load` enforces text mode `'t'`).
 - **Path & name guards:** resource names must be 1–64 chars of `A-Z a-z 0-9 _ -` (no Windows device names); resource file paths must be relative `/`-separated with no `..`, `\`, or `:`.
 - **Client KVP isolation:** `SetResourceKvp*` writes strictly inside the client data folder, separately for each server address and resource.
+- **Time and memory:** a call into a script that uses the processor for more than 10 seconds, such as an endless loop, is
+  stopped with an error (`stopped: it ran for more than 10 seconds`), and the resource goes on. `Wait` ends the call, so
+  a thread that waits runs for ever. The Lua of all resources together holds at most 1 GB.
 - **Native call safety:** `Citizen.InvokeNative` only allows native IDs present in `client/natives_fivem.inc`; untyped (`any`) numeric arguments are truncated to 32 bits and rejected if they address committed process memory; strings are copied into a guarded 4 MB arena. A few natives whose parameters in the table are wrong and hang the game are refused with a Lua error, by name and through `InvokeNative` alike: `SetAmmoInClip` (`client/scripts.cpp`, `kRefusedNatives`). `SetEntityHealth` does nothing on an animal that nothing has hurt yet: the game would hang. `ApplyDamageToPed(ped, damage, -1, 0, true, 0)` works on most of them.
 
 All shared APIs from [SERVER-API.md](SERVER-API.md) (`CreateThread`, `Wait`, `SetTimeout`, `ClearTimeout`, `promise.new`, `Citizen.Await`, `AddEventHandler`, `RemoveEventHandler`, `RegisterNetEvent`, `TriggerEvent`, `exports`, `GlobalState`, `Player`, `Entity`, `AddStateBagChangeHandler`, `GetConvar*`, `AddConvarChangeListener`, `RegisterCommand`, `ExecuteCommand`, `LoadResourceFile`, `GetCurrentResourceName`, `IsDuplicityVersion`, `IsVimp`, `GetGameName`, `GetGameTimer`, `GetVimpServerTime`, `GetHashKey`/`joaat`, `vector2/3/4`/`quat`, `msgpack`, `json`) are also available on the client.
@@ -451,7 +454,19 @@ end)
 - `TaskHandsUp` on `PlayerPedId()` is seen by the other players, until it ends. The game makes `-1` 20 s; for longer, call
   `UpdateTaskHandsUpDuration(ped, 0)` once the hands are up: they stay up until `ClearPedTasks`.
 
+### Hiding the player
+
+`SetEntityVisible(PlayerPedId(), false)` hides the player from everyone: the other games hide their copy, its weapons, name
+tag and map blip until `SetEntityVisible(PlayerPedId(), true)`. `SetEntityAlpha` and `ResetEntityAlpha` on `PlayerPedId()` are
+seen by all too. A new body (`SetPlayerModel`) starts in view. On a vehicle
+they are seen by all when the game that calls them runs it (its driver's, or the one that made it); who sits in it is hidden
+apart. On other entities they stay in the game that calls them.
+
 ### Emotes
+
+`AttachEntityToEntity(PlayerPedId(), other, ...)` on a player, a person or a vehicle the others see too (carried on a
+shoulder, led along, hidden in a trunk) is shown in every game, until `DetachEntity(PlayerPedId(), true, true)`. Each
+player's script attaches its own player: attaching another player's copy changes this game only.
 
 `TaskPlayAnim` on `PlayerPedId()` plays an animation on the player, and the other players see it: their copy plays the
 same clip, with the same flags and blends, and stops when the player's does. It begins the clip when it hears of it
@@ -473,6 +488,45 @@ RegisterCommand('stopemote', function() ClearPedTasks(PlayerPedId()) end, false)
 - On the whole body it is for a player who stands: a copy whose player walks off stops playing it. With flag `17` (repeat,
   upper body) the player can walk and the copy walks too. In a vehicle it returns `false`.
 - For two players together (a handshake) have the server tell both clients to start: each one plays its own half.
+
+### Particle effects
+
+FiveM's functions, for smoke, sparks, flares and the like. The asset and the effect are GTA VI's own (GTA V's names are not
+in this game): load the asset with `RequestNamedPtfxAsset`, wait for `HasNamedPtfxAssetLoaded`, and name it with
+`UseParticleFxAsset(asset)` (or `UseParticleFxAssetNextCall`) before **each** start.
+
+| Function | Returns |
+|---|---|
+| `StartParticleFxLoopedAtCoord(effect, x, y, z, rotX, rotY, rotZ, scale, flipX, flipY, flipZ)` | its handle, or `0, reason` |
+| `StartParticleFxLoopedOnEntity(effect, entity, offX, offY, offZ, rotX, rotY, rotZ, scale, flipX, flipY, flipZ)` | the same |
+| `StartParticleFxLoopedOnEntityBone(effect, entity, offX, offY, offZ, rotX, rotY, rotZ, boneIndex, scale, flipX, flipY, flipZ)` | the same |
+| `StartParticleFxNonLoopedAtCoord`, `...OnEntity`, `...OnEntityBone` | the same arguments; it plays once. `true`, or `false, reason` |
+| `StartNetworkedParticleFx...`, each of the six | the same, and the other players see it |
+
+- Places are meters or a `vector3`, turns are **degrees**, `scale` is above 0 and at most 100.
+- A looped one goes on until `StopParticleFxLooped(handle, false)` or `RemoveParticleFx(handle, false)`, or until the
+  resource stops. `SetParticleFxLoopedColour`, `...Alpha`, `...Scale` and `...Evolution` take its handle, and change it in
+  this game only.
+- The networked ones are seen by the players near **this player**. On an entity they need one the others have too: a player,
+  a shared car or person; otherwise only this game shows them. At most 8 looped ones a player at once and 20 a second of
+  the others (40 in a burst): what is past that is seen in this game only.
+
+```lua
+RegisterCommand('smoke', function(_, args)  -- /smoke <asset> <effect>
+    local asset, effect = args[1], args[2]
+    RequestNamedPtfxAsset(asset)
+    local giveUp = GetGameTimer() + 5000
+    while not HasNamedPtfxAssetLoaded(asset) do
+        if GetGameTimer() > giveUp then return print('no such asset') end
+        Wait(0)
+    end
+    UseParticleFxAsset(asset)
+    local fx, why = StartNetworkedParticleFxLoopedOnEntity(effect, PlayerPedId(), 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    if fx == 0 then return print(why) end
+    Wait(10000)
+    StopParticleFxLooped(fx, false)
+end, false)
+```
 
 ### Zones (colshapes)
 

@@ -157,12 +157,13 @@ does not replace running the GUI on an Intel Mac.
 
 ## Public distribution
 
-The separate preview workflow does not publish or notarize builds. The release workflow can publish the
-clearly labelled, ad-hoc-signed universal launcher ZIP on exact `-beta.N` versions; Stable
-and other prereleases are unchanged. It includes VI:MP's source-built native NUI helpers, but no Windows
+The separate preview workflow does not publish or notarize builds. The release workflow adds the
+clearly labelled, ad-hoc-signed universal launcher ZIP to every beta and stable release
+(`.github/workflows/release-macos.yml`, see [UPDATES.md](UPDATES.md#what-a-release-needs)). It includes VI:MP's source-built native NUI helpers, but no Windows
 client, VODKA, game or save. Experimental Play on Apple silicon requires a compatible external VODKA
 or WinMac installation and the official Windows client downloaded separately; Intel is browse-only.
-The Mac ZIP gets a separate row in the release's existing SHA256SUMS.txt and a build provenance attestation.
+The Mac ZIP's SHA-256 is in the release notes (`SHA256SUMS.txt` stays as the Windows updater reads it), and the ZIP has
+a build provenance attestation.
 This is an experimental, non-notarized Mac distribution, not certification of in-game compatibility. For a signed production
 package, a release maintainer can explicitly provide a Developer ID Application identity
 and a local notarytool profile through `VIMP_MACOS_SIGN_IDENTITY` and `VIMP_MACOS_NOTARY_PROFILE`
