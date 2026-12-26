@@ -62,3 +62,14 @@ fn a_door_a_player_opens_is_open_for_everyone() {
         assert!(!w.cl[old].blobs.iter().any(|x| x.0 == blob::KIND_DOOR), "seed {seed}: an older game is not told");
     }
 }
+
+#[test]
+fn vimp_doors_defaults_on_and_can_be_disabled() {
+    assert!(vimp_server::Config::default().doors);
+    let mut w = World::new(Conditions::PERFECT, 1);
+    w.core.cfg.doors = false;
+    let a = join(&mut w, "NoDoors", KNOWS);
+    w.run(200, |w| w.walk(a, at(0.0)));
+    let hello = w.cl[a].blobs.iter().find(|b| b.0 == blob::KIND_HELLO_OBJECTS).expect("HELLO_OBJECTS reply");
+    assert_eq!(hello.1.first().copied(), Some(blob::OBJECTS_MOVES));
+}

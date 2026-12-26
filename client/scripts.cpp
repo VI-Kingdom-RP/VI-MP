@@ -68,6 +68,7 @@ extern "C" {
 }
 
 #include "host/types.h"  // Ped, Vehicle, Vector3
+#include "gamehost/doors.h"
 #include "gamehost/script_cells.h"
 #include "gamehost/active_input.h"
 #include "prelude_lua.h"  // kPreludeLua: server/src/prelude.lua, made by CMake
@@ -1425,10 +1426,7 @@ int l_native(lua_State* L) {
 
 int l_building_door(lua_State* L) {
     Entity e = entityOf(lua_tointeger(L, 1));
-    vimp::gamehost::detail::ScriptCells getDoor(0x00D31BCE46639701ull);  // _GET_DOOR_FROM_ENTITY
-    getDoor.push(e.a);
-    getDoor.push(e.b);
-    uint64_t id = getDoor.finish()[0];
+    uint64_t id = vimp::gamehost::door_of({e.a, e.b});
     if (id == 0) return 0;
     if (lua_isinteger(L, 3)) {
         uint64_t exp = static_cast<uint64_t>(lua_tointeger(L, 3));

@@ -11,9 +11,22 @@ std::uint64_t ask(std::uint64_t native, std::uint64_t door) {
     call.push(door);
     return call.finish()[0];
 }
+bool entity_check(std::uint64_t native, EntityRef object) {
+    detail::ScriptCells call(native);
+    call.push(object.first);
+    call.push(object.second);
+    return (call.finish()[0] & 0xFF) != 0;
+}
+}
+
+bool is_door_prop(EntityRef object) {
+    if (!entity_check(0xD1F0E9882BD42914ull, object)) return false;  // DOES_ENTITY_EXIST
+    if (!entity_check(0x5C8A0210F5D85AB9ull, object)) return false;  // IS_ENTITY_AN_OBJECT
+    return entity_check(0xB462B7D1CCF5FD3Eull, object);              // _IS_PROP_A_DOOR
 }
 
 std::uint64_t door_of(EntityRef object) {
+    if (!is_door_prop(object)) return 0;
     detail::ScriptCells call(0x00D31BCE46639701ull);  // GET_DOOR_FROM_ENTITY
     call.push(object.first);
     call.push(object.second);
