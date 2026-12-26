@@ -228,7 +228,7 @@ foreach(domain IN ITEMS camera ped)
   target_compile_options(${domain_test} PRIVATE /W4 /EHsc /utf-8)
 endforeach()
 target_link_libraries(vimp PRIVATE vimp_host ws2_32 lua54 opus winmm shcore windowscodecs ole32 pdh dxgi)
-target_compile_options(vimp PRIVATE /W4 /EHsc /utf-8)
+target_compile_options(vimp PRIVATE /W4 /EHsc /utf-8 /bigobj)  # /bigobj: vimp.cpp has more sections than a plain object holds
 target_compile_definitions(vimp PRIVATE VIMP_VERSION_STR="${VIMP_VERSION}")
 if(VIMP_EXPERIMENTAL_HANDHELD_PHONE)
   target_compile_definitions(vimp PRIVATE VIMP_EXPERIMENTAL_HANDHELD_PHONE=1)
