@@ -8,12 +8,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use vimp_proto::client::Client;
 use vimp_proto::{
-    read_controls, read_emote, read_emote_how, read_explosion, read_health, read_melee, read_motion, read_projectile, read_shot, read_speech, read_vehicle, read_weapon,
+    read_activity, read_controls, read_emote, read_emote_how, read_explosion, read_health, read_melee, read_motion, read_projectile, read_shot, read_speech, read_vehicle, read_weapon,
     Pose, ENTITY_VEHICLE, EVENT_ENTER_VEHICLE, EVENT_EXPLOSION, EVENT_JUMP, EVENT_LEAVE_VEHICLE, EVENT_MELEE, EVENT_PROJECTILE,
     EVENT_RELOAD, EVENT_SHOOT, EVENT_SPEECH, EVENT_TELEPORT, F_CLIMB, F_DUCK, F_FALL, F_JUMP, F_SWIM, F_VEHICLE, MB_CHUTE_OPEN, MB_DUCK,
     MB_ENTERING, MB_INJURED, MB_LEAVING, MOTION_CLIMB, MOTION_COVER, MOTION_DEAD, MOTION_FALL, MOTION_IDLE, MOTION_JUMP,
     MOTION_PARACHUTE, MOTION_RAGDOLL, MOTION_RUN, MOTION_SPRINT, MOTION_SWIM, MOTION_VEHICLE, MOTION_WALK, NODE_CONTROLS,
-    NODE_EMOTE,
+    NODE_ACTIVITY, NODE_EMOTE,
     NODE_HEALTH, NODE_IDENTITY, NODE_LOADOUT, NODE_MOTION, NODE_VEHICLE, NODE_VEHSTATE, NODE_WEAPON,
 };
 
@@ -412,6 +412,12 @@ impl Watch {
                 let v = out.filter_map(|e| car.pose_near(e.0)).map(|p| p.vel[0].hypot(p.vel[1])).fold(0.0, f32::max);
                 c.want(v > 4.0, || format!("jumps out at {v:.1} m/s"));
                 c.want(me.states().contains(&MOTION_RAGDOLL), || "never rolls".into());
+            }
+            Kind::Hands => {
+                c.want(me.span() < 0.1, || "moves while it has its hands up".into());
+                let told = me.values(NODE_ACTIVITY, |d| read_activity(d).map(|a| a.0));
+                c.want(told.iter().any(|a| a.1 == 4), || "its hands never go up".into());
+                c.want(told.windows(2).any(|w| w[0].1 == 4 && w[1].1 == 0), || "its hands never come down".into());
             }
             Kind::Emote | Kind::Pose | Kind::Wave => {
                 if k == Kind::Wave {

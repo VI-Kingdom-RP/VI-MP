@@ -761,6 +761,36 @@ bool stanceRemote(uint16_t id, Remote& rm, const Pose& p, uint64_t now) {
         clearTo(5, why);
         return true;
     }
+    // Its player has its hands up (kind 4 of the same node): so has the copy, where it stands, until its player lowers them
+    // or moves off.
+    const bool hands = pedactivity::handsUpFor(id) && m <= anim::M_WALK && !rm.dead && speed < 1.0f;
+    if (rm.stance == 11) {
+        const bool orders = pedOrdersOk(rm.ped);
+        if (hands) {
+            using Do = activity_choice::HandsUp::Do;
+            if (orders && rm.hands.due(now)) {
+                const Do what = rm.hands.step(now, pedactivity::handsUp(rm.ped));
+                if (what == Do::Start || what == Do::Keep) pedactivity::orderHandsUp(rm.ped, what == Do::Start);
+            }
+            return true;
+        }
+        if (orders) {
+            bb(id, "hands-down");
+            TASK::CLEAR_PED_TASKS(rm.ped, FALSE, FALSE);
+        }
+        clearTo(0, "lowers its hands");
+        return false;
+    }
+    if (hands && rm.stance == 0 && speed < 0.5f) {
+        if (!pedOrdersOk(rm.ped)) return false;
+        bb(id, "hands-up");
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(rm.ped, vec(p.pos[0], p.pos[1], p.pos[2]), FALSE, FALSE, FALSE, -1.0f);
+        ENTITY::SET_ENTITY_HEADING(rm.ped, p.heading);
+        if (!pedactivity::orderHandsUp(rm.ped, true)) return false;
+        rm.hands.begin(now);
+        clearTo(11, "puts its hands up: TASK_HANDS_UP");
+        return true;
+    }
     // An animation a resource plays on its player (emote.h): the same one where it stands, put back at its pose when half
     // a metre off across the ground (the clip itself may carry it about), until its player's ends or moves off.
     // One for the upper body only is not a stance: emotesync::upper (vimp.cpp).
