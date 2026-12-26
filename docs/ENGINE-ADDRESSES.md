@@ -106,7 +106,7 @@ This keeps body geometry separate from engine, tyre and component repairs.
 ## Vehicle drivetrain
 
 `client/drivetrainread.h` reads the engine and the gearbox for `GetVehicleDrivetrain`, holding the script lock like the
-car controls of `client/animsync.h`. It never writes. The components, offsets and the turbo's sound part come from
+car controls of `client/animsync.h`. Reading never writes; `SetVehicleClutch` does, as told below the table. The components, offsets and the turbo's sound part come from
 [Kerosene's drivetrain_car.cpp](https://github.com/ACDevkit/Kerosene/blob/b7c889337af42b31fd467815cd65faa8f42b17cd/src/drivetrain_car.cpp) (0.14.5). The signatures
 below were read from the local 1.0.2.1 image. A failed check of the first four turns the function off; of the others,
 only `turbo`.
@@ -119,6 +119,16 @@ only `turbo`.
 | 0x03CFD7A0 | The game's own read of an engine's +0x68. Never called: it confirms the offset. | seen, development build on 0.3.8 |
 | 0x0506C3D0 | Vehicle sound object by the same id; its parts through the virtual function at +0x160, as the game does at 0x0083D711. | seen, development build on 0.3.8 |
 | 0x04DD9C70 | A sound part by name, here joaat("turbo"). Accepted only with the vtable 0x0662EF90 and the sound object at +0x40; level at +0x68, as read at 0x00A9F3B5. | seen, development build on 0.3.8 |
+| 0x0519C615 | Jump to 0x0519C6A0, its only caller: whether the clutch slips, from the engine's and the wheels' speeds (rad/s). Hooked by `SetVehicleClutch`: MinHook cannot copy the start of 0x0519C6A0 (AVX). | seen, development build on 0.3.8 |
+| 0x0519DA80 | Lifts the throttle while the clutch is not at its target, in any gear but first and reverse. Hooked by `SetVehicleClutch`. | seen, development build on 0.3.8 |
+| 0x0519D741, 0x0519D8B9, 0x0519C6E9 | The game's own writes of the clutch's target +0x60, value +0x58 and slipping +0x6C. Never called: they confirm the offsets. | seen, development build on 0.3.8 |
+
+The clutch, in the gearbox data: how the engine drives the wheels +0x50 (1 and 2: through a clutch that slips; other values are
+refused), position +0x54, value +0x58, target +0x60, slipping +0x6C. Every physics step 0x0519D530 moves the position towards the
+target and works out the value, so a write from a script is gone before the next frame. `SetVehicleClutch` puts both back right
+after that, at 0x0519C615, and makes the target equal to the value only while 0x0519DA80 runs: without that the engine does not rev
+with the clutch open from second gear up. The gearbox's step and its states were first found with the notes of
+[Leonida Shiftworks](https://github.com/CarbonatedSnot/Leonida-Shiftworks) (MIT), then read in the local 1.0.2.1 image.
 
 ## References for the game's own entities
 

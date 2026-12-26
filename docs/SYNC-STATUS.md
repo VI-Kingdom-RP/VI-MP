@@ -57,7 +57,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | L11 | Talking on voice chat | Untested | Voice works; the copy of a player who talks gets the game's talking face (`moodtalking`) | 80 |
 | L12 | Head and eyes looking at a point | Done | The copy's head follows its player's camera | 90 |
 | L13 | Carrying a body or a person | Untested | | 90 |
-| L14 | Wet, dirty or bloody clothes | Partial | Wet and bloody clothes reach the copy, not yet checked in the game; dirt does not | 50 |
+| L14 | Wet, dirty or bloody clothes | Partial | Wet, sweaty and bloody clothes reach the copy, not yet checked in the game; dirt does not | 50 |
 
 ## Weapons and combat
 

@@ -3120,7 +3120,7 @@
         {
           "name": "drivetrain",
           "type": "table|nil",
-          "desc": "gear, nextGear (-1 reverse), gears, hasReverse, ratios, finalDrive, clutch, rpm, idleRpm, maxRpm, load, temperature, electric, turbo; nil on failure."
+          "desc": "gear, nextGear (-1 reverse), gears, hasReverse, ratios, finalDrive, clutch, slipping, wheelRpm, rpm, idleRpm, maxRpm, load, temperature, electric, turbo; nil on failure."
         },
         {
           "name": "reason",
@@ -3240,6 +3240,39 @@
       ],
       "summary": "Reads a vehicle's clutch.",
       "notes": "0 when the vehicle cannot be read. See GetVehicleDrivetrain."
+    },
+    {
+      "name": "SetVehicleClutch",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "vimp",
+      "params": [
+        {
+          "name": "vehicle",
+          "type": "integer",
+          "desc": "Local vehicle handle."
+        },
+        {
+          "name": "clutch",
+          "type": "number",
+          "desc": "0.0 open to 1.0 engaged; 1.0 gives it back to the game."
+        }
+      ],
+      "returns": [
+        {
+          "name": "ok",
+          "type": "boolean",
+          "desc": "True if the clutch is held, or given back."
+        },
+        {
+          "name": "reason",
+          "type": "string|nil",
+          "desc": "Reason if it failed."
+        }
+      ],
+      "summary": "Holds a vehicle's clutch open or slipping.",
+      "notes": "It lapses after 250 ms: call it every frame. One vehicle at a time, build 1.0.2.1; nothing is sent to other players.",
+      "example": "SetVehicleClutch(vehicle, 0.0)"
     },
     {
       "name": "GetVehicleEngineTemperature",

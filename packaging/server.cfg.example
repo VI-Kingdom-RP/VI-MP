@@ -169,6 +169,7 @@ set vimp_spawn "-2283.9,-5936.5,2.9,0"
 # release the player has; no other .asi/.dll/.exe in the game's mods folder; no unsigned DLL loaded from outside
 # the game's folder), docs/HOSTING.md, "Modified games". A player who fails (a trainer, a changed client) is put out
 # with a text that names the files. true: mods are allowed; the player stays, and the server's log names the files.
+# The launcher asks for this before the game starts, and sets aside the mods that are not allowed.
 # Default: false.
 #set vimp_allow_mods true
 # These two lists tune the check.

@@ -33,4 +33,9 @@ EntityRef local_ped() {
 }
 std::int32_t local_player_index() { return PLAYER::GET_PLAYER_INDEX(); }
 
+// Read in the exe (1.0.2.1): _GET_PED_SWEAT (game+0x4BCD940) returns the float at +0x374 of the ped's wetness data, the
+// one SET_PED_SWEAT (game+0x4BDA790) writes.
+float sweat(EntityRef ped) { return PED::_0x3EBFABE9D5A7677E(Ped{ped.first, ped.second}); }
+void set_sweat(EntityRef ped, float amount) { PED::SET_PED_SWEAT(Ped{ped.first, ped.second}, amount); }
+
 } // namespace vimp::gamehost::ped

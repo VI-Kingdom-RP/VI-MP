@@ -112,6 +112,7 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "nui_surface.h"
 #include "perfstats.h"
 #include "sysperf.h"
+#include "launcherpage.h"
 #include "joincard.h"
 #include "joincard_html.h"  // kJoinCardHtml: client/joincard.html
 #include "loadscreen.h"
@@ -11005,7 +11006,9 @@ void tickBody() {
     if (lobby::g_on) {
         g_step = "lobby";
         console::step(now);
-        lobby::draw(pausekeep::menuUp());
+        mouseblock::step(nui::cursorTaken(), scripts::gameMouseBlockedBy(), now);  // under the launcher's page
+        syscursor::step(now);
+        lobby::draw(pausekeep::menuUp() || nuisurf::launcherShown());
         pausemenu_rows::step(pausekeep::menuUp());
         pausemenu_rows::frame(now);
         settings::frame(now);
@@ -11059,7 +11062,7 @@ void tickBody() {
     pedbody::g_peds.step(now);
     native_prompts::tick();
     g_step = "voice";
-    voiceFrame(me, now, nui::ingame() ? gameInFront() && !nui::keyboardTaken()
+    voiceFrame(me, now, nui::ingame() || nuisurf::launcherShown() ? gameInFront() && !nui::keyboardTaken()
                                       : gameInFront() || (nui::focused() && nui::keepingInput() && nui::helperFocused()));
     g_step = "lips";
     lipsFrame(now);
@@ -11519,7 +11522,7 @@ void tickBody() {
 
     // Name tags, the player list and the connection badge (ui.h).
     g_step = "ui";
-    ui::g_pauseHud = g_cfg.pauseHideHud && pausekeep::menuUp();
+    ui::g_pauseHud = (g_cfg.pauseHideHud && pausekeep::menuUp()) || nuisurf::launcherShown();  // drawn over the pages: not on the launcher's
     cardStep(now);
     // The server's loading screen (loadscreen.h): it closes once we are in (VI:MP's join screen would close), or at
     // once when we are refused or the connection drops, so our join screen says why. While it shows nothing of ours is
@@ -11723,6 +11726,7 @@ void scriptMain() {
         env.isIdleCamEnabled = slowmo::isIdleCamEnabled;
         env.idleCamResourceStopped = slowmo::resourceStopped;
         env.getDrivetrain = drivetrainread::get;
+        env.setClutch = drivetrainread::setClutch;
         env.getTuning = vehicle_shop::get;
         env.restoreTuning = vehicle_shop::restore;
         env.getTuningSlot = vehicle_shop::getSlot;
@@ -12137,14 +12141,15 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         if (!reserved) integrity::unwatchDlls();  // Windows calls it for every DLL
         if (!reserved) gameHudRestore();
         if (!reserved) slowmo::restoreCinematics();  // else the game keeps pointers into this module
-        if (!reserved) playerbones::shutdown();
+        if (!reserved) playerbones::shutdown(), drivetrainread::shutdown();
         if (!reserved) pedbody::leave();  // the peds' own body values go back
         if (!reserved) pads::restore();  // unloaded while the game goes on: its imports point back at XInput
         if (!reserved) keyfilter::restore();  // and GetAsyncKeyState's at user32 (phone_key)
         if (!reserved) mouseblock::restore();  // and GetRawInputData's and GetRawInputBuffer's
         if (!reserved) sysperf::stop();
         if (!reserved) pausemenu::stop();  // the pause menu's two functions back
-        if (!reserved) nui::shutdown();  // and the page window goes
+        if (!reserved) launcherpage::shutdown();  // the launcher's page goes
+        if (!reserved) nui::shutdown();  // and the page window
         if (!reserved) syscursor::restore();  // after the pages: the cursor's functions at user32
         // Delete only this writer's marker, while it still owns the log file.
         if (g_ownLogMarker) DeleteFileA(g_sessionMark.c_str());

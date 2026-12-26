@@ -16,5 +16,8 @@ std::int32_t read(EntityRef ped, State state);
 std::int32_t in_vehicle(EntityRef ped, EntityRef vehicle);
 EntityRef local_ped();
 std::int32_t local_player_index();
+// Sweat on its skin and clothes, 0 to 1.
+float sweat(EntityRef ped);
+void set_sweat(EntityRef ped, float amount);
 
 } // namespace vimp::gamehost::ped
