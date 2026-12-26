@@ -949,7 +949,7 @@ void stepLocalDress(Ped me, uint64_t now) {
     switch (d.job.next(now)) {
     case outfit::NOTHING: break;
     case outfit::BUILD: {
-        choose(me, d.list, d.put, d.left);
+        choose(d.list, d.put, d.left);
         outfit::List worn;
         if (d.job.pass > 0 && wears(me, worn) && outfit::nothingToAdd(d.put, worn)) {
             d.job.keep();
