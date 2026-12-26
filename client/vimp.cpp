@@ -2722,6 +2722,8 @@ void hello();
 void reset();
 bool onBlob(uint8_t kind, const std::vector<uint8_t>& b);
 void onWantedNode(uint16_t net, const std::vector<uint8_t>& d);
+void forget(uint16_t net);
+int starsOf(uint16_t net);  // a player's wanted stars to show, 0 for none
 }  // namespace crimesync
 namespace speechsync {  // speechsync.h
 void said(uint32_t context, bool ambient, uint64_t now);
@@ -3074,6 +3076,7 @@ void onItem(const Item& it, uint64_t now) {
         emotesync::forget(it.net);
         trafficsync::forget(it.net);
         polishsync::forget(it.net);
+        crimesync::forget(it.net);
         g_controlsVersion.erase(it.net);  // its nodes follow
         fuelsync::onEntity(it.net);
         if (it.owner == g_myId && it.local) {
@@ -3144,6 +3147,7 @@ void onItem(const Item& it, uint64_t now) {
         emotesync::forget(it.net);
         trafficsync::forget(it.net);
         polishsync::forget(it.net);
+        crimesync::forget(it.net);
         auto f = g_remotes.find(it.net);
         if (f != g_remotes.end() && !f->second.left) {
             f->second.left = true;

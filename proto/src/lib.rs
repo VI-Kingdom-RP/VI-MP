@@ -2040,6 +2040,14 @@ pub fn wanted(stars: u8, score: u32, last_seen: [f32; 3], flags: u8) -> Vec<u8> 
     v
 }
 
+/// NODE_WANTED flags: the stars are what the player's own game shows (after 0.3.9; before, they were a guess).
+pub const WANTED_READ: u8 = 1 << 0;
+
+/// The wanted stars a player's game shows; 0 when an older game only guessed them.
+pub fn wanted_stars(d: &[u8]) -> u8 {
+    read_wanted(d).filter(|w| w.3 & WANTED_READ != 0).map_or(0, |w| w.0)
+}
+
 pub fn read_wanted(d: &[u8]) -> Option<(u8, u32, [f32; 3], u8)> {
     if d.len() < 18 {
         return None;
@@ -2620,6 +2628,13 @@ impl ClockSync {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_stars_read_from_the_game_count() {
+        assert_eq!(wanted_stars(&wanted(3, 900, [1.0, 2.0, 3.0], WANTED_READ)), 3);
+        assert_eq!(wanted_stars(&wanted(3, 900, [1.0, 2.0, 3.0], 0)), 0, "an older game's guess");
+        assert_eq!(wanted_stars(&[3]), 0);
+    }
+
     #[test]
     fn versions_order_releases_above_their_betas() {
         use std::cmp::Ordering::*;
