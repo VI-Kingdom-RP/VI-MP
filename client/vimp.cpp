@@ -11771,6 +11771,10 @@ void scriptMain() {
         env.measureResourceText = [](const std::string& text, float size) {
             return kit::plainMeasure(text, kit::u(size)) / kit::U;
         };
+        env.resourceDrawSize = [](float& width, float& height) {
+            width = static_cast<float>(kit::W) / kit::U;
+            height = static_cast<float>(kit::H) / kit::U;
+        };
         // Convars the client sets for its resources (vimp_client_*): what it already does itself.
         env.clientConvar = [](const std::string& name) -> std::string {
             (void)name;  // none now (vimp_client_player_blips went with the playerblips script)

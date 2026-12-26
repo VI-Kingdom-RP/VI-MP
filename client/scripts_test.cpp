@@ -1007,10 +1007,13 @@ int drawingTest() {
         if (std::strstr(line, "shot answer: nil not drawn")) ++g_shotAnswers;
     };
     env.measureResourceText = [](const std::string& text, float size) { return static_cast<float>(text.size()) * size; };
+    env.resourceDrawSize = [](float& width, float& height) { width = 2560; height = 1440; };  // 16:9 at ui_scale 0.75
     scripts::init(env, ".");
     scripts::beginDrawFrame();
     startTestResource("first", R"lua(
         assert(MeasureVimpText("abc", 10, "plain") == 30)
+        local drawW, drawH = GetVimpDrawSize()
+        assert(drawW == 2560 and drawH == 1440)
         assert(PressVimpPhoneButton() == false)  -- no game: nothing to press
         assert(not pcall(MeasureVimpText, "x", 10, "plain\0bad"))
         assert(not pcall(MeasureVimpText, string.rep("a", 257), 10, "plain"))
@@ -1018,6 +1021,8 @@ int drawingTest() {
         assert(not pcall(DrawVimpRect, 0/0, 0, 1, 1, 0, 1))
         assert(not pcall(DrawVimpRect, 0, 0, -1, 1, 0, 1))
         assert(not pcall(DrawVimpRect, 0, 0, 1, 1, 0, 2))
+        assert(not pcall(DrawVimpRect, 0, 0, 1, 1, 0x1000000, 1))
+        assert(not pcall(DrawVimpText, "a", 0, 0, 10, "plain", -1, 1, 0))
         assert(not pcall(DrawVimpPlate, 0/0, 0, 1, 1, 0, 1))
         assert(not pcall(DrawVimpPlate, 0, 0, -1, 1, 0, 1))
         assert(not pcall(DrawVimpPlate, 0, 0, 1, 1, 0x1000000, 1))
