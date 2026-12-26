@@ -426,7 +426,9 @@ bool binocularsUp(Ped me, uint64_t weapon);
 void step(Ped me, uint64_t weapon, uint64_t now);
 void hello();
 }  // namespace gearsync
+struct ArmsUp { bool on = false; int tries = 0; uint64_t next = 0; };  // hands up: the clip on a ped
 namespace emotesync {  // emotesync.h, after gearsync.h
+void arms(Ped p, ArmsUp& a, bool up, uint64_t now);
 bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
 void step(Ped me, uint64_t now);
 void forget(uint16_t id);
@@ -1480,6 +1482,7 @@ struct Remote : anim::CopyFight {
     Entity chuteCanopy{};              // ... and what the copy hangs from (0: nothing)
     uint32_t scenario = 0;             // stance 5: the scenario it plays
     activity_choice::HandsUp hands;    // stance 11
+    ArmsUp arms;                       // the clip that raises them (emotesync::arms)
     uint64_t stanceAt = 0, fallSince = 0, duckRenew = 0;
     int8_t climbTook = -1;  // -1 not checked yet, 1 the copy plays the climb, 0 it does not (followed)
     bool climbGiven = false;  // its TASK_CLIMB went out (40 ms after it is placed at the wall)
@@ -11068,6 +11071,7 @@ void tickBody() {
     propsync::step(me, now);
     g_step = "pedactivity";
     pedactivity::step(me, now);
+    emotesync::ownArms(me, pedactivity::g.handsUp, now);
     g_step = "speechlog";
     speechlog::step(me, now);
     speechsync::step(now);
