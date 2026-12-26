@@ -110,7 +110,7 @@ struct Copy {
     bool sirenParts = false;  // the police parts fitted (once: they were fitted every frame before)
     uint8_t indicators = 0;     // what its driver's were when last set here
     uint64_t indicatorsAt = 0;  // when the copy's indicators were last set
-    uint32_t radio = 0;
+    vehstate::RadioWatch radio;  // D9
     // C12: windows and tyres broken here that we told its owner of (KIND_VEH_HIT), and when we last looked.
     uint8_t toldWindows = 0, toldTyres = 0;
     uint64_t hitScanAt = 0;
@@ -819,9 +819,17 @@ void applyPolish(Ped me, Copy& c, uint16_t net, const vehstate::State& st, uint6
             c.locked = wantLock;
             ++g_polishApplied;
         }
-        if ((st.flags2 & vehstate::kRadioKnown) && st.radioStation != c.radio) {
-            c.radio = st.radioStation;
+        if (c.radio.set((st.flags2 & vehstate::kRadioKnown) ? st.radioStation : 0, now)) {
+            const vimp::gamehost::EntityRef car{c.v.a, c.v.b};
+            const uint32_t plays = c.radio.plays;
+            const bool on = plays && vimp::gamehost::play_vehicle_radio(car, static_cast<int>(std::min(plays, 255u)) - 1);
+            if (!on) vimp::gamehost::release_vehicle_radio(car);
             ++g_polishApplied;
+            static int lines = 0;
+            if (lines < 40) {
+                ++lines;
+                logf("veh polish: copy of vehicle %u: radio %s (station %u)", net, on ? "on as its driver's" : plays ? "not put on" : "off", plays);
+            }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_polishBroken = true;
@@ -1334,6 +1342,14 @@ void copies(Ped me, uint64_t now) {
         if (f != g_remotes.end() && f->second.spawned && f->second.ped == c.v) continue;
         if (ENTITY::DOES_ENTITY_EXIST(c.v)) stopHorn(c.v);
         c.horn = false;
+    }
+    // Its radio is the game's again: whoever drives it tunes it.
+    for (auto& [net, c] : g_copies) {
+        if (!c.radio.plays) continue;
+        auto f = g_remotes.find(net);
+        if (f != g_remotes.end() && f->second.spawned && f->second.ped == c.v) continue;
+        c.radio = {};
+        if (!g_polishBroken && ENTITY::DOES_ENTITY_EXIST(c.v)) vimp::gamehost::release_vehicle_radio({c.v.a, c.v.b});
     }
     // Nor does it stay locked because its last driver's was. 12-17 test of 0.3.5-beta.3: a player jacked our car, got
     // out, and we could never get back in. His game sent it locked (its driver's door locked for a moment by G, see

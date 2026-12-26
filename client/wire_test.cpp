@@ -714,6 +714,13 @@ void phase0AndPolishChecks() {
           "K5: let down again only where we raised it");
     // K4: the searchlight.
     {
+        vehstate::RadioWatch r;
+        check(!r.set(0, 1000), "D9: a new copy's radio is left alone");
+        check(!r.set(4, 1000) && !r.set(5, 1300) && !r.set(5, 1600), "D9: not while its driver goes through the stations");
+        check(r.set(5, 1700) && r.plays == 5 && !r.set(5, 9000), "D9: the one they stay on, once");
+        check(!r.set(0, 9100) && r.set(0, 9500) && r.plays == 0, "D9: and off");
+    }
+    {
         vehstate::SearchlightWatch s;
         check(!s.set(false, true, 1000) && !s.set(false, false, 2000), "K4: one we did not light is left on");
         check(s.set(true, false, 3000) && s.lit && !s.set(true, true, 3100), "K4: lit as its pilot's, once");

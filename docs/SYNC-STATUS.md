@@ -114,7 +114,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | D6 | Horn | Untested | The copy sounds its horn while its driver presses it | 70 |
 | D7 | Siren lights and sound | Done | The copy's siren as its driver's: off, lights alone, lights and sound. All three seen in the game with bots (23-12) | 100 |
 | D8 | Engine on and off | Untested | A copy has its engine on or off as its owner's. Before, every copy was made with its engine on and a parked one kept running. Not yet checked in the game | 75 |
-| D9 | Radio station | Partial | The driver's station reaches the other games, but nothing plays it on the copy: no function of the game that sets a car's station has been found | 20 |
+| D9 | Radio station | Untested | The copy's radio plays its driver's station, changes with it and goes off when they turn it off or get out; who sits in the car hears it too. Which song, and where in it, is each game's own. Whoever takes the wheel tunes it as always. Not yet checked in the game | 65 |
 | D10 | Body and engine health, smoke, fire under the hood | Done | | 100 |
 | D11 | Dents, bumpers and panels falling off | Partial | Two players verified visible dents through streaming, driver changes and reconnects while the server retained the vehicle. Broken doors fall to the ground; a copy made with a door already gone drops none (#500). Loose panels and detached bumpers still need separate state. | 60 |
 | D12 | Burst tyres, broken windows | Done | | 100 |
