@@ -1,8 +1,7 @@
 // A vehicle's look and state the same in every game: its preset (variant, paint and fitted parts), its doors, tyres,
 // windows and health, whether it burns out and its headlights go from whoever drives it to the others in
 // NODE_VEHSTATE (vehstate.h), and their copies apply what differs.
-// vimp.ini: veh_state=0 turns the whole node off; veh_look the preset, veh_parts the doors, tyres, windows and
-// health, veh_lights the headlights and high beams. Included by vimp.cpp inside its
+// Included by vimp.cpp inside its
 // namespace, after pendingguard.h; log lines start "veh state:", "veh look:", "veh paint:" and
 // "veh lights:".
 //
@@ -97,7 +96,7 @@ struct Copy {
     uint64_t busyUntil = 0, saidAt = 0;
     Entity seats[4] = {};
     bool seatsRead = false, weIn = false;
-    bool wrecked = false;  // blown up here because its driver's blew up (veh_wreck)
+    bool wrecked = false;  // blown up here because its driver's blew up
     vehstate::EngineWatch engine;  // D8
     bool horn = false, engineOn = false, sirenAudio = false, locked = false;  // horn: the copy's is sounding (ours)
     uint64_t sirenAt = 0;     // when the copy's siren was last set (at most every 1.5 s)
@@ -128,19 +127,11 @@ uint64_t g_lastStep = 0;
 bool on() {
     if (g_on >= 0) return g_on == 1;
     g_on = 0;
-    if (!g_cfg.vehState) {
-        logf("veh state: off: veh_state=0");
-        logf("veh look: off: veh_state=0");
-        logf("veh lights: off: veh_state=0");
-        g_look = g_lights = 0;
-        return false;
-    }
     g_on = 1;
-    logf("veh state: on (node %u; parts %d)", vehstate::NODE_VEHSTATE, (int)g_cfg.vehParts);
+    logf("veh state: on (node %u)", vehstate::NODE_VEHSTATE);
     g_look = 0;
     g_base = reinterpret_cast<uintptr_t>(vimp::host::gameBase());
-    if (!g_cfg.vehLook) logf("veh look: off: veh_look=0");
-    else if (!g_base) logf("veh look: off: no game image");
+    if (!g_base) logf("veh look: off: no game image");
     else if (!headMatches(g_base, kLookComp) || !headMatches(g_base, kObjectFromRef)) {
         const GameFn& f = !headMatches(g_base, kLookComp) ? kLookComp : kObjectFromRef;
         logf("veh look: off: the %s at +0x%X is not what the dump has (%s)", f.what, f.rva, headText(g_base, f.rva).c_str());
@@ -158,8 +149,7 @@ bool on() {
         logf("veh paint: on (mod-slot natives found; Kerosene vehcustom path)");
     }
     g_lights = 0;
-    if (!g_cfg.vehLights) logf("veh lights: off: veh_lights=0");
-    else if (!g_base) logf("veh lights: off: no game image");
+    if (!g_base) logf("veh lights: off: no game image");
     else {
         const GameFn* wrong = nullptr;
         for (const GameFn* f : {&kStateStore, &kStateBool, &kObjectFromRef})
@@ -333,7 +323,7 @@ bool askParts(Vehicle v, uint8_t (&b)[vehstate::kParts], uint8_t doorsWere) {
 }
 
 bool readParts(Vehicle v, uint8_t (&b)[vehstate::kParts], uint8_t doorsWere = 0) {
-    if (!g_cfg.vehParts || g_partsBroken) return false;
+    if (g_partsBroken) return false;
     if (askParts(v, b, doorsWere)) return true;
     g_partsBroken = true;
     logf("veh state: parts off: a vehicle query failed (guarded)");
@@ -567,7 +557,7 @@ bool readDirt(Vehicle v, float& dirt) {
 }
 int g_roofSeen = -1;  // the last roof state read on our vehicle, logged when it changes
 uint64_t g_hornSaidAt = 0;
-// enter_lock_door (passenger.h) locks a car's driver's door here for a moment while we get in by G; the car's lock
+// passenger.h locks a car's driver's door here for a moment while we get in by G; the car's lock
 // status reads 11 meanwhile. That lock is ours alone: a car we own is not sent as locked for it (the lock status it
 // had before is), or every copy of it was locked with SET_VEHICLE_DOORS_LOCKED 2 and stayed so.
 Vehicle g_doorLockHere;
@@ -1017,7 +1007,7 @@ void ours(Ped me, uint64_t now) {
         st.flags2 = 0;
         st.radioStation = 0;
         bool dead = false;
-        if (!restoring && g_cfg.vehWreck && !g_wreckBroken && isWreck(mv.veh, dead) && dead) st.flags2 |= vehstate::kWrecked;
+        if (!restoring && !g_wreckBroken && isWreck(mv.veh, dead) && dead) st.flags2 |= vehstate::kWrecked;
         readPolish(mv.veh, me, st);
         if (restoring) {
             // Keep the last known body while still reporting lights, horn and locks.
@@ -1163,7 +1153,7 @@ void watchBoarding(Ped me, uint64_t now) {
 // The parts and the burnout on a copy: only what differs from what we last put on it.
 void repairAndBreak(uint16_t net, Copy& c, const vehstate::State& want, uint64_t now) {
     if (now - c.since < 1500 || now < c.partsAfter) return;
-    if (g_cfg.vehParts && !g_partsBroken) {
+    if (!g_partsBroken) {
         if (!c.haveRead) {
             if (!readParts(c.v, c.have.parts)) return;
             c.haveRead = true;
@@ -1335,7 +1325,7 @@ void copies(Ped me, uint64_t now) {
             applySiren(c.v);
             c.sirenParts = true;
         }
-        bool wreck = (st.flags2 & vehstate::kWrecked) && g_cfg.vehWreck && !g_wreckBroken;
+        bool wreck = (st.flags2 & vehstate::kWrecked) && !g_wreckBroken;
         if (wreck && !c.wrecked && now - c.since >= 1500) {
             c.wrecked = true;
             bool quiet = now - c.since < 3000;  // the copy was made of a wreck

@@ -36,7 +36,7 @@ UI, and images, so `ui_kit.h` draws each string in Barlow Condensed into a textu
   commands that fit, ours in aqua and the server's in orange. Notices only your game sees (a seat taken, `/ents`)
   carry a tag like our commands' answers. The chat's font is loaded as you join, not in the frame of the first line.
 - **Chat commands** (client/chatcmd.h): `/help [command]`, `/clear`, `/me <action>`, `/players`, `/id`, `/pos`
-  (also copied to the clipboard), `/time [hh[:mm] | day | night]` (only in your game), `/kill`, `/ping`, `/fps` (again: a counter, top centre).
+  (also copied to the clipboard), `/time [hh[:mm] | day | night]` (only in your game, and not where the server sets the time), `/kill`, `/ping`, `/fps` (again: a counter, top centre).
   A server lists the commands it answers in its info.json (`"vimpChat"`: /passive, /pvp, /team, the admin ones and
   the resources' RegisterCommand); those go to it, even with the name of one of ours, and `/help` lists them. A
   command neither we nor the server have stays here with a note. An older

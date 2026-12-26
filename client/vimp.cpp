@@ -161,7 +161,7 @@ struct Settings {
     int delayMaxMs = 400;                    // delay_max_ms: the most adaptive_delay goes to
     int delayStallMs = 150;                  // delay_stall_ms: poses read after a pause of ours this long are not lateness
     float teleportM = 8.0f;
-    bool ladderSync = true;                  // ladder_sync: ladders sent (MB_LADDER) and played with TASK_CLIMB_LADDER (animsync.h)
+    bool ladderSync = true;                  // vimp_ladder_sync (server): ladders sent (MB_LADDER) and played with TASK_CLIMB_LADDER (animsync.h)
     int errorBlendMs = 200;                  // error_blend_ms: a late pose's step eased out over this (0: followed at once, as before)
     int pedRunOnMs = 150;                    // ped_run_on_ms: a person past its newest pose is carried on this long (250 before)
     bool sendRealModel = true;               // model=auto (default): the others are asked for our own ped's model
@@ -180,7 +180,6 @@ struct Settings {
     bool autotestCar = false;                // autotest_car=1: the route gets in a parked car, drives and gets out
     bool autotestBump = false;               // autotest_bump=1: the route runs into the copy over and over
     // Vehicles between players.
-    int clearWorldEvery = 0;                 // clear_world_every: seconds between clearworld runs (0: only by hand)
     float carClear = 4.0f;                   // car_clear: metres of the game's own cars cleared where a remote's copy appears (0: off)
     // A remote car more than carSnap m off its pose (across) is put back at once; below that it is steered toward it,
     // normally carPull times its gap a second (capped at 12 m/s). Fixed, no vimp.ini key: 15 m covers a car at 200 km/h a
@@ -277,14 +276,12 @@ struct Settings {
     int orderBudget = 16;                    // order_budget: walk and stand orders a frame across all copies
     bool pedGuard = true;                    // ped_guard=0: orders to remote peds without checking they can take them
     bool enterAnim = true;                   // enter_anim=0: remote players are put in and out of vehicles at once
-    bool enterNoJack = true;
-    bool enterLockDoor = true;               // enter_lock_door=0: G walks in past a player driver with the driver's door open, as before                 // enter_no_jack=0: a copy walks to a passenger seat past a player driver, as before
+    bool enterLockDoor = true;               // the driver's door is locked while G gets us in past a player (off only in paxtest.h's bench)
     bool enterKeep = true;                   // enter_keep=0: a copy seated before its sender is pulled out again (as before)
     int leaveFlags = 1;                      // leave_flags: TASK_LEAVE_VEHICLE's flags for a remote getting out (1 or 0)
     float jumpVzAir = 1.2f;                  // jump_vz_air: rising faster than this IN THE AIR is also a jump (anim.h)
     float jumpVz = 2.5f;                     // jump_vz: rising faster than this on foot is a jump (0: IS_PED_JUMPING only)
     int jumpHoldMs = 800;                    // jump_hold_ms: jump_mode=15 leaves the jump alone this long
-    bool duckSync = false, climbSync = false;  // duck_sync, climb_sync (going down and falling are always on, animsync.h)
     float duckDropM = 0.28f;                 // duck_drop_m: the head this far below standing confirms a crouch (crouch.h)
     bool bodyPointsAll = true;               // body_points_all: every attach point is shown on a copy (0: the 7 the scripts show)
     bool inputGait = true;                   // input_gait: the sprint button and the speed raise the gait we send (gait.h)
@@ -293,86 +290,45 @@ struct Settings {
     bool taskProbe = true;                   // task_probe: the first crouch tap and climb start the task probe for 20 s
     int climbFollow = 2;                     // climb_follow: anim (2, its animation plays), pose (1), 0 (animsync.h)
     bool crouchProbe = true;                 // crouch_probe: config flags that change on foot go to the log (nothing changed)
-    bool copyHitGuard = true;
-    bool meleeAtUs = false;
-    bool meleeNpc = true;                    // melee_npc=0: a fight with a shared person is sent with no target, as before
-    int copyHealthFloor = 100;               // copy_health_floor: with death_sync, a living player's copy has this much at least
-    int respawnMs = 400;                     // respawn_ms: a respawned player's dead copy is made again this soon                  // melee_at_us=1: a copy fighting us gets the game's fighting AI (it killed)
-    bool shotVehicle = true;                 // shot_vehicle: a remote's shots from a car are shown (0: skipped, as before)                // copy_hit_guard: what a copy's own blows or car take from us is given back
+    int respawnMs = 400;                     // respawn_ms: a respawned player's dead copy is made again this soon
     bool carControlsSend = true;             // ours read and sent (off only if reading them is too slow)
     std::string pad;                         // pad=: which controller this game sees (pads.h); empty: all
-    bool jackGuard = true;                   // jack_guard=0: our ped may pull another player out of a seat
-    bool jackSync = true;                    // jack_sync=0: the jack guard sends us to a free seat (the old way)
     int jackedLeave = 0;                     // jacked_leave: TASK_LEAVE_VEHICLE's flags when another player takes our seat
     // Ported from other projects (pendingguard.h).
     int pendingGuard = 1;                    // pending_guard: 0 off, 1 on, 2 (watch) look and log only
-    // A vehicle's state and look between games (vehsync.h).
-    bool vehState = true;                    // veh_state=0: the VEHSTATE node is neither sent nor applied
-    bool vehLook = true;                     // veh_look=0: the preset (variant, paint, parts) is left alone
-    bool vehParts = true;                    // veh_parts=0: doors, tyres, windows and health are left alone
-    bool vehLights = true;                   // veh_lights=0: headlights and high beams are not read or put on
-    // The weapon in a copy's hand (weaponsync.h).
-    // What a player carries and does with their hands (gear.h, gearsync.h); off until tested in game.
-    bool bodyWeapons = true;                 // body_weapons=0 (with loadout_sync): carried weapons not shown on the body
-    bool lookSync = true;                    // look_sync: a copy turns its head where its player looks (lookat.h)
+    // What a player carries and does with their hands (gear.h, gearsync.h).
+    bool lookSync = true;                    // vimp_look_sync (server): a copy turns its head where its player looks (lookat.h)
     int pointKey = 'B';                      // point_key: the key held to point (none: off)
     // What a player wears, between games (outfitsync.h).
     bool outfitPiece = false;
     bool outfitEdit = false;                 // experimental local wardrobe edits
-    bool outfitSync = true;                  // outfit_sync=0: our clothes are not sent, copies not dressed
     int outfitBody = 1;                      // outfit_body: 1 the copy's body first, items with a slot; 2 also fit; 0 all
-    bool outfitAllow = true;                 // outfit_allow=0: the game's list of allowed bodies is left alone
     int outfitMode = 0;                      // outfit_mode: 0 pool, 1 metaped (Kerosene), 2 auto pool then metaped
     // outfit_ref (outfitsync.h): a player's copy dressed from the outfit asset its player's ped was dressed from, as
     // npc_outfit_ref does for shared people. 1 (default): the asset alone; 2: the asset, then the items; 0: from the items.
     int outfitRef = 1;
-    // PvP (combatsync.h).
-    bool copyTarget = true;                  // copy_target=0: copies stay invincible and in their own group
-    bool damageSync = true;                  // damage_sync=0: no hits sent, no hurts taken
-    int damageByMe = 1;                      // damage_by_me: 1 the damage record or our shot's line, 2 the record only, 0 as before
-    int hurtApply = 1;                       // hurt_apply: 1 APPLY_DAMAGE_TO_PED, then set if it did not take; 0 set
-    bool shotSync = true;                    // shot_sync=0: the others' shots are only logged, not fired from their copy
-    bool deathSync = true;                   // death_sync=0: a copy neither dies with its player nor is made again
     // Copies that aim (aimsync.h).
-    bool aimSync = true;                     // aim_sync=0: an aiming copy is only turned to the aim, its weapon stays down
     int aimExtrapMs = 80;                    // aim_extrap_ms: ahead along the last two aim points (0: as received)
     // The server going quiet (netlost.h).
     int connLostAfterMs = 3000;              // conn_lost_after: seconds of silence before the box shows (0: never)
     int connLostSeconds = 15;                // conn_lost_countdown: seconds the box counts down before we disconnect
-    // Blows that hurt (combat.h, combatsync.h).
-    bool meleeBlame = true;                  // melee_blame=0: a punch needs the game's damage record, as before
-    int meleeReact = 1;                      // melee_react=1: a blow taken is felt (a cry, a small push); 0 nothing
-    // Weapons on the ground (drops.h).
     bool logUpload = true;                   // log_upload=0: our log is not offered to servers that keep them
     // A game that crashes or stands still (crashwatch.h), and the last session's log (logsend below).
     bool crashLog = true;                    // crash_log=0: a crash is not written into our log
     int hangLogMs = 5000;                    // hang_log_ms: our pass stopped this long is written (0: off)
     bool logUploadPrevious = true;           // log_upload_previous=0: a last session that did not close is not sent
     int logPreviousKb = 256;                 // log_previous_kb: how much of its end is sent (16 to 4096)
-    // The game's pause (pausekeep.h). pause_keep_running=0: our pass stops with the game, as before.
-    bool pauseKeepRunning = true;
-    bool pauseWorldRuns = true;              // pause_world_runs=0: the world stays paused under the menu, as before
-    bool pauseBlock = true;                  // pause_block=0: the game's own pause is let in, as before
     bool pauseHideHud = true;                // pause_hide_hud=0: our interface stays over the pause menu, as before
     int mapLiftCar = 250;                    // map_lift_vehicle: how far up in a vehicle (1080p px; 0 off)
-    // world_sweep (seconds, 0: off): the game's own people and cars still there
-    // are deleted around us (clearworld.h), quietly, so every player sees the same world: players and their cars.
-    int worldSweep = 2;
-    float worldSweepRadius = 300.0f;         // world_sweep_radius: metres around us
     // world_sweep_new (clearworld.h): every frame, a person the game has just
     // made (a pointer new in its ped pool) is deleted at once, wherever it is, before it is seen walking about.
     // The server's vimp_world_sweep_new sets it for everyone.
     // npcsync.h, with a server that says HELLO_NPCS (vimp_worldsync on): the game's own people near us are shared, and
     // the others' shown. No setting: with a server that does not, nobody has any (population.h).
-    bool npcDamage = true;                   // npc_damage=0: copies of shared people stay invincible, as before
-    bool npcOutfit = true;                   // npc_outfit=0: shared people's clothes are not sent or put on, as before
     bool npcOutfitFallback = true;           // npc_outfit_fallback=0: a person's copy left half undressed stays so, as before
     // npc_outfit_ref (outfitsync.h): a person's copy dressed from the outfit asset its original was dressed from. 0 (for
     // now, until tested in game): from the items, as before; 1: the asset alone; 2: the asset, then the items on top.
     int npcOutfitRef = 0;
-    bool carrySync = true;                   // carry_sync=0: a body someone carries is not shown carried, as before
-    float npcRadius = 120.0f;                // npc_radius: metres around us
-    int npcRate = 10;                        // npc_rate: poses a second of each
     float npcDensity = 0.5f;                 // vimp_npc_dense (server, 0 to 100): this share of the game's usual people
     bool npcOwn = false, trafficOwn = false; // the server said that one and vimp_worldsync off: our game makes its own
     int weaponDropKey = 0;                   // weapon_drop_key: lets the weapon in hand go (none by default)
@@ -383,12 +339,8 @@ struct Settings {
     bool mapLiftVehicle = true;              // map_lift_vehicle=0: not lifted in a vehicle (the minimap is up there)
     int passengerKey = 'G';                  // passenger_key: into the nearest car's free passenger seat (none: off)
     int carCopiesMax = 256;                  // car_copies_max: the most car copies made at once; the farthest stay uncreated
-    bool carPark = true;                     // car_park=0: a car of ours left behind goes from the others' games, as before
-    bool explosionSync = true;               // explosion_sync=0: explosions are neither told nor shown, as before (boom.h)
-    bool vehWreck = true;                    // veh_wreck=0: a car that blew up stays whole in the others' games, as before
-    bool worldSync = true;                   // world_sync=0: the server's clock and weather are not taken (worldsync.h)
     int passengerSeats = 1;                  // passenger_seats=model (1): no more people than the model's seats; max (0): as beta.3
-    bool passengerStay = true;               // passenger_stay=0: the game may move a passenger to an empty driver's seat, as beta.3
+    bool passengerStay = true;               // the game may not move a passenger to an empty driver's seat (off only in paxtest.h's bench)
     int passengerFlag = 184;                 // passenger_flag: the ped flag set while riding by G (0: none)
     // The player's own resources from resources.vimp.app (personal.h): pages over the game and a theme.
     std::string personalDir;                 // personal_dir (VIMP_PERSONAL_DIR, set by the launcher): where they are
@@ -399,9 +351,7 @@ struct Settings {
     // S13-S15 shared ambient traffic and parked cars: with a server that says HELLO_TRAFFIC (vimp_worldsync on), as the
     // people above; no setting.
     float trafficDensity = 0.5f;             // vimp_traffic_dense (server, 0 to 100): this share of the game's usual cars
-    int trafficMax = 12;                     // S13: traffic_max
-    int parkedMax = 16;                      // S14: parked_max
-    float trafficRadius = 150.0f;            // S13: traffic_radius
+    float trafficRadius = 150.0f;            // S13: vimp_traffic_radius (server)
     bool syncScoreboard = false;             // S34: sync_scoreboard=1 (F4 test diagnostics)
     int scoreboardKey = VK_F4;               // S34: scoreboard_key=F4
     // Phase 0 network transport switches (HELLO_NET bits server-gated off by default; RTO/fast-retransmit replicate from server.cfg).
@@ -1143,7 +1093,6 @@ void loadSettings() {
 #endif
                               ) == "1";
     g_cfg.carClear = static_cast<float>(std::atof(iniString("car_clear", "4").c_str()));
-    g_cfg.clearWorldEvery = std::atoi(iniString("clear_world_every", "0").c_str());
     g_cfg.carSnapLift = std::clamp(static_cast<float>(std::atof(iniString("car_snap_lift", "0.3").c_str())), 0.0f, 1.0f);
     g_cfg.carSnapLiftMoving = std::clamp(static_cast<float>(std::atof(iniString("car_snap_lift_moving", "0.05").c_str())), 0.0f, 1.0f);
     g_cfg.autotestBump = iniString("autotest_bump", "0") == "1";
@@ -1192,42 +1141,19 @@ void loadSettings() {
     g_cfg.pedGuard = iniString("ped_guard", "1") != "0";
     g_cfg.orderBudget = std::max(0, std::min(256, std::atoi(iniString("order_budget", "16").c_str())));
     g_cfg.enterAnim = iniString("enter_anim", "1") != "0";
-    g_cfg.enterNoJack = iniString("enter_no_jack", "1") != "0";
-    g_cfg.enterLockDoor = iniString("enter_lock_door", "1") != "0";
     g_cfg.enterKeep = iniString("enter_keep", "1") != "0";
     g_cfg.leaveFlags = std::atoi(iniString("leave_flags", "1").c_str());
     g_cfg.jumpVz = static_cast<float>(std::atof(iniString("jump_vz", "2.5").c_str()));
     g_cfg.jumpVzAir = std::max(0.0f, std::min(10.0f, static_cast<float>(std::atof(iniString("jump_vz_air", "1.2").c_str()))));
     g_cfg.jumpHoldMs = std::max(100, std::atoi(iniString("jump_hold_ms", "800").c_str()));
-    {
-        bool all = iniString("stance_sync", "0") == "1";
-        g_cfg.duckSync = iniString("duck_sync", "1") == "1";
-        (void)all;
-        g_cfg.climbSync = iniString("climb_sync", "1") == "1";  // on by default after 0.3.3-beta.7
-    }
-    // On by default since 0.2.7-beta.5 (punches were not shown at all), with copy_hit_guard: the copy's own blows
-    // take nothing from us, only its player's real hits (HURT) do.
-    g_cfg.copyHitGuard = iniString("copy_hit_guard", "1") != "0";
-    g_cfg.meleeAtUs = iniString("melee_at_us", "0") == "1";
-    g_cfg.meleeNpc = iniString("melee_npc", "1") != "0";
     g_cfg.respawnMs = std::clamp(std::atoi(iniString("respawn_ms", "400").c_str()), 0, 1500);
-    g_cfg.copyHealthFloor = std::clamp(std::atoi(iniString("copy_health_floor", "100").c_str()), 0, 200);
     g_cfg.personalDir = iniText("personal_dir", "");  // UTF-8: see personalPath()
     g_cfg.personalPages = iniString("personal_pages", "1") != "0";
     g_cfg.theme = iniString("theme", "");
     g_cfg.connLostAfterMs = std::max(0, std::min(60, std::atoi(iniString("conn_lost_after", "3").c_str()))) * 1000;
     g_cfg.connLostSeconds = std::max(1, std::min(300, std::atoi(iniString("conn_lost_countdown", "15").c_str())));
-    g_cfg.meleeBlame = iniString("melee_blame", "1") != "0";
-    g_cfg.meleeReact = iniString("melee_react", "1") == "0" ? 0 : 1;
-    g_cfg.carPark = iniString("car_park", "1") != "0";
     g_cfg.carCopiesMax = std::clamp(std::atoi(iniString("car_copies_max", "256").c_str()), 1, 500);
-    g_cfg.explosionSync = iniString("explosion_sync", "1") != "0";
-    g_cfg.vehWreck = iniString("veh_wreck", "1") != "0";
-    g_cfg.worldSync = iniString("world_sync", "1") != "0";
     // Phase 1-6 sync plan: always on (see Cfg); only the limits below are read.
-    g_cfg.trafficMax = std::max(1, std::min(48, std::atoi(iniString("traffic_max", "12").c_str())));
-    g_cfg.parkedMax = std::max(1, std::min(48, std::atoi(iniString("parked_max", "16").c_str())));
-    g_cfg.trafficRadius = std::max(40.0f, std::min(300.0f, static_cast<float>(std::atof(iniString("traffic_radius", "150").c_str()))));
     g_cfg.syncScoreboard = iniString("sync_scoreboard", "0") == "1";
     g_cfg.scoreboardKey = keyByName(iniString("scoreboard_key", "F4"));
     // Phase 0 capabilities (HELLO_NET): client advertises support by default and lets server.cfg decide which
@@ -1242,19 +1168,9 @@ void loadSettings() {
     if (g_cfg.hangLogMs > 0 && g_cfg.hangLogMs < 1000) g_cfg.hangLogMs = 1000;
     g_cfg.logUploadPrevious = iniString("log_upload_previous", "1") != "0";
     g_cfg.logPreviousKb = std::max(16, std::min(4096, std::atoi(iniString("log_previous_kb", "256").c_str())));
-    g_cfg.pauseKeepRunning = iniString("pause_keep_running", "1") != "0";
-    g_cfg.npcDamage = iniString("npc_damage", "1") != "0";
-    g_cfg.npcOutfit = iniString("npc_outfit", "1") != "0";
-    g_cfg.carrySync = iniString("carry_sync", "1") != "0";
     g_cfg.npcOutfitFallback = iniString("npc_outfit_fallback", "1") != "0";
     g_cfg.npcOutfitRef = std::max(0, std::min(2, std::atoi(iniString("npc_outfit_ref", "0").c_str())));
-    g_cfg.npcRadius = std::max(20.0f, std::min(300.0f, static_cast<float>(std::atof(iniString("npc_radius", "120").c_str()))));
-    g_cfg.npcRate = std::max(1, std::min(20, std::atoi(iniString("npc_rate", "10").c_str())));
-    g_cfg.pauseWorldRuns = iniString("pause_world_runs", "1") != "0";
-    g_cfg.pauseBlock = iniString("pause_block", "1") != "0";
     g_cfg.pauseHideHud = iniString("pause_hide_hud", "1") != "0";
-    g_cfg.worldSweep = std::max(0, std::atoi(iniString("world_sweep", "2").c_str()));
-    g_cfg.worldSweepRadius = std::max(50.0f, std::min(1000.0f, static_cast<float>(std::atof(iniString("world_sweep_radius", "300").c_str()))));
     g_cfg.weaponDropKey = keyByName(iniString("weapon_drop_key", "none"));
     g_cfg.weaponPickupKey = keyByName(iniString("weapon_pickup_key", "E"));
     g_cfg.passengerKey = keyByName(iniString("passenger_key", "G"));
@@ -1269,7 +1185,6 @@ void loadSettings() {
         g_cfg.mapLiftCar = px > 1 ? std::clamp(px, 0, 700) : 250;
     }
     g_cfg.passengerSeats = iniString("passenger_seats", "model") == "max" ? 0 : 1;
-    g_cfg.passengerStay = iniString("passenger_stay", "1") != "0";
     g_cfg.passengerFlag = std::max(0, std::min(1000, std::atoi(iniString("passenger_flag", "184").c_str())));
     {
         // A crouch is always told by the crouch button, checked by the head (duckWatch). duck_detect, which picked
@@ -1290,35 +1205,17 @@ void loadSettings() {
         g_cfg.duckDropM = std::clamp(static_cast<float>(std::atof(iniString("duck_drop_m", "0.28").c_str())), 0.10f, 0.80f);
     }
     g_cfg.pad = iniString("pad", "");
-    g_cfg.jackGuard = iniString("jack_guard", "1") != "0";
-    g_cfg.jackSync = iniString("jack_sync", "1") != "0";
     g_cfg.jackedLeave = std::atoi(iniString("jacked_leave", "0").c_str());
     {
         std::string pg = iniString("pending_guard", "1");
         g_cfg.pendingGuard = pg == "0" ? 0 : pg == "watch" ? 2 : 1;
     }
-    g_cfg.vehState = iniString("veh_state", "1") != "0";
-    g_cfg.vehLook = iniString("veh_look", "1") != "0";
-    g_cfg.vehParts = iniString("veh_parts", "1") != "0";
-    g_cfg.vehLights = iniString("veh_lights", "1") != "0";
-    g_cfg.bodyWeapons = iniString("body_weapons", "1") != "0";
-    g_cfg.lookSync = iniString("look_sync", "1") != "0";
     g_cfg.pointKey = keyByName(iniString("point_key", "B"));
     g_cfg.outfitPiece = iniString("outfit_piece", "1") != "0";
     g_cfg.outfitEdit = iniString("outfit_edit", "1") != "0";
-    g_cfg.outfitSync = iniString("outfit_sync", "1") != "0";
     g_cfg.outfitBody = std::clamp(std::atoi(iniString("outfit_body", "1").c_str()), 0, 2);
-    g_cfg.outfitAllow = iniString("outfit_allow", "1") != "0";
     g_cfg.outfitMode = std::clamp(std::atoi(iniString("outfit_mode", "0").c_str()), 0, 2);
     g_cfg.outfitRef = std::clamp(std::atoi(iniString("outfit_ref", "0").c_str()), 0, 2);  // off until tried in a game (#112)
-    g_cfg.copyTarget = iniString("copy_target", "1") != "0";
-    g_cfg.damageSync = iniString("damage_sync", "1") != "0";
-    g_cfg.damageByMe = std::clamp(std::atoi(iniString("damage_by_me", "1").c_str()), 0, 2);
-    g_cfg.hurtApply = iniString("hurt_apply", "1") == "0" ? 0 : 1;
-    g_cfg.shotSync = iniString("shot_sync", "1") != "0";
-    g_cfg.shotVehicle = iniString("shot_vehicle", "1") != "0";
-    g_cfg.deathSync = iniString("death_sync", "1") != "0";
-    g_cfg.aimSync = iniString("aim_sync", "1") != "0";
     g_cfg.aimExtrapMs = std::clamp(std::atoi(iniString("aim_extrap_ms", "80").c_str()), 0, 250);
     g_cfg.tagHeight = static_cast<float>(std::atof(iniString("tag_height", "1.0").c_str()));
     g_cfg.delayMs = std::atoi(iniString("delay_ms", "70").c_str());
@@ -1326,7 +1223,6 @@ void loadSettings() {
     g_cfg.delayMaxMs = std::max(g_cfg.delayMs, std::atoi(iniString("delay_max_ms", "400").c_str()));
     g_cfg.delayStallMs = std::max(0, std::atoi(iniString("delay_stall_ms", "150").c_str()));
     g_cfg.teleportM = static_cast<float>(std::atof(iniString("teleport_m", "8").c_str()));
-    g_cfg.ladderSync = iniString("ladder_sync", "1") != "0";
     g_cfg.errorBlendMs = std::clamp(std::atoi(iniString("error_blend_ms", "200").c_str()), 0, 1000);
     g_cfg.pedRunOnMs = std::clamp(std::atoi(iniString("ped_run_on_ms", "150").c_str()), 0, 250);
     // The test bench (the mirror, the probe, the autotest...) only with dev=1 (or VIMP_DEV=1): an old vimp.ini
@@ -1410,30 +1306,19 @@ void loadSettings() {
          g_cfg.carClear, g_cfg.carSnap,
          g_cfg.carPull, g_cfg.aheadMs, g_cfg.leadMs, (int)g_cfg.voice, (int)g_cfg.debug, (int)g_cfg.dev);
     logf("rp-sync-v2: ahead_cap %d (the server may change it: vimp_ahead_cap)", (int)g_cfg.aheadCap);
-    logf("pause: pause_keep_running %d, pause_world_runs %d, pause_block %d; world: world_sweep %d s within %.0f m",
-         (int)g_cfg.pauseKeepRunning, (int)g_cfg.pauseWorldRuns, (int)g_cfg.pauseBlock, g_cfg.worldSweep, g_cfg.worldSweepRadius);
-    logf("npcs: npc_damage %d, npc_outfit %d, npc_radius %.0f m, npc_rate %d",
-         (int)g_cfg.npcDamage, (int)g_cfg.npcOutfit, g_cfg.npcRadius, g_cfg.npcRate);
     logf("lead: rate_cap %.2f, lead_goal_min_m %.1f, blend_gain %.1f; a copy is never slid, only placed when a gap lasts",
          g_cfg.rateCap, g_cfg.leadGoalMinM, g_cfg.blendGain);
     logf("placing: car_snap_lift %.2f, car_snap_lift_moving %.2f", g_cfg.carSnapLift, g_cfg.carSnapLiftMoving);
-    logf("anim options: ped_guard %d, enter_anim %d, enter_keep %d, leave_flags %d, jump_mode %d, jump_vz %.1f, jump_hold_ms %d, "
-         "duck_sync %d, climb_sync %d, jack_guard %d",
-         (int)g_cfg.pedGuard, (int)g_cfg.enterAnim, (int)g_cfg.enterKeep, g_cfg.leaveFlags, g_cfg.jumpMode, g_cfg.jumpVz, g_cfg.jumpHoldMs,
-         (int)g_cfg.duckSync, (int)g_cfg.climbSync, (int)g_cfg.jackGuard);
-    logf("jack options: jack_sync %d, jacked_leave %d", (int)g_cfg.jackSync, g_cfg.jackedLeave);
+    logf("anim options: ped_guard %d, enter_anim %d, enter_keep %d, leave_flags %d, jump_mode %d, jump_vz %.1f, jump_hold_ms %d",
+         (int)g_cfg.pedGuard, (int)g_cfg.enterAnim, (int)g_cfg.enterKeep, g_cfg.leaveFlags, g_cfg.jumpMode, g_cfg.jumpVz, g_cfg.jumpHoldMs);
+    logf("jack options: jacked_leave %d", g_cfg.jackedLeave);
     logf("duck options: the crouch button, checked by the head; duck_drop_m %.2f", g_cfg.duckDropM);
     if (!iniString("duck_detect", "").empty() || !iniString("duck_height", "").empty())
         logf("duck options: duck_detect and duck_height in vimp.ini are no longer read: the crouch button, checked by the "
              "head, always tells a crouch");
-    logf("port options: pending_guard %s, veh_state %d, veh_look %d, veh_parts %d, veh_lights %d, "
-         "outfit_sync %d, outfit_body %d, outfit_allow %d, outfit_mode %d",
-         g_cfg.pendingGuard == 2 ? "watch" : g_cfg.pendingGuard ? "1" : "0", (int)g_cfg.vehState, (int)g_cfg.vehLook,
-         (int)g_cfg.vehParts, (int)g_cfg.vehLights,
-         (int)g_cfg.outfitSync, g_cfg.outfitBody, (int)g_cfg.outfitAllow, g_cfg.outfitMode);
-    logf("pvp options: copy_target %d, damage_sync %d, damage_by_me %d, hurt_apply %d, shot_sync %d, death_sync %d, aim_sync %d",
-         (int)g_cfg.copyTarget, (int)g_cfg.damageSync, g_cfg.damageByMe, g_cfg.hurtApply, (int)g_cfg.shotSync, (int)g_cfg.deathSync, (int)g_cfg.aimSync);
-    logf("gear options: body_weapons %d, point_key 0x%02X", (int)g_cfg.bodyWeapons, g_cfg.pointKey);
+    logf("port options: pending_guard %s, outfit_body %d, outfit_mode %d",
+         g_cfg.pendingGuard == 2 ? "watch" : g_cfg.pendingGuard ? "1" : "0", g_cfg.outfitBody, g_cfg.outfitMode);
+    logf("gear options: point_key 0x%02X", g_cfg.pointKey);
 }
 
 // ---- network ------------------------------------------------------------------------------------
@@ -1502,8 +1387,8 @@ void sendMsg(const Writer& w) {
 // ---- state --------------------------------------------------------------------------------------
 
 // Why another player's shot was not shown here (combatsync.h), counted per copy.
-enum ShotSkip : uint8_t { SKIP_OFF, SKIP_NO_COPY, SKIP_DEAD, SKIP_VEHICLE, SKIP_BAD, SKIP_TOO_SOON, SKIP_LATE, SKIP_N };
-const char* const kShotSkipName[SKIP_N] = {"shot_sync off", "no copy here", "copy dead", "copy in a vehicle", "bad target",
+enum ShotSkip : uint8_t { SKIP_NO_COPY, SKIP_DEAD, SKIP_BAD, SKIP_TOO_SOON, SKIP_LATE, SKIP_N };
+const char* const kShotSkipName[SKIP_N] = {"no copy here", "copy dead", "bad target",
                                            "under 40 ms after the last", "over 2 s late"};
 
 // What became of another player's weapon, aim and shots on its copy here: in all, and since the last report to the
@@ -1770,7 +1655,7 @@ struct Remote : anim::CopyFight {
     float crouchHeadBefore = 0;
     uint8_t prevMotion = 0;
     // Its player's fight and what its copy does of it: anim::CopyFight.
-    bool meleeFacedSaid = false;       // melee_at_us=0: "faces us" logged for this fight
+    bool meleeFacedSaid = false;       // "faces us" logged for this fight
     anim::WalksOff walksOff;           // its copy reacts to a blow while its player walks away
     anim::GuardLeft guard;             // ... and is let go of its guard afterwards
     uint64_t meleeOverAt = 0;          // its player's last frame in a fight (anim::HandOver::holds)
@@ -2027,7 +1912,7 @@ bool serverBool(const char* name, bool& value, int& ini) {
         if (ini < 0) ini = value ? 1 : 0;
         bool want = parsed != 0;
         if (value != want) {
-            logf("sync: %s %s (server's; vimp.ini says %s)", name, want ? "on" : "off", ini ? "on" : "off");
+            logf("sync: %s %s (server's; without it %s)", name, want ? "on" : "off", ini ? "on" : "off");
             value = want;
             return true;
         }
@@ -2035,7 +1920,7 @@ bool serverBool(const char* name, bool& value, int& ini) {
         bool prev = ini != 0;
         ini = -1;
         if (value != prev) {
-            logf("sync: %s back to vimp.ini's %s", name, prev ? "on" : "off");
+            logf("sync: %s back to %s", name, prev ? "on" : "off");
             value = prev;
             return true;
         }
@@ -2069,7 +1954,7 @@ void serverFloat(const char* name, float lo, float hi, float& value, float& ini)
             parsed = std::max(lo, std::min(hi, parsed));
             if (ini < 0.0f) ini = value;
             if (std::fabs(value - parsed) > 0.01f) {
-                logf("sync: %s %.1f (server's; vimp.ini says %.1f)", name, parsed, ini);
+                logf("sync: %s %.1f (server's; without it %.1f)", name, parsed, ini);
                 value = parsed;
             }
             return;
@@ -2077,7 +1962,7 @@ void serverFloat(const char* name, float lo, float hi, float& value, float& ini)
     }
     if (ini >= 0.0f) {
         if (std::fabs(value - ini) > 0.01f) {
-            logf("sync: %s back to vimp.ini's %.1f", name, ini);
+            logf("sync: %s back to %.1f", name, ini);
             value = ini;
         }
         ini = -1.0f;
@@ -2383,9 +2268,9 @@ struct SeatAsk {
     uint64_t at = 0;
     bool refused = false;      // to act on in the next frame (we need our ped)
     uint64_t refusedAt = 0;
-    bool jack = false;         // asked to take it from the player in it (jack_sync)
+    bool jack = false;         // asked to take it from the player in it
 } g_seatAsk;
-// jack_sync: we pull another player's copy out of a seat. Until `until` its VEHICLE node may still name that seat
+// We pull another player's copy out of a seat. Until `until` its VEHICLE node may still name that seat
 // (its game is getting it out): its copy is not put back in.
 struct JackHold { uint16_t net = 0; int8_t seat = 0; uint16_t victim = 0; uint64_t until = 0; } g_jackHold;
 // The jack guard's old way (a free seat) for this vehicle and seat until then: the server refused our jack.
@@ -3743,10 +3628,8 @@ void onDatagram(const uint8_t* b, size_t n, uint64_t now) {
             g_vehInfo.clear();
             g_netOwner.clear();
             sendBlob(10, {});                    // KIND_HELLO_VEHICLES: we take vehicles handed over
-            if (g_cfg.vehState && g_cfg.vehParts) {
-                sendBlob(KIND_HELLO_VEH_HITS, {});  // we tell a car's owner what we break on it, and break what we are told
-                sendBlob(KIND_HELLO_VEH_DOORS, {});  // and the doors we open or shut on it
-            }
+            sendBlob(KIND_HELLO_VEH_HITS, {});   // we tell a car's owner what we break on it, and break what we are told
+            sendBlob(KIND_HELLO_VEH_DOORS, {});  // and the doors we open or shut on it
             tuningsync::hello();
             deformationsync::hello();
             csync::hello();                      // KIND_HELLO_COMBAT: we report hits and take hurts
@@ -5713,7 +5596,7 @@ bool seatPed(uint16_t id, Remote& rm, uint64_t now) {
     }
     showAgain(id, rm);
     Entity in = pedInSeat(v, rm.seat);
-    // We are pulling it out of that seat (jack_sync): its VEHICLE node is late, it is not put back in.
+    // We are pulling it out of that seat: its VEHICLE node is late, it is not put back in.
     if (g_jackHold.victim == id && g_jackHold.net == rm.vehNet && g_jackHold.seat == rm.seat && now < g_jackHold.until && in != rm.ped)
         return true;
     if (in != rm.ped && now - rm.lastSeatTry > 1000) {
@@ -6094,7 +5977,7 @@ bool trySpawn(uint16_t id, Remote& rm, uint64_t now) {
     // A created ped is not always drawn: gta6-coop had to make it visible and opaque itself.
     ENTITY::SET_ENTITY_VISIBLE(ped, TRUE);
     ENTITY::SET_ENTITY_ALPHA(ped, 255, FALSE);
-    csync::tame(id, rm);  // copy_target: can be aimed at, and hurt while the server's PvP is on
+    csync::tame(id, rm);  // can be aimed at, and hurt while the server's PvP is on
     // Made 1 m above the spot asked for, it hung there until it was first moved, up to 10 s for a player who stands. It
     // came down during its first blow: a lunge then went on 2 m through its rival (2026-12-23).
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, vec(asked[0], asked[1], asked[2]), FALSE, FALSE, FALSE, -1.0f);
@@ -6327,7 +6210,7 @@ int taskGateAsk(Ped ped, taskgate::Cond c) {
 
 follow::OrderBudget g_orderBudget;  // order_budget: reset every frame before the copies are driven
 
-// A SHOOT event the timeline has reached: a bullet of 0 damage from the copy (shot_sync, csync::shotPlay).
+// A SHOOT event the timeline has reached: a bullet of 0 damage from the copy (csync::shotPlay).
 void playShot(uint16_t id, Remote& rm, const Remote::Ev& ev, uint64_t now) {
     rm.lastShot = now;
     const bool traceShot = id != kMirrorId && rm.kind == ENTITY_PLAYER;
@@ -6340,7 +6223,7 @@ void playShot(uint16_t id, Remote& rm, const Remote::Ev& ev, uint64_t now) {
         uint32_t shownBefore = rm.sync.shown;
         csync::shotPlay(id, rm, at, now);
         // C3 (burst.h): the shots this SHOOT stands for besides its own, spread over the time its player took. Only
-        // after a shot that was shown (not one skipped: its copy dead, missing or in a car with shot_vehicle=0).
+        // after a shot that was shown (not one skipped: its copy dead, or missing).
         int count = ev.data.size() >= 13 ? ev.data[12] : 1;
         if (count > 1 && rm.sync.shown != shownBefore) {
             uint32_t gap = prevT && tdiff(ev.t, prevT) > 0 ? static_cast<uint32_t>(tdiff(ev.t, prevT)) : 0;
@@ -6351,7 +6234,7 @@ void playShot(uint16_t id, Remote& rm, const Remote::Ev& ev, uint64_t now) {
     }
     if (traceShot) {
         // "submit" is the playback path's increment, not independent proof of animation, sound or particles.
-        const char* stage = ev.data.size() < 12 || !g_cfg.shotSync ? "unsupported"
+        const char* stage = ev.data.size() < 12 ? "unsupported"
                             : rm.sync.shown != traceShownBefore ? "submit" : "skip";
         synctestAction(stage, id, ev.t);
     }
@@ -6413,11 +6296,11 @@ void drive(uint16_t id, Remote& rm, uint64_t now, const Vector3& observer) {
         pedactivity::suspendPhone(id, rm, now);
         return;
     }
-    if (rm.kind == ENTITY_PED && carry::held(rm.ped)) return;     // carried (carry_sync): its carrier takes it along
+    if (rm.kind == ENTITY_PED && carry::held(rm.ped)) return;     // carried (carry.h): its carrier takes it along
     if (rm.kind == ENTITY_PED && npcsync::holdDead(rm)) return;  // a person that died in its owner's game
     // death_sync: a copy dead here while its player lives is made again soon (respawn_ms); a dead ped is not moved by
     // placing it, and was "placed" every frame meanwhile (41 lines at 300 m off, 12-12 11:34).
-    if (g_cfg.deathSync && id != kMirrorId && rm.kind == ENTITY_PLAYER && ENTITY::IS_ENTITY_DEAD(rm.ped)) {
+    if (id != kMirrorId && rm.kind == ENTITY_PLAYER && ENTITY::IS_ENTITY_DEAD(rm.ped)) {
         pedactivity::suspendPhone(id, rm, now);
         return;
     }
@@ -8757,12 +8640,14 @@ void timeCmd(const std::string& line, uint64_t now) {
     std::vector<std::string> a = chatcmd::args(line);
     char b[96];
     if (a.empty()) {
-        snprintf(b, sizeof b, "%02d:%02d in your game (/time 14:30, day or night sets it, only for you)", h, m);
+        snprintf(b, sizeof b, "%02d:%02d in your game%s", h, m,
+                 wsync::timeIsServers() ? " (the server's time)" : " (/time 14:30, day or night sets it, only for you)");
         note("time", b);
         return;
     }
     int nh, nm;
     if (!chatcmd::clock(a[0], nh, nm)) { note("time", "/time <hh[:mm]> or day, night, dawn, dusk", kit::kWarn); return; }
+    if (wsync::timeIsServers()) { note("time", "this server sets the time for everyone", kit::kWarn); return; }
     CLOCK::SET_CLOCK_TIME(nh, nm, 0, FALSE);
     g_time = {true, nh, nm, now + 500};
     snprintf(b, sizeof b, "%02d:%02d -> %02d:%02d, only in your game", h, m, nh, nm);
@@ -9082,7 +8967,7 @@ void sendStage2(Ped me, uint64_t now) {
         Vector3 at = exists ? entity_view::coords(mv.veh, FALSE) : Vector3{};
         float ddx = at.x - mine.x, ddy = at.y - mine.y;
         if (exists && ddx * ddx + ddy * ddy < 150.f * 150.f) mv.lastNear = now;
-        if (exists && now - mv.lastNear > 30000 && connected && mv.net && g_srvParks && g_cfg.carPark) {
+        if (exists && now - mv.lastNear > 30000 && connected && mv.net && g_srvParks) {
             // Left behind, still in our game: the server keeps it where it stands for everyone (or the nearest
             // player drives it). Its OWNER makes our car a copy (onOwner). No answer in 5 s: released as before.
             if (!mv.parkAsked) {
@@ -11783,7 +11668,6 @@ void scriptMain() {
         env.bodyResourceStopped = [](const std::string& resource) { pedbody::g_peds.resourceStopped(resource); };
         env.captureOutfitRefs = [](std::string& token) -> const char* {
             const uint32_t build = ::vimp::gamehost::runtime_info().game_build_stamp();
-            if (!g_cfg.outfitSync) return "outfit sync disabled";
             if (build != 1794606036u || !osync::on()) return "unsupported build";
             if (playerModelState() == 1 || osync::g_localPiece.active || osync::g_localRefs.state == 1) return "busy";
             static uint64_t nextCapture = 0;  // shared across all resources
@@ -11802,7 +11686,6 @@ void scriptMain() {
         };
         env.wearOutfitRefs = [](const std::string& token) -> const char* {
             const uint32_t build = ::vimp::gamehost::runtime_info().game_build_stamp();
-            if (!g_cfg.outfitSync) return "outfit sync disabled";
             if (build != 1794606036u || !osync::on()) return "unsupported build";
             if (playerModelState() == 1) return "busy";
             const Ped me = pedread::local_ped();
@@ -11890,7 +11773,7 @@ void scriptMain() {
         };
         env.npcOutfit = [](uint16_t net, uint32_t hash, uint32_t variant, uint32_t category,
                            std::vector<std::array<uint32_t, 3>>& rows) -> const char* {
-            if (!npcsync::active() || !g_cfg.npcOutfit || !osync::on() || !osync::g_body) return "not available";
+            if (!npcsync::active() || !osync::on() || !osync::g_body) return "not available";
             if (hash && (!g_cfg.outfitEdit || !g_cfg.outfitPiece)) return "disabled";
             // Re-resolve the claim on every call. A network ID can outlive the local copy.
             for (auto& [local, m] : npcsync::g.mine) {

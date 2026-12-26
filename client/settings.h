@@ -10,9 +10,10 @@
 // A Servers page (lobby.h) lists the saved and public servers: Enter twice on one restarts the game on it. Offline,
 // the menu opens there by itself once the world is up.
 //
-// A second page (Tab, Page Up/Down, or the pad's shoulder buttons) holds the test and debug switches: the sync,
-// combat, weapon, vehicle, outfit and connection keys of vimp.ini that take effect while playing. A few that only
-// count when the game starts are there too, marked "restart": changing one only writes vimp.ini.
+// A second page (Tab, Page Up/Down, or the pad's shoulder buttons) holds test and debug settings of vimp.ini that take
+// effect while playing. A few that only count when the game starts are there too, marked "restart": changing one only
+// writes vimp.ini. What decides how the players see or hurt each other is not a setting of a player's: it is always
+// on, or the server's to say.
 //
 // vimp.ini is also watched: when another program changes it (the launcher's Settings, or an editor), the
 // rows' keys that changed are applied while playing.
@@ -266,51 +267,23 @@ kit::MenuRow mediaRow(const nui_media::Row& m) {
 // changing g_cfg here is enough, unless `apply` says what else to do.
 void debugRows(std::vector<Opt>& o) {
     const char* P = "Players and world";
-    o.push_back(dtoggle("world_sync", P, "Server's clock and weather", "The time and weather the server says, the same for everyone.",
-                        &g_cfg.worldSync, [] { if (g_cfg.worldSync) wsync::hello(); }));
-    o.push_back(dtoggle("explosion_sync", P, "Explosions", "Explosions in your game are shown in the others' games, and theirs in yours.",
-                        &g_cfg.explosionSync));
     o.push_back(dtoggle("adaptive_delay", P, "Adaptive delay", "Each player shown as far behind as their poses need.", &g_cfg.adaptiveDelay));
-
-    const char* C = "Combat";
-    o.push_back(modes("damage_by_me", C, "Damage by me", "Which drops of a copy's health are ours.",
-                      &g_cfg.damageByMe, {{"0", "0: as before"}, {"1", "1: record or shot"}, {"2", "2: record only"}}));
-    o.push_back(dtoggle("damage_sync", C, "Damage sync", "Health a copy loses to us goes to its player.", &g_cfg.damageSync));
-    o.push_back(dtoggle("melee_blame", C, "Melee blame", "A copy in reach that loses health while you fight: your blow.", &g_cfg.meleeBlame));
-    o.push_back(modes("melee_react", C, "Melee react", "A blow taken is felt: a cry and a small push.", &g_cfg.meleeReact,
-                      {{"1", "On"}, {"0", "Off"}}));
-    o.back().toggle = true;
-    o.push_back(modes("hurt_apply", C, "Hurt apply", "1: hits on us use the game's damage. 0: health set directly.", &g_cfg.hurtApply,
-                      {{"1", "1: game damage"}, {"0", "0: set health"}}));
-    o.push_back(dtoggle("copy_hit_guard", C, "Copy hit guard", "Health a copy's own blows or car take from you is given back.",
-                        &g_cfg.copyHitGuard));
-    o.push_back(dtoggle("shot_sync", C, "Shot sync", "Other players' shots fire a harmless bullet from their copy.", &g_cfg.shotSync));
-    o.push_back(dtoggle("shot_vehicle", C, "Drive-by shots", "Shots from a car are shown too.", &g_cfg.shotVehicle));
-    o.push_back(dtoggle("aim_sync", C, "Aim sync", "A copy raises its weapon while its player aims.", &g_cfg.aimSync));
-    o.push_back(dtoggle("death_sync", C, "Death sync", "A player's death kills their copy here.", &g_cfg.deathSync));
 
     const char* W = "Weapons";
     o.push_back(keyRow("weapon_drop_key", W, "Drop key", "Lets the weapon in hand go.", &g_cfg.weaponDropKey));
     o.push_back(keyRow("weapon_pickup_key", W, "Pick up key", "Picks up a weapon on the ground near you.", &g_cfg.weaponPickupKey));
-    o.push_back(dtoggle("body_weapons", W, "Weapons on the body", "Carried weapons show on the copy's back and hips.", &g_cfg.bodyWeapons));
     o.push_back(keyRow("point_key", W, "Point key", "Held to point where the camera looks.", &g_cfg.pointKey));
 
     const char* V = "Vehicles";
     o.push_back(keyRow("passenger_key", V, "Passenger key", "Gets you into the nearest car's free passenger seat.", &g_cfg.passengerKey));
-    o.push_back(dtoggle("veh_wreck", V, "Wrecks", "A car that blows up in its driver's game blows up in yours.", &g_cfg.vehWreck));
-    o.push_back(dtoggle("car_park", V, "Parked cars stay", "A car you leave behind stays in everyone's game.", &g_cfg.carPark));
     o.push_back(modes("car_copies_max", V, "Car copies at most", "The most cars of other players made at once; the farthest wait.", &g_cfg.carCopiesMax,
                       {{"16", "16"}, {"32", "32"}, {"64", "64"}, {"96", "96"}, {"128", "128"}, {"256", "256"}}));
-    o.push_back(dtoggle("veh_parts", V, "Vehicle damage", "Doors, tyres, windows, body and engine health.", &g_cfg.vehParts));
 
     const char* O = "Outfits";
     o.push_back(modes("outfit_mode", O, "Outfit mode", "How copies are dressed; changing it dresses them again.", &g_cfg.outfitMode,
                       {{"0", "0: pool"}, {"1", "1: MetaPed"}, {"2", "2: pool, then MetaPed"}}, [] { osync::modeChanged(); }));
-    o.push_back(restartRow("outfit_sync", O, "Outfit sync", "What you wear is sent; copies are dressed.", "1", {{"1", "On"}, {"0", "Off"}}, true));
     o.push_back(restartRow("outfit_body", O, "Outfit body", "A copy's own body goes in first.", "1",
                            {{"0", "0"}, {"1", "1"}, {"2", "2"}}));
-    o.push_back(restartRow("outfit_allow", O, "Outfit allowed bodies", "Items' bodies put on the game's allowed list.", "1",
-                           {{"1", "On"}, {"0", "Off"}}, true));
 
     const char* N = "Connection";
     {
@@ -330,8 +303,6 @@ void debugRows(std::vector<Opt>& o) {
 
     const char* L = "Logs";
     o.push_back(restartRow("prompt_debug", L, "Prompt log", "In vimp.log, why each resource prompt is drawn or not.", "0",
-                           {{"1", "On"}, {"0", "Off"}}, true));
-    o.push_back(restartRow("freeroam", L, "Freeroam", "No police, the server's spawn point (vimp play sets it).", "0",
                            {{"1", "On"}, {"0", "Off"}}, true));
 }
 

@@ -1,4 +1,4 @@
-// look_sync (on by default): a player's copy turns its head where its player looks (look.h has the rules and the
+// On unless the server says vimp_look_sync 0: a player's copy turns its head where its player looks (look.h has the rules and the
 // node; look_test.exe checks them). Ours: the camera's spot 60 m ahead (aimPoint), sent while on foot, not aiming
 // and within 100 degrees of where we face. Theirs: SET_IK_TARGET on the copy's head every frame while it is on, and
 // not while the copy aims, is in a vehicle or is dead (the aim and the seat turn the head their own way).

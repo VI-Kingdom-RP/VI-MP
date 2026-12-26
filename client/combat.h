@@ -13,13 +13,13 @@
 // Changed: written in C++; only player copies (peds) are tracked, not vehicles or other entities; the game is asked
 // through `CopyView`; the HURT check (`HurtCheck`) is VI:MP's own.
 //
-// The "done by me" filter (`Config::byMe`, `kMinDrop`; vimp.ini damage_by_me) follows the `Fight` function of
+// The "done by me" filter (`Config::byMe`, `kMinDrop`) follows the `Fight` function of
 // elaaabozak's VI-MP (https://github.com/elaaabozak/VI-MP, commit 6a80b04, plugin/vimp_sync.cpp), GPL-3.0-or-later,
 // Copyright (c) elaaabozak and the VI-MP contributors: a copy's drop counts only when the game's damage record names our
 // ped (HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY) and it is at least 2 (the copy loses a point now and then on its own: falls,
 // being placed; those added up to a kill). Changed: our shot's line still blames a drop in mode 1 (A79: the record
 // misses many shots), the record naming our car counts too, and mode 0 keeps the rule from before. VI:MP's own: in mode
-// 1 a drop on a copy in reach while we fight in melee (`meleeHit`, vimp.ini melee_blame) is ours as well, so punches
+// 1 a drop on a copy in reach while we fight in melee (`meleeHit`) is ours as well, so punches
 // the record misses still hurt.
 #pragma once
 #include <algorithm>
@@ -457,7 +457,7 @@ constexpr bool blowPushes(bool seated, bool ragdoll, bool climbing, bool swimmin
 }
 
 // C5: a copy feels its player's hits. Its player's health (NODE_HEALTH) dropping by kReactMinDrop or more
-// is played on the copy as a cry and a small push (combatsync.h), as melee_react plays a blow on our own ped. Not a
+// is played on the copy as a cry and a small push (combatsync.h), as a blow is played on our own ped. Not a
 // drop we did here (the game already reacted to our bullet or blow on the copy), not twice within kReactGapMs (fire,
 // drowning, a burst), and not its death (death_sync plays that).
 constexpr int kReactMinDrop = 5;

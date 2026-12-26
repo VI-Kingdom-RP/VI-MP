@@ -3,7 +3,7 @@
 //
 // - loadout_sync: every weapon a player carries, not only the one in hand. Their game reads the weapons in their
 //   inventory every 2 s and sends them in a LOADOUT node when the set changes; a copy is given the ones it lacks
-//   (none put in its hand: the hand stays the WEAPON node's) and, with body_weapons=1, the places on the body a
+//   (none put in its hand: the hand stays the WEAPON node's) and, the places on the body a
 //   carried weapon sits are shown (_SET_PED_WEAPON_ATTACH_POINT_VISIBILITY), so a rifle on the back is seen.
 // - gadget_sync: what a player does with a gadget in hand. Binoculars at the eyes go as aiming (the WEAPON node's
 //   flag and aim point), so the copy raises them as it raises a gun; a lit flashlight and the fishing rod's item

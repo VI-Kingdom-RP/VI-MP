@@ -157,7 +157,7 @@ float distTo(Entity a, Entity b) {
     return std::sqrt((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y) + (p.z - q.z) * (p.z - q.z));
 }
 
-// enter_no_jack: a player at the wheel here (us, or another player's copy). A copy that walks in to a passenger seat
+// A player at the wheel here (us, or another player's copy). A copy that walks in to a passenger seat
 // past such a driver may take the driver's door and pull them out: 12-13 test of 0.2.8-beta.8, Atomik0 pressed G by
 // ItsLenny's car, and in ItsLenny's game Atomik0's copy opened the driver's door and ItsLenny was out 929 ms later.
 bool playerAt(Ped p) {
@@ -207,8 +207,8 @@ bool boardRemote(uint16_t id, Remote& rm, uint64_t now) {
         if (!in.inAny) rm.board.leaveGaveUp = false;
         return false;
     }
-    // enter_no_jack: a copy walking in that starts to pull a player out is stopped and seated at once.
-    if (g_cfg.enterNoJack && rm.board.phase == anim::P_BOARDING && in.vehExists && !in.inTarget &&
+    // A copy walking in that starts to pull a player out is stopped and seated at once.
+    if (rm.board.phase == anim::P_BOARDING && in.vehExists && !in.inTarget &&
         gta::invoke<bool>(0xE2049E25B51B006Eull, rm.ped)) {  // IS_PED_JACKING
         Entity victim = gta::invoke<Entity>(0x6042CBD2AB795862ull, rm.ped);  // GET_JACK_TARGET
         if (playerAt(victim) && rm.board.seat >= 0) {
@@ -237,8 +237,8 @@ bool boardRemote(uint16_t id, Remote& rm, uint64_t now) {
             rm.board.refused = o.veh;
             return false;
         }
-        // enter_no_jack: a passenger seat past a player at the wheel here: seated at once, no walk to the door.
-        if (g_cfg.enterNoJack && o.seat >= 0 && canOrder && playerAt(pedInSeat(vehicleFor(o.veh), -1))) {
+        // A passenger seat past a player at the wheel here: seated at once, no walk to the door.
+        if (o.seat >= 0 && canOrder && playerAt(pedInSeat(vehicleFor(o.veh), -1))) {
             PED::SET_PED_INTO_VEHICLE(rm.ped, vehicleFor(o.veh), o.seat);
             ++g_noJack;
             logf("enter anim: player %u (%s) gets into seat %d of vehicle %u, a player at its wheel: seated at once, no animation "
@@ -597,8 +597,7 @@ void jumpWay15(uint16_t id, Remote& rm) {
 }
 
 // ---- 4. stances: down (ragdoll, a long fall), ducking, climbing --------------------------------
-// true while a stance plays (no walk order, no placing). Going down is always on; the others are off by default (duck_sync,
-// climb_sync; stance_sync=1 all three).
+// true while a stance plays (no walk order, no placing).
 // The state they act on is the one the copy's timeline has reached (motion_timeline, motionStep): the copy goes down,
 // ducks or climbs where its player did, not where it is drawn when the node comes.
 // The crouched motion states (the joaat of V's names) and which pair crouches a copy in this build:
@@ -793,7 +792,7 @@ bool stanceRemote(uint16_t id, Remote& rm, const Pose& p, uint64_t now) {
             rm.emoteOutUntil = 0;
         }
     }
-    // Ladders (ladder_sync, after 0.3.3-beta.10): its player is on a ladder (MB_LADDER). The copy is put where its
+    // Ladders (vimp_ladder_sync, after 0.3.3-beta.10): its player is on a ladder (MB_LADDER). The copy is put where its
     // player got on, facing the same way, and given TASK_CLIMB_LADDER: the game's ladder task finds the ladder nearest
     // the ped (its own search, read from the exe: game+0x44EB3A0) and climbs it with the ladder animation. 300 ms on,
     // if the copy is on the ladder (_IS_PED_CLIMBING_LADDER) it is left to climb, placed only when 1.5 m off its pose;
@@ -1182,7 +1181,7 @@ bool stanceRemote(uint16_t id, Remote& rm, const Pose& p, uint64_t now) {
         clearTo(0, "climb done");
         return false;
     }
-    if (g_cfg.climbSync && m == anim::M_CLIMB && rm.prevMotion != anim::M_CLIMB && !onLadder) {
+    if (m == anim::M_CLIMB && rm.prevMotion != anim::M_CLIMB && !onLadder) {
         rm.prevMotion = m;
         if (!pedOrdersOk(rm.ped)) return false;
         bb(id, "climb");
@@ -1221,7 +1220,7 @@ bool stanceRemote(uint16_t id, Remote& rm, const Pose& p, uint64_t now) {
     // 0xD1E1C64DF6DEA04F (PED, (ped, int, BOOL), no name in our tables) sets the same crouch (0xa00f00) and the flag,
     // and takes the flag off when it is given 0. So it goes with the task both times, and the head is watched after it.
     constexpr uint64_t kSetCrouch = 0xD1E1C64DF6DEA04Full;
-    if (g_cfg.duckSync && rm.crouchTask != 2) {
+    if (rm.crouchTask != 2) {
         const bool want = ducking && m <= anim::M_WALK && speed < 3.0f;
         if (want != rm.crouchTaskOn) {
             if (!pedOrdersOk(rm.ped)) return false;
@@ -1282,7 +1281,7 @@ bool stanceRemote(uint16_t id, Remote& rm, const Pose& p, uint64_t now) {
         }
         if (rm.crouchTask != 2) return false;
     }
-    if (g_cfg.duckSync && rm.crouchWay < 2) {
+    if (rm.crouchWay < 2) {
         if (rm.stance == 2) {  // the old way had it (a stance before the check gave up on it)
             clearTo(0, "stands up (crouched motion from here)");
         }
@@ -1380,7 +1379,7 @@ bool stanceRemote(uint16_t id, Remote& rm, const Pose& p, uint64_t now) {
         }
         return true;
     }
-    if (g_cfg.duckSync && duckStill) {
+    if (duckStill) {
         if (!pedOrdersOk(rm.ped)) return false;
         bb(id, "duck");
         rm.duckHeadBefore = 0;
@@ -1587,11 +1586,11 @@ Entity meleeTarget(uint16_t rival, bool& person) {
     if (rival == g_myId) return pedread::local_ped();
     Entity target{};
     auto f = g_remotes.find(rival);
-    if (f != g_remotes.end() && (f->second.kind == ENTITY_PLAYER || (g_cfg.meleeNpc && f->second.kind == ENTITY_PED)) &&
+    if (f != g_remotes.end() && (f->second.kind == ENTITY_PLAYER || f->second.kind == ENTITY_PED) &&
         f->second.spawned) {
         target = f->second.ped;
         person = f->second.kind == ENTITY_PED;
-    } else if (g_cfg.meleeNpc && (target = npcsync::refOf(rival)).valid()) {
+    } else if ((target = npcsync::refOf(rival)).valid()) {
         person = true;
     }
     return target.valid() && ENTITY::DOES_ENTITY_EXIST(target) ? target : Entity{};
@@ -1677,7 +1676,7 @@ void meleeMoveFrame(uint16_t id, Remote& rm, uint64_t now) {
         return;
     }
     if (todo == anim::MoveDo::Wait) return;
-    if (rm.moveTarget == g_myId && !g_cfg.meleeAtUs && !meleeStrikesUs(rm, now)) {  // low health, or it just grabbed us
+    if (rm.moveTarget == g_myId && !meleeStrikesUs(rm, now)) {  // low health, or it just grabbed us
         rm.moveWant = 0;
         return;
     }
@@ -1691,7 +1690,7 @@ void meleeMoveFrame(uint16_t id, Remote& rm, uint64_t now) {
     if (target.valid() && (ENTITY::IS_ENTITY_DEAD(target) || anim::strikesAir(rm.moveAsks, rivalLies))) target = Entity{};
     // The person is shielded from the copy's blow (the real hits come as NPC_HURT and its owner's health).
     if (person) npcsync::shield(rm.moveTarget, now + 2500);
-    if (rm.moveTarget == g_myId && !g_cfg.meleeAtUs) PED::SET_PED_RELATIONSHIP_GROUP_HASH(rm.ped, static_cast<Hash>(kCivGroup));
+    if (rm.moveTarget == g_myId) PED::SET_PED_RELATIONSHIP_GROUP_HASH(rm.ped, static_cast<Hash>(kCivGroup));
     // A player fighting with fists: its copy's fists in hand first.
     if (!rm.moveAsks && arm::normalize(rm.melee.weapon) == 0 && arm::normalize(rm.weapon) == 0) guardedSetWeapon(rm.ped, arm::kUnarmed);
     // Turned before it begins, so that the move goes the way its player's did.
@@ -1738,14 +1737,11 @@ uint16_t netOfPed(Entity e) {
     if (e == pedread::local_ped()) return g_myId >= 0 ? static_cast<uint16_t>(g_myId) : 0;
     for (auto& [n, rm] : g_remotes)
         if (rm.kind == ENTITY_PLAYER && rm.spawned && rm.ped == e && n != kMirrorId) return n;
-    // melee_npc=1: a shared person too (12-12 test: fights with people went out as "target none", and nobody else saw
+    // A shared person too (12-12 test: fights with people went out as "target none", and nobody else saw
     // the blows, only the person falling dead): a copy of another's, or one of ours.
-    if (g_cfg.meleeNpc) {
-        for (auto& [n, rm] : g_remotes)
-            if (rm.kind == ENTITY_PED && rm.spawned && rm.ped == e) return n;
-        if (uint16_t n = npcsync::netOf(e)) return n;
-    }
-    return 0;
+    for (auto& [n, rm] : g_remotes)
+        if (rm.kind == ENTITY_PED && rm.spawned && rm.ped == e) return n;
+    return npcsync::netOf(e);
 }
 
 void meleeOurs(Ped me, uint64_t now) {
@@ -2024,16 +2020,17 @@ bool meleeRemote(uint16_t id, Remote& rm, const Pose& p, uint64_t now) {
     // as NPC_HURT and its owner's health).
     if (person) npcsync::shield(rm.melee.target, now + 2500);
     if (!target.valid()) return false;
-    // melee_at_us=0 (default): a copy fighting us plays its player's moves; between them it faces us and goes on following
-    // its pose. Their real blows come as HURT. 1: for an older client the AI too, as between two copies.
-    if (rm.melee.target == g_myId && !g_cfg.meleeAtUs) {
+    // A copy fighting us plays its player's moves; between them it faces us and goes on following
+    // its pose. Their real blows come as HURT. Never the fighting AI, as
+    // between two copies: it grabbed a player and killed him for real (12-12).
+    if (rm.melee.target == g_myId) {
         if (rm.meleeTasked) meleeLetGo(rm);
         Vector3 a = ENTITY::GET_ENTITY_COORDS(rm.ped, FALSE), b = ENTITY::GET_ENTITY_COORDS(target, FALSE);
         const float toUs = headingTo(rm.ped, target);
         if (std::hypot(b.x - a.x, b.y - a.y) < 4.0f && anim::facesUs(p.heading, toUs)) ENTITY::SET_ENTITY_HEADING(rm.ped, toUs);
         if (!rm.meleeFacedSaid) {
             rm.meleeFacedSaid = true;
-            logf("melee: player %u (%s) fights us: its copy faces us and plays only their moves (melee_at_us=0); its hits come as HURT",
+            logf("melee: player %u (%s) fights us: its copy faces us and plays only their moves; its hits come as HURT",
                  id, rm.name.c_str());
         }
         return false;
@@ -2300,7 +2297,7 @@ struct JackTry { Vehicle veh; int seat = -3; uint64_t at = 0; } g_jack;
 // acted: seatStep waits (the game may still name the taken seat a frame or two), then asks for the new one.
 bool jackGuard(Ped me, uint64_t now) {
     static bool broken = false;
-    if (!g_cfg.jackGuard || broken || !me.valid()) return false;
+    if (broken || !me.valid()) return false;
     if (g_jack.at && now - g_jack.at < 600) return true;
     Vehicle v;
     int seat = -3;
@@ -2324,12 +2321,12 @@ bool jackGuard(Ped me, uint64_t now) {
         if (rm.kind == ENTITY_PLAYER && rm.spawned && rm.ped == in) who = n;
     if (!who) return false;  // a ped of the game's: the game's own way
     g_jack = JackTry{v, seat, now};
-    // jack_sync: the server is asked for the seat as a jack and the game pulls the copy out, as it does to anyone;
+    // The server is asked for the seat as a jack and the game pulls the copy out, as it does to anyone;
     // the player in it is told and gets out in their game. Refused (jacking off, an older server): seatStep sets
     // g_jackRefused and we go on below, the old way, on the next try.
     uint16_t jnet = netOfVehicle(v);
     bool refusedHere = g_jackRefused.veh == v && g_jackRefused.seat == seat && now < g_jackRefused.until;
-    if (g_cfg.jackSync && g_srvVehicles && jnet && !refusedHere) {
+    if (g_srvVehicles && jnet && !refusedHere) {
         g_seatAsk = SeatAsk{jnet, static_cast<int8_t>(seat), now, false, 0, true};
         g_jackHold = JackHold{jnet, static_cast<int8_t>(seat), who, now + 6000};
         std::vector<uint8_t> body{static_cast<uint8_t>(jnet & 0xFF), static_cast<uint8_t>(jnet >> 8),

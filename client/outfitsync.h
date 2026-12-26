@@ -2,9 +2,9 @@
 // second and send the list when it changes (NODE_OUTFIT, outfit.h); a copy of another player is dressed in theirs,
 // one copy at a time (the next one starts once it is read back), with the game's outfit commands and its own outfit
 // request, then read back and dressed again while items are missing (outfit.h decides). A copy whose model is not its player's is not dressed.
-// vimp.ini: outfit_sync=1 (default); 0: nothing read, sent or put on. outfit_body=1 (default): the copy's own body goes
+// vimp.ini: outfit_body=1 (default): the copy's own body goes
 // into the outfit first and only items that have a slot are put in (2: also only those the game says fit the body).
-// outfit_allow=1 (default): before a copy is dressed, the body key of each of its items is added to the game's list of
+// Before a copy is dressed, the body key of each of its items is added to the game's list of
 // allowed bodies, which the title fills only for its two lead characters (ReVIved's A115: without it the game drops
 // those items, and a copy wore 13 to 17 of its player's 33). Included by vimp.cpp inside its namespace, after
 // weaponsync.h; log lines start "outfit:".
@@ -17,14 +17,14 @@
 // Changed: written in C++ for VI:MP's client; natives are called by hash through the host, the game's functions only
 // after their first bytes match the dump, every call and read guarded; the list is not written into the outfit
 // directly and the outfit's asset references are not used (see outfit.h); the copy must pass the ped guard and have
-// its clothes part before it is captured or dressed (ReVIved's A126 crash). `outfit_allow` from the same file (A115),
+// its clothes part before it is captured or dressed (ReVIved's A126 crash). The allowed bodies from the same file (A115),
 // with longer first bytes checked (they also pin the list the add writes and its count).
 // The body step (outfit_body) is ported from vimp (gecko-vimp, https://github.com/Geckomacabre/vimp, commit c4a47fe),
 // crates/vimp-asi/src/look.rs (`Dresser`, Step::Create), GPL-3.0-or-later, Copyright (c) the vimp contributors.
 // Changed: the fit test that gecko took out (it answers only for items already loaded) is kept as outfit_body=2 and is
 // skipped when it would leave nothing.
 // outfit_mode (vimp.ini): 0 pool (default), 1 metaped inventory dress (Kerosene), 2 auto — pool then metaped if partial.
-// Shared people (npcsync.h, npc_outfit=1): their owner reads what each wears (`wears`) and sends it on the person's
+// Shared people (npcsync.h): their owner reads what each wears (`wears`) and sends it on the person's
 // entity in the same nodes; their copies are dressed here the same way, after every player's copy that needs it.
 // Their owner also sends the outfit assets the game dressed each from (`wearsRefs`, NODE_OUTFIT_REF, outfit.h); with
 // npc_outfit_ref=1 a copy is dressed from the first of them the way the game dresses a new ped (`stepRefs`: stream the
@@ -83,7 +83,7 @@ constexpr uint64_t kBody = 0xC4A66B60B1AB2291ull;  // (ped, u32 outfit) -> bool:
 constexpr uint64_t kSlot = 0xDD880D8F2B9452E2ull;  // (u32 item) -> u32: the item's slot (0: none)
 constexpr uint64_t kFits = 0x8822848B713C385Eull;  // (ped, u32 item) -> bool: fits the ped's body (loaded items only)
 
-// outfit_allow (ReVIved's A115). An item with an owner-specific variant has an "owner body" property: the lookup gives
+// The allowed bodies (ReVIved's A115). An item with an owner-specific variant has an "owner body" property: the lookup gives
 // its entry (the body key at +8), and both the add-item command and the outfit request drop the item unless that key
 // is on the game's list (count +0x78A94DC, array +0x78A94E0), which the title fills for its two lead characters only.
 // void* ItemBody_Find(u32 hash, u32 variant, u32 0), 17 bytes checked.
@@ -178,10 +178,6 @@ int g_dressed = 0, g_partial = 0, g_failed = 0;
 bool on() {
     if (g_on >= 0) return g_on == 1;
     g_on = 0;
-    if (!g_cfg.outfitSync) {
-        logf("outfit: off: outfit_sync=0");
-        return false;
-    }
     g_base = reinterpret_cast<uintptr_t>(vimp::host::gameBase());
     if (!g_base) {
         logf("outfit: off: no game image");
@@ -214,9 +210,7 @@ bool on() {
         g_body = n == kFits ? 1 : 0;
     }
     g_allow = false;
-    if (!g_cfg.outfitAllow) {
-        logf("outfit: allowed bodies off (outfit_allow=0)");
-    } else {
+    {
         uint8_t a[17] = {}, b[24] = {};
         if (!readBytes(g_base + kItemBody, a, sizeof a) || std::memcmp(a, kItemBodyHead, sizeof a) != 0)
             logf("outfit: allowed bodies off: the item body lookup at +0x%X is not what the dump has (%s)", kItemBody, headText(g_base, kItemBody).c_str());
@@ -513,7 +507,7 @@ int g_refsApplied = 0, g_refsFailed = 0, g_refsStreaming = 0;
 // Which way a copy of that kind is dressed from its asset: 0 not, 1 the asset alone, 2 the asset then the items.
 // Shared people: npc_outfit_ref; players: outfit_ref.
 int refMode(uint8_t kind) {
-    if (kind == ENTITY_PED) return g_cfg.npcOutfit ? g_cfg.npcOutfitRef : 0;
+    if (kind == ENTITY_PED) return g_cfg.npcOutfitRef;
     if (kind == ENTITY_PLAYER) return g_cfg.outfitRef;
     return 0;
 }
@@ -843,7 +837,7 @@ bool addBody(uint64_t key) {
     }
 }
 
-// outfit_allow: the body key of each item of `l` not looked up before goes on the game's list, under the outfit
+// The allowed bodies: the body key of each item of `l` not looked up before goes on the game's list, under the outfit
 // pool's lock. Logged per player when it looked at new items. who: whose items, for the log ("player 3 (name)").
 void allow(const std::string& who, const outfit::List& l, uint64_t now) {
     if (!g_allow) return;
@@ -1311,10 +1305,10 @@ void step(Ped me, uint64_t now) {
         if (c.holding) ++kept;
     }
     if (g_activeSet || kept >= outfit::kMaxKept) return;
-    // The next copy that needs dressing (outfit.h, turn): players' copies first, then shared people's (npc_outfit).
+    // The next copy that needs dressing (outfit.h, turn): players' copies first, then shared people's.
     if (!me.valid()) return;
     const Vector3 at = ENTITY::GET_ENTITY_COORDS(me, FALSE);
-    for (int pass = 0; pass < (g_cfg.npcOutfit ? 2 : 1); ++pass) {
+    for (int pass = 0; pass < 2; ++pass) {
         uint8_t kind = pass ? ENTITY_PED : ENTITY_PLAYER;
         Copy* best = nullptr;
         uint16_t bestId = 0;

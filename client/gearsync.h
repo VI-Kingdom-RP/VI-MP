@@ -5,10 +5,10 @@
 //
 // - The loadout is read from our ped's own inventory with weaponsync.h's reads, so it needs a build whose functions
 //   match the dump; it is given to a copy with the inventory's own add, one
-//   weapon every 200 ms, none put in its hand (the hand is weaponsync.h's). body_weapons=1 (with loadout_sync) then
+//   weapon every 200 ms, none put in its hand (the hand is weaponsync.h's). The body part then
 //   shows the body attach points.
 // - Gadgets: binoculars at the eyes go as aiming (vimp.cpp asks binocularsUp() beside IS_PLAYER_FREE_AIMING), so the
-//   copy raises them with aim_sync. The flashlight's light and the rod's item state go in the GADGET node.
+//   copy raises them (aimsync.h). The flashlight's light and the rod's item state go in the GADGET node.
 // - Pointing works offline too (our own character points); the others see it while we are connected.
 //
 // Included by vimp.cpp inside its namespace, after carry.h. Log lines start "gear:".
@@ -109,13 +109,13 @@ std::string maskText(uint32_t m) {
 std::string bodyObjects(Ped p);
 
 // Every 30 s, and when ours change: which attach points hold a weapon on us and on each player's copy, so a game shows
-// whether a carried weapon is on the body here and missing on the copy (body_weapons).
+// whether a carried weapon is on the body here and missing on the copy.
 void attachReport(Ped me, uint64_t now) {
     static uint64_t next = 0;
     static uint32_t lastA = ~0u, lastB = ~0u;
     static bool broken = false;
     static int lines = 0;
-    if (broken || !g_cfg.bodyWeapons || lines >= 200) return;
+    if (broken || lines >= 200) return;
     uint32_t a = 0, b = 0;
     static uint64_t readAt = 0;
     if (now - readAt < 1000) return;
@@ -290,7 +290,6 @@ void loadoutTheirs(uint16_t id, Remote& rm, Theirs& t, uint64_t now) {
         break;
     }
     case gear::Stow::BODY: {
-        if (!g_cfg.bodyWeapons) break;
         if (g_bodyOk < 0) {
             g_bodyOk = vimp::gamehost::has_native({0xA3F368F3981DE533ull}) ? 1 : 0;
             if (!g_bodyOk) logf("gear: _SET_PED_WEAPON_ATTACH_POINT_VISIBILITY is not in this game: carried weapons are not shown on the body");
@@ -322,7 +321,7 @@ void loadoutTheirs(uint16_t id, Remote& rm, Theirs& t, uint64_t now) {
 // there the way the game stows one (weaponsync.h). GET_PED_WEAPON_GUID_AT_ATTACH_POINT tells which weapon a point is
 // meant for, also with no object on it, so the object itself is asked for.
 void bodyTheirs(uint16_t id, Remote& rm, Theirs& t, uint64_t now) {
-    if (!g_cfg.bodyWeapons || !wsync::on() || !wsync::bodyOn()) return;
+    if (!wsync::on() || !wsync::bodyOn()) return;
     uint32_t pid = pedId(rm.ped);
     if (!pid) return;
     t.body.holds(pid, rm.arm.shown, now);

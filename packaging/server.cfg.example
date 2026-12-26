@@ -86,8 +86,8 @@
 # Minutes a vehicle no one drives stays in everyone's game, kept by the server (left parked, or its owner left).
 # 0: until the server stops (256 at most). Default: 30.
 #set vimp_vehicle_keep 30
-# The world's clock and weather, the same in every game (on by default; off: each game keeps its own, as before; a
-# player can say no with world_sync=0). A resource that sets them (vimp-timeweather, a trainer) wins in the
+# The world's clock and weather, the same in every game (on by default; off: each game keeps its own, as before).
+# A player cannot turn it off. A resource that sets them (vimp-timeweather, a trainer) wins in the
 # games while it does. Each of these may also change while the server runs (SetConvar).
 # vimp_time: the time of day at the start (HH:MM), real (the server's clock plus vimp_time_utc_offset hours), or off
 #   (no clock: each game keeps its own). For a fixed clock, vimp_time_scale is real ms per game minute:

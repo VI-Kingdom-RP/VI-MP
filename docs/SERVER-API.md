@@ -661,7 +661,7 @@ With traffic not shared, a game also runs its own police cars, boats and trains.
 With `vimp_worldsync` on, where two players' areas meet, the game of the
 player with the lower id makes the people and the other game removes its own and shows those copies, so nobody sees
 them twice (`docs/PROTOCOL.md`, "The game's own people"). Traffic and parked cars follow the same rule, with
-`traffic_radius` (150 m) + 25 m as each game's keep range: the same parked car is not shown twice on the same spot.
+`vimp_traffic_radius` (150 m) + 25 m as each game's keep range: the same parked car is not shown twice on the same spot.
 `vimp_world_mode`, `vimp_npc_sync`, `vimp_traffic_sync` and `vimp_parked_sync` are gone and ignored (the server logs a
 line if one is set). Handing people or cars over to another player
 is not available for now: `vimp_npc_handover`, `vimp_npc_in_vehicles` and `vimp_traffic_handover` are ignored (the
@@ -694,7 +694,7 @@ A kind's own convar wins over `vimp_sync_hz`.
 |---|---|---|---|
 | `vimp_sync_hz` | none | | All of the below that have no convar of their own, each kept within its range |
 | `vimp_pose_hz` | `20` | `10..128` | Clients before 0.3.3 only: the player's pose, and the car they drive with it. Since 0.3.3 it is fixed at 30 and not part of `vimp_sync_hz` |
-| `vimp_npc_rate` | `vimp.ini`'s `npc_rate` (10) | `1..60` | Each person (NPC) the player shares |
+| `vimp_npc_rate` | `10` | `1..60` | Each person (NPC) the player shares |
 | `vimp_traffic_hz` | `10` | `1..60` | Each moving traffic car the player shares (parked ones: once a second) |
 | `vimp_aim_hz` | `10` | `1..60` | The aim point while aiming (5 before #320) |
 | `vimp_controls_hz` | `10` | `1..60` | The steering, throttle and brake of the car the player drives |
