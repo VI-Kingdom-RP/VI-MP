@@ -556,6 +556,16 @@ mod tests {
             loader: true,
             modules: &[("victory.exe", false, PLACE_GAME, PLACE_GAME), ("victory-image-b99f876b74d4a77f.dll", false, PLACE_OTHER, PLACE_GAME)],
         },
+        // WinMac, on a Mac under Wine: the program under target\, its Metal bridge in another folder there.
+        Build {
+            name: "WinMac",
+            loader: false,
+            modules: &[
+                ("winmac.exe", false, PLACE_GAME, PLACE_GAME),
+                ("winmac_metal.dll", false, PLACE_OTHER, PLACE_GAME),
+                ("winmac-image-b99f876b74d4a77f.dll", false, PLACE_OTHER, PLACE_GAME),
+            ],
+        },
     ];
 
     /// The report of a clean game of `b`: `now` false as 0.3.3 sends it. What every player has loaded from outside
