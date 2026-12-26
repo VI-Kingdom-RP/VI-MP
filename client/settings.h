@@ -259,11 +259,14 @@ void keyRows(std::vector<Opt>& o) {
 kit::MenuRow mediaRow(const nui_media::Row& m) {
     kit::MenuRow r;
     r.group = "Resource: " + m.resource;
-    r.label = m.kind == nui_media::Kind::Mic ? "Microphone" : "Webcam";
+    const bool net = m.kind == nui_media::Kind::Net;
+    r.label = net ? "Local network" : m.kind == nui_media::Kind::Mic ? "Microphone" : "Webcam";
     r.value = m.waiting ? "Asks now" : m.answer == nui_media::Answer::Allow ? "Allowed" : m.answer == nui_media::Answer::Block ? "Blocked" : "Ask";
     r.hint = m.waiting ? "Right allows it, left blocks it. Kept for this server and resource."
              : m.live  ? "In use now. Left takes it back: the page stops, or is loaded again."
+             : net     ? "The programs on this PC and the devices at home, for this resource on this server."
                        : "For this resource on this server. The screen can never be recorded.";
+    if (net && m.waiting) r.hint = "Right allows it, left blocks it. It is the programs on this PC and the devices at home: some voice programs need it.";
     r.plain = true;
     return r;
 }
@@ -690,7 +693,9 @@ void onKey(const vimp::gamehost::input::KeyEvent& event) {
 }
 
 std::string wanted(const nui_media::Asking& a) {
-    return a.mic && a.cam ? "your microphone and webcam" : a.mic ? "your microphone" : "your webcam";
+    const std::string net = "your local network";
+    if (!a.mic && !a.cam) return net;
+    return (a.mic && a.cam ? "your microphone and webcam" : a.mic ? "your microphone" : "your webcam") + (a.net ? ", and " + net : "");
 }
 
 // The sign of what is in use, always; the question while a page asks and the menu is closed. A page that holds the

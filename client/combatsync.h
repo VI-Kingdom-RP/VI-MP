@@ -911,6 +911,7 @@ void step(Ped me, uint64_t now) {
             sendBlob(KIND_HIT, body);
             ++g_n.hits;
             g_n.damage += dmg;
+            if (o.melee) g_ourBlows.hit(id, o.damage, now);
             if (often(g_n.hits))
                 logf("combat: hit player %u (%s): %d damage by %s (damage record named us: %s; %u hits, %u damage so far)", id,
                      rm.name.c_str(), o.damage, o.byCar ? "our car" : o.melee ? "our blow" : "our weapon", o.recorded ? "yes" : "no", g_n.hits, g_n.damage);

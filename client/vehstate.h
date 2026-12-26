@@ -40,7 +40,9 @@ constexpr uint8_t kWrecked = 1, kHorn = 2, kEngineOn = 4, kSirenAudio = 8, kDoor
 // the sender sat in a vehicle whose engine was not wrecked, so its absence did not mean a stopped engine.
 // bit 3: the landing gear is up or going up (K5). bit 4: the searchlight is on (K4).
 // bit 5: parts have come off (D11): a u16 follows, one bit for each of kLooseBones.
-constexpr uint8_t kRoofDown = 1, kOnFire = 2, kEngineKnown = 4, kGearUp = 8, kSearchlight = 16, kPartsOff = 32;
+// bit 6: a u8 follows (after that u16), the windows of parts[kWindows] that are only rolled down (D12).
+constexpr uint8_t kRoofDown = 1, kOnFire = 2, kEngineKnown = 4, kGearUp = 8, kSearchlight = 16, kPartsOff = 32,
+                  kWindowsDown = 64;
 // Joaat of the bones of the parts that can come off and are neither doors, windows nor wheels: bumper_f, bumper_r,
 // wing_lf, wing_rf, wing_lr, wing_rr, mirror_l, mirror_r, spoiler, exhaust, misc_a, misc_b, misc_c. Only ever added to at
 // the end: a part's place here is its bit.
@@ -58,10 +60,11 @@ struct State {
     uint32_t radioStation = 0;                        // S7: station index+1 or hash (sent when flags2 & kRadioKnown)
     uint8_t dirt = 0, flags3 = 0;                     // with flags2 & kBodyKnown: dirt 0..kDirtSteps, kRoofDown
     uint16_t loose = 0;                               // D11: kLooseBones come off (sent with flags3 & kPartsOff)
+    uint8_t rolled = 0;                               // D12: of parts[kWindows], only rolled down (with flags3 & kWindowsDown)
     bool operator==(const State& o) const {
         return std::memcmp(parts, o.parts, sizeof parts) == 0 && flags == o.flags && preset == o.preset &&
                paintPri == o.paintPri && paintSec == o.paintSec && flags2 == o.flags2 && radioStation == o.radioStation &&
-               dirt == o.dirt && flags3 == o.flags3 && loose == o.loose;
+               dirt == o.dirt && flags3 == o.flags3 && loose == o.loose && rolled == o.rolled;
     }
     bool operator!=(const State& o) const { return !(*this == o); }
 };
@@ -86,11 +89,13 @@ inline std::vector<uint8_t> data(const State& s) {
         }
         if (f2 & kBodyKnown) {
             d.push_back(s.dirt > kDirtSteps ? kDirtSteps : s.dirt);
-            d.push_back(static_cast<uint8_t>(s.loose ? s.flags3 | kPartsOff : s.flags3 & ~kPartsOff));
+            d.push_back(static_cast<uint8_t>((s.flags3 & ~(kPartsOff | kWindowsDown)) | (s.loose ? kPartsOff : 0) |
+                                             (s.rolled ? kWindowsDown : 0)));
             if (s.loose) {
                 d.push_back(static_cast<uint8_t>(s.loose));
                 d.push_back(static_cast<uint8_t>(s.loose >> 8));
             }
+            if (s.rolled) d.push_back(s.rolled);
         }
     }
     return d;
@@ -118,17 +123,29 @@ inline bool read(const std::vector<uint8_t>& d, State& s) {
     }
     s.dirt = s.flags3 = 0;
     s.loose = 0;
+    s.rolled = 0;
     if (s.flags2 & kBodyKnown) {
         if (d.size() >= at3 + 2) {
             s.dirt = d[at3] > kDirtSteps ? kDirtSteps : d[at3];
-            s.flags3 = static_cast<uint8_t>(d[at3 + 1] & ~kPartsOff);  // said by `loose`
-            if ((d[at3 + 1] & kPartsOff) && d.size() >= at3 + 4)
-                s.loose = static_cast<uint16_t>(d[at3 + 2] | d[at3 + 3] << 8);
+            s.flags3 = static_cast<uint8_t>(d[at3 + 1] & ~(kPartsOff | kWindowsDown));  // said by `loose` and `rolled`
+            size_t at4 = at3 + 2;
+            if (d[at3 + 1] & kPartsOff) {
+                if (d.size() >= at4 + 2) s.loose = static_cast<uint16_t>(d[at4] | d[at4 + 1] << 8);
+                at4 += 2;
+            }
+            if ((d[at3 + 1] & kWindowsDown) && d.size() > at4) s.rolled = d[at4] & s.parts[kWindows];
         } else {
             s.flags2 = static_cast<uint8_t>(s.flags2 & ~kBodyKnown);  // cut short: taken as not said
         }
     }
     return true;
+}
+
+// The windows of `gone` (IS_VEHICLE_WINDOW_INTACT says no) that are only rolled down: the game answers the same for one
+// that is broken, rolled down or not there. It tells apart only that no glass of the vehicle is broken, so a window that
+// went while none was is rolled down, and each keeps what it was found to be until it is back.
+inline uint8_t rolledDown(uint8_t gone, uint8_t wasGone, uint8_t wasRolled, bool glassWhole) {
+    return static_cast<uint8_t>((gone & wasGone & wasRolled) | (glassWhole ? gone & ~wasGone : 0));
 }
 
 // Whether a copy made now starts with its engine on: as its owner's, and on where its owner's game does not say.
@@ -212,7 +229,7 @@ inline bool differs(const State& a, const State& b) {
     return std::memcmp(a.parts, b.parts, kBody) != 0 || far8(a.parts[kBody], b.parts[kBody]) ||
            far8(a.parts[kEngine], b.parts[kEngine]) || a.flags != b.flags || a.preset != b.preset || a.paintPri != b.paintPri ||
            a.paintSec != b.paintSec || a.flags2 != b.flags2 || a.radioStation != b.radioStation || a.dirt != b.dirt ||
-           a.flags3 != b.flags3 || a.loose != b.loose;
+           a.rolled != b.rolled || a.flags3 != b.flags3 || a.loose != b.loose;
 }
 
 // A copy that has `have` cannot get to `want` part by part: something broken there is whole again here (a repair),

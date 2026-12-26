@@ -227,6 +227,91 @@ struct GoesOn {
     }
 };
 
+// Some moves come in pairs: the game puts whoever they are at in the other half, a frame or two later (0x56E4BEE1 brought
+// 0x7DF3B37B or 0x538CC633 on 14 times, 19 to 40 ms after, players' logs of 2026-12-25). Played at us by a copy, they took
+// our own player out of what it was doing, for a move nobody had asked for, which then went out as ours. So a copy plays
+// these at the air. Another one is learned once it brought the same move on twice, this soon after it.
+constexpr uint64_t kPullMs = 70;
+struct Pulls {
+    std::unordered_map<uint32_t, uint32_t> answers{  // the move, and the last move it brought on (0: known)
+        {0x56E4BEE1u, 0}, {0x9DD4F469u, 0}, {0xF9887D4Eu, 0}, {0x2A6B39EAu, 0}};
+    std::unordered_map<uint32_t, int> times;
+    static constexpr int kTwice = 2;
+    bool pulls(uint32_t move) const {
+        const auto f = answers.find(move);
+        if (f == answers.end()) return false;
+        const auto n = times.find(move);
+        return !f->second || (n != times.end() && n->second >= kTwice);
+    }
+    // Our own player began `ours` (no reaction to a blow) `sinceMs` after a copy began `move` at us. True: learned now.
+    bool saw(uint32_t move, uint32_t ours, uint64_t sinceMs) {
+        if (!move || !ours || sinceMs > kPullMs || pulls(move)) return false;
+        uint32_t& last = answers[move];
+        int& n = times[move];
+        n = last == ours ? n + 1 : 1;
+        last = ours;
+        return n >= kTwice;
+    }
+};
+
+// What became of a move of ours at another player: told in the log, to know why a blow does not count. `nearest` and `off`
+// are how near its copy came (m) and how far to the side it was as the move began (degrees); `answer` is the move the
+// copy's game gave it, with the marks that move can be forbidden by (`bars`).
+struct OurBlow {
+    static constexpr uint64_t kWatchMs = 1500, kLandsMs = 250;
+    uint32_t move = 0, answer = 0;
+    uint16_t target = 0;
+    uint64_t at = 0, answerAt = 0, bars = 0;
+    float from = 0, nearest = 0, off = 0;
+    bool reacts = false;
+    int damage = 0;
+};
+struct OurBlows {
+    std::vector<OurBlow> open;
+    void begins(uint32_t move, uint16_t target, float from, float off, uint64_t now) {
+        OurBlow b;
+        b.move = move;
+        b.target = target;
+        b.at = now;
+        b.from = b.nearest = from;
+        b.off = off;
+        open.push_back(b);
+    }
+    void nears(uint16_t target, float m) {
+        for (OurBlow& b : open)
+            if (b.target == target && m < b.nearest) b.nearest = m;
+    }
+    // The first move the copy's game gave it since the last blow began; a reaction counts over any other.
+    void answered(uint16_t target, uint32_t move, bool reaction, uint64_t bars, uint64_t now) {
+        if (!move) return;
+        for (auto b = open.rbegin(); b != open.rend(); ++b) {
+            if (b->target != target) continue;
+            if (!b->answer || (reaction && !b->reacts)) {
+                b->answer = move;
+                b->reacts = reaction;
+                b->bars = bars;
+                b->answerAt = now;
+            }
+            return;
+        }
+    }
+    // A hit is told up to kHitSumMs after it: it is the last blow's that had the time to land.
+    void hit(uint16_t target, int damage, uint64_t now) {
+        for (auto b = open.rbegin(); b != open.rend(); ++b)
+            if (b->target == target && now - b->at >= OurBlow::kLandsMs) {
+                b->damage += damage;
+                return;
+            }
+    }
+    // One whose time is up, taken out.
+    bool over(uint64_t now, OurBlow& out) {
+        if (open.empty() || now - open.front().at < OurBlow::kWatchMs) return false;
+        out = open.front();
+        open.erase(open.begin());
+        return true;
+    }
+};
+
 // A blow the copy's game began by itself: not one its player threw, not a reaction to a blow, and no fighting AI was asked
 // for (`aiFights`: an older client's fight).
 inline bool ownMove(uint32_t current, bool reaction, uint32_t wanted, uint32_t playing, bool aiFights) {
