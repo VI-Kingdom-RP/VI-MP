@@ -55,9 +55,10 @@ actor ClientUpdater {
         }
     }
 
-    private static let api = "https://api.github.com/repos/VI-MP/VI-MP/releases"
-    private static let binaryNames = ["ViceHook.dll", "vimp.asi", "vimp.exe"]
-    private static let optionalNames = ["vimp_stream.dll"]
+    private static let api = "https://api.github.com/repos/VI-Kingdom-RP/VI-MP/releases"
+    private static let binaryNames = ["vimp.asi", "vimp.exe"]
+    /// ViceHook.dll: clients up to 0.3.x need it, and an older one can still be picked.
+    private static let optionalNames = ["ViceHook.dll", "vimp_stream.dll"]
     private static let maxZip: Int64 = 512 * 1024 * 1024
     private static let maxSums: Int64 = 16 * 1024 * 1024
     private static let maxAPI: Int64 = 8 * 1024 * 1024
@@ -146,7 +147,7 @@ actor ClientUpdater {
             guard !matching.isEmpty else { throw Failure.noRelease }
             guard matching.count == 1, let item = matching.first, item.size > 0 else { throw Failure.badRelease }
             guard item.size <= limit else { throw Failure.tooLarge }
-            let expected = "https://github.com/VI-MP/VI-MP/releases/download/\(release.tag)/\(name)"
+            let expected = "https://github.com/VI-Kingdom-RP/VI-MP/releases/download/\(release.tag)/\(name)"
             guard item.address.absoluteString == expected else { throw Failure.unsafeURL }
             if let digest = item.digest { _ = try Digest.github(digest) }
             return item
@@ -597,9 +598,9 @@ enum ClientReleaseURL {
               candidate.port == nil || candidate.port == 443, let host = candidate.host else { return false }
         switch (original.host, host) {
         case ("api.github.com", "api.github.com"):
-            return candidate == original && candidate.path.hasPrefix("/repos/VI-MP/VI-MP/releases")
+            return candidate == original && candidate.path.hasPrefix("/repos/VI-Kingdom-RP/VI-MP/releases")
         case ("github.com", "github.com"):
-            return candidate == original && candidate.path.hasPrefix("/VI-MP/VI-MP/releases/download/")
+            return candidate == original && candidate.path.hasPrefix("/VI-Kingdom-RP/VI-MP/releases/download/")
         case ("github.com", _):
             return delivery.contains(host)
         default: return false

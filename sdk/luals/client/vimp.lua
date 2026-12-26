@@ -161,8 +161,8 @@ function GetCurrentServerEndpoint() end
 ---@return string #'dui_' and the number.
 function GetDuiHandle(dui) end
 
---- Reads the two controller sticks from ViceHook in the range -1 to 1.
---- Returns nil when the game lacks focus, no controller is connected or ViceHook lacks pad support. The same merged pad as GetGamepadButtons is available to focused pages. Apply a dead zone in the resource. Check for the function on older clients.
+--- Reads the two controller sticks in the range -1 to 1.
+--- Returns nil when the game lacks focus or no controller is connected. The same merged pad as GetGamepadButtons is available to focused pages. Apply a dead zone in the resource. Check for the function on older clients.
 ---@return number|nil #Left stick horizontal axis, positive right.
 ---@return number|nil #Left stick vertical axis, positive up.
 ---@return number|nil #Right stick horizontal axis, positive right.
@@ -241,6 +241,23 @@ function GetPlayerServerId(playerIndex) end
 ---@return integer #Currently returns -1.
 function GetRenderingCam() end
 
+--- Queries the client VFS streamer for the registration state of a streamed file.
+--- Client-only. Returns { found = false, state = 'missing' } when absent or when vimp_stream.dll is not loaded.
+---@param filename string #Streamed file name (<stem>.<ext>, case-insensitive).
+---@return table #Table with found, state, and when found: rawIdx, typeId, strIdx, isResource, earlyAddon, size.
+function GetStreamFileStatus(filename) end
+
+--- Returns the client VFS streamer's hook state integer and last status message.
+--- Client-only. Safe to call when vimp_stream.dll is not loaded.
+---@return integer #Numeric state reported by vimp_stream_state(), or 0 if vimp_stream.dll is absent.
+---@return string #Last status line reported by vimp_stream_status(), or empty string if absent.
+function GetStreamState() end
+
+--- Returns aggregate hook state and file-registration counts from the client VFS streamer.
+--- Client-only. Returns zeroed counts when vimp_stream.dll is not loaded.
+---@return table #Table { hookState, total, pending, bound, intercepted, added, replacedLate, skipped, failed }.
+function GetStreamSummary() end
+
 --- Finds the slot a tuning item fits in, without a vehicle.
 --- Whether a vehicle offers the item is in its GetVehicleTuning.
 ---@param item integer #32-bit item hash.
@@ -268,7 +285,7 @@ function GetVehicleCurrentRpm(vehicle) end
 --- Reads a vehicle's engine and gearbox.
 --- Read-only, build 1.0.2.1. turbo is the level of its sound, not a pressure.
 ---@param vehicle integer #Local vehicle handle.
----@return table|nil #gear, nextGear (-1 reverse), gears, hasReverse, ratios, finalDrive, clutch, rpm, idleRpm, maxRpm, load, temperature, electric, turbo; nil on failure.
+---@return table|nil #gear, nextGear (-1 reverse), gears, hasReverse, ratios, finalDrive, clutch, slipping, wheelRpm, rpm, idleRpm, maxRpm, load, temperature, electric, turbo; nil on failure.
 ---@return string|nil #Reason if the read failed.
 function GetVehicleDrivetrain(vehicle) end
 
@@ -653,7 +670,7 @@ function RebuildPlayerOutfit() end
 function RegisterClientCallback(name, fn) end
 
 --- Binds a keyboard key to a client command registered with RegisterCommand().
---- Avoid F4 (ViceHook), F5-F10 (game layer / VODKA), and OEM_3/` (ViceHook console) because the game layer also receives those keys.
+--- Avoid F5-F10 (game layer / VODKA), and OEM_3/` (the native console) because the game layer also receives those keys.
 ---@param commandString string #Command to execute (prefix '+' runs +cmd on press and -cmd on release).
 ---@param description string #Human-readable key description.
 ---@param defaultMapper string #Input mapper ('keyboard'; pad and mouse not yet supported).
@@ -928,6 +945,14 @@ function SetPlayerOutfitRefs(snapshot) end
 ---@param state? string #Optional second line, up to 128 characters. Omit to clear the previous state.
 function SetRichPresence(text, state) end
 
+--- Holds a vehicle's clutch open or slipping.
+--- It lapses after 250 ms: call it every frame. One vehicle at a time, build 1.0.2.1; nothing is sent to other players.
+---@param vehicle integer #Local vehicle handle.
+---@param clutch number #0.0 open to 1.0 engaged; 1.0 gives it back to the game.
+---@return boolean #True if the clutch is held, or given back.
+---@return string|nil #Reason if it failed.
+function SetVehicleClutch(vehicle, clutch) end
+
 --- Sets a locally controlled tank to a fraction of its capacity.
 --- Local fuel only (build 1.0.2.1); no network synchronization or persistence.
 ---@param vehicle integer #Local vehicle handle.
@@ -1067,7 +1092,7 @@ function UnregisterRawNuiCallback(name) end
 function VimpIsLoadingScreenShown() end
 
 --- Client runtime catalogue seed. Game-native names: ScriptHook VI NativeDB
---- (CC BY 4.0, https://github.com/modpapi/scripthook-vi), via ViceHook.
+--- (CC BY 4.0, https://github.com/modpapi/scripthook-vi).
 --- Adapted here to VI:MP Lua ABI and editor annotations.
 
 --- Client native from the runtime catalogue (corroborated).

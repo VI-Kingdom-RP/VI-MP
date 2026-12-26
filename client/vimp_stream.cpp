@@ -2,12 +2,15 @@
 // in its own archives, as FiveM's stream/ does. The launcher downloads them before the game starts and says where they
 // are (VIMP_STREAM_DIR, cli/src/streamcache.rs); new models (.ztyp) are only read while the game starts, so this is a
 // DLL of the game layer's mods folder (larp and its forks load those before the game's first file), not part of
-// vimp.asi, which ViceHook loads later.
+// vimp.asi, whose code first runs in a later frame.
 //
 // The work is VISE's vise-vfs Layer 2 (third_party/vise_vfs, MIT, letilav0/VISE): an inline hook on
 // strPackfileManager::RegisterStreamingFile of game build 1.0.2.1, checked byte for byte before it is written. Any
 // other build, or no VIMP_STREAM_DIR, and nothing is hooked. Files found before the hook binds go in at the next
 // mount; what loads later is bound from vimp.asi's script fiber, which calls vimp_stream_sync every frame.
+//
+// Texture banks (.ttpf) are no type of those archives: the same fiber gives them to the game's own bank loader
+// (texture_pools.h).
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -16,7 +19,9 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -27,11 +32,13 @@
 
 #include "stream_hook.hpp"
 #include "stream_index.hpp"
+#include "texture_pools.h"
 
 namespace {
 
 vise_vfs::StreamIndex* g_index = nullptr;
 vise_vfs::StreamHook* g_hook = nullptr;
+texture_pools::Pools g_pools;
 std::atomic<int> g_state{0};  // 0 nothing to do, 1 waiting for the game, 2 hooked, -1 failed
 std::atomic<uint64_t> g_frames{0};
 std::mutex g_logLock;
@@ -60,6 +67,8 @@ void onEvent(vise_vfs::StreamEventKind kind, const char* name, const char* detai
     } catch (...) {
     }
 }
+
+bool isTextureBank(const std::filesystem::path& p) { return _wcsicmp(p.extension().c_str(), L".ttpf") == 0; }
 
 std::wstring envW(const wchar_t* name) {
     wchar_t buf[1024];
@@ -98,7 +107,22 @@ void watcher() {
     }
 }
 
+// The client itself, when the layer has not loaded it: every layer that loads this DLL from its mods is known to load
+// DLLs, not every one .asi files too. The same file loaded twice is one module, so this changes nothing on the rest.
+void loadClient() {
+    HMODULE self = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&loadClient), &self))
+        return;
+    wchar_t path[MAX_PATH];
+    const DWORD n = GetModuleFileNameW(self, path, MAX_PATH);
+    if (!n || n >= MAX_PATH) return;
+    const std::filesystem::path asi = std::filesystem::path(path).parent_path() / L"vimp.asi";
+    LoadLibraryExW(asi.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+}
+
 void start() {
+    loadClient();
     const std::wstring dir = envW(L"VIMP_STREAM_DIR");
     if (dir.empty()) return;
     const std::filesystem::path root(dir);
@@ -115,7 +139,11 @@ void start() {
     logLine("stream: " + std::to_string(st.file_count) + " files (" + std::to_string(st.total_bytes / 1024) + " KB) in " +
             root.string() + (st.skipped_long_paths ? ", " + std::to_string(st.skipped_long_paths) + " with too long a path left out" : "") +
             (st.skipped_symlinks ? ", " + std::to_string(st.skipped_symlinks) + " links left out" : ""));
-    if (!st.file_count) return;
+    size_t banks = 0;
+    for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec) && isTextureBank(it->path())) banks += g_pools.add(it->path());
+    if (banks) logLine("textures: " + std::to_string(banks) + " bank(s) wait for the game");
+    if (!st.file_count && !banks) return;
     g_hook->register_addons_at_next_mount();
     g_state = 1;
     std::thread(watcher).detach();
@@ -129,6 +157,7 @@ extern "C" __declspec(dllexport) int vimp_stream_sync() {
     if (s != 2) return s;
     const uint64_t f = g_frames.fetch_add(1) + 1;
     if (f == 1 || f % 60 == 0) {
+        g_pools.tick(g_hook->game_base(), &logLine);
         const auto c = g_index->state_counts();
         if (c.pending > 0 || c.bound_to_raw > 0) {
             const auto r = g_hook->sync_pending_on_main_thread();
@@ -172,6 +201,11 @@ bool sameBytes(const std::filesystem::path& a, const std::filesystem::path& b) {
     return same;
 }
 
+std::string fileName(const std::filesystem::path& p) {
+    const auto u8 = p.filename().u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
 void addTo(std::string& list, const std::string& name) {
     if (list.size() > 300) return;
     list += (list.empty() ? "" : ", ") + name;
@@ -182,7 +216,8 @@ void addTo(std::string& list, const std::string& name) {
 // laid out the new revision in `dir`, UTF-8). Files of a name the game does not have yet go in as new entries, bound
 // and registered by vimp_stream_sync on the game's thread, as the ones found late at start are; a model of one is
 // made once its archetype is known. A file of a name already given with other bytes, and one the server no longer
-// streams, cannot be swapped under the game: they wait for the next join. Only with the hook on (2).
+// streams, cannot be swapped under the game: they wait for the next join. Texture banks go the same way: one of a new
+// name goes in, one the game took stays. Only with the hook on (2).
 // Writes "added<TAB>changed<TAB>removed<TAB>names of the new ones<TAB>names to join again for" into `out`.
 // Returns the number added, or -1 (no hook: the game started without streamed files or could not take them).
 extern "C" __declspec(dllexport) int vimp_stream_add(const char* dir, char* out, int outLen) {
@@ -193,12 +228,28 @@ extern "C" __declspec(dllexport) int vimp_stream_add(const char* dir, char* out,
         std::error_code ec;
         if (!std::filesystem::is_directory(root, ec)) return -1;
         const auto have = g_index->snapshot_entries();
+        const auto banks = g_pools.given();
         int added = 0, changed = 0, removed = 0;
         std::string addedNames, rejoinNames;
         std::vector<std::string> seen;
-        for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
             if (!it->is_regular_file(ec)) continue;
             const auto rel = it->path().filename();
+            if (isTextureBank(it->path())) {
+                const std::string name = fileName(it->path());
+                seen.push_back(name);
+                if (g_pools.add(it->path())) {
+                    ++added;
+                    addTo(addedNames, name);
+                    continue;
+                }
+                for (const auto& b : banks)
+                    if (fileName(b) == name && !sameBytes(b, it->path())) {
+                        ++changed;
+                        addTo(rejoinNames, name);
+                    }
+                continue;
+            }
             std::string stem, ext;
             if (!vise_vfs::parse_stream_relative_path(rel, stem, ext) || vise_vfs::is_ignored_stream_file(stem, ext)) continue;
             const std::string name = stem + "." + ext;
@@ -219,8 +270,10 @@ extern "C" __declspec(dllexport) int vimp_stream_add(const char* dir, char* out,
                 addTo(addedNames, name);
             }
         }
-        for (const auto& e : have) {
-            const std::string name = e.stem + "." + e.ext;
+        std::vector<std::string> had;
+        for (const auto& e : have) had.push_back(e.stem + "." + e.ext);
+        for (const auto& b : banks) had.push_back(fileName(b));
+        for (const auto& name : had) {
             bool still = false;
             for (const auto& n : seen) still = still || n == name;
             if (!still) {
@@ -245,6 +298,58 @@ extern "C" __declspec(dllexport) int vimp_stream_state() { return g_state.load()
 
 // The last line this DLL logged, for vimp.log.
 extern "C" __declspec(dllexport) const char* vimp_stream_status() { return g_last; }
+
+// Looks up a streamed file by lowercase `<stem>.<ext>` name (thread-safe snapshot).
+// Writes "<state>\t<rawIdx>\t<typeId>\t<strIdx>\t<isResource>\t<earlyAddon>\t<size>" into `out`.
+// Returns 1 when found, 0 when not found, -1 when uninitialized or invalid arguments.
+extern "C" __declspec(dllexport) int vimp_stream_query(const char* name, char* out, int outLen) {
+    if (out && outLen > 0) out[0] = 0;
+    if (!g_index || !name || !*name) return -1;
+    try {
+        std::string want(name);
+        std::transform(want.begin(), want.end(), want.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const auto entries = g_index->snapshot_entries();
+        for (const auto& e : entries) {
+            const std::string full = e.stem + "." + e.ext;
+            if (full == want) {
+                const bool early = vise_vfs::is_early_addon_path(e.local_utf8_path);
+                if (out && outLen > 0) {
+                    snprintf(out, outLen, "%s\t%u\t%u\t%u\t%u\t%u\t%llu",
+                             vise_vfs::stream_entry_state_name(e.state),
+                             static_cast<unsigned>(e.raw_entry_idx),
+                             static_cast<unsigned>(e.file_type_id),
+                             static_cast<unsigned>(e.str_index),
+                             e.is_resource ? 1u : 0u,
+                             early ? 1u : 0u,
+                             static_cast<unsigned long long>(e.file_size));
+                }
+                return 1;
+            }
+        }
+        return 0;
+    } catch (...) {
+        return -1;
+    }
+}
+
+// Writes "<hookState>\t<total>\t<pending>\t<bound>\t<intercepted>\t<added>\t<replacedLate>\t<skipped>\t<failed>"
+// into `out`. Always returns 1 on valid buffer.
+extern "C" __declspec(dllexport) int vimp_stream_summary(char* out, int outLen) {
+    if (!out || outLen <= 0) return -1;
+    out[0] = 0;
+    try {
+        const int state = g_state.load();
+        vise_vfs::StreamStateCounts c{};
+        if (g_index) c = g_index->state_counts();
+        snprintf(out, outLen, "%d\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu",
+                 state, c.total, c.pending, c.bound_to_raw, c.intercepted_at_mount,
+                 c.registered_addon, c.replaced_late, c.skipped_loaded, c.failed);
+        return 1;
+    } catch (...) {
+        return -1;
+    }
+}
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {

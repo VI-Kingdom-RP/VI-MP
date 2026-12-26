@@ -119,6 +119,22 @@ if host.manifest then
 	end
 end
 
+-- ---- streamed assets & data files --------------------------------------------------------------------
+if host.stream_revision then
+	function GetStreamRevision() return host.stream_revision() end
+end
+if host.stream_files then
+	function GetStreamedFiles(res) return host.stream_files(res ~= nil and tostring(res) or nil) end
+end
+if host.stream_vehicles then
+	function GetStreamedVehicles() return host.stream_vehicles() end
+end
+if host.data_files then
+	function GetResourceDataFiles(res, fileType)
+		return host.data_files(tostring(res), fileType ~= nil and tostring(fileType) or nil)
+	end
+end
+
 -- ---- state bags -------------------------------------------------------------------------------------
 -- FiveM's rules: `bag.key = v` replicates when the server writes it and stays local when a client
 -- does; `bag:set(key, v, replicated)` replicates only when asked to.
@@ -407,6 +423,8 @@ if IS_SERVER then
 	function GetEntityHeading(ent) return host.entity_heading(tonumber(ent) or 0) or 0.0 end
 	function GetEntityModel(ent) return host.entity_model(tonumber(ent) or 0) or 0 end
 	function GetEntityHealth(ent) return host.entity_health(tonumber(ent) or 0) or 0 end
+	-- The wanted stars a player's own game shows them; 0 for a client that does not say them (0.3.9 and older).
+	function GetPlayerWantedLevel(player) return host.entity_stars(tonumber(player) or 0) or 0 end
 	function GetSelectedPedWeapon(ped)
 		local weapon = host.entity_weapon(tonumber(ped) or 0)
 		return weapon == 0 and UNARMED or weapon or 0

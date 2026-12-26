@@ -18,7 +18,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include "main.h"
+#include "host/host.h"
 #include "native_prompts.h"
 #include "nui.h"
 #include "blip_legend.h"
@@ -34,7 +34,7 @@
 
 using namespace wire;
 
-// ---- native stubs (what ViceHook.dll gives in the game) ----
+// ---- native stubs (what the host gives in the game) ----
 namespace {
 uint64_t g_nativeId = 0;
 uint64_t g_cells[16];
@@ -53,15 +53,15 @@ uint64_t g_goneEntity = 0;            // DOES_ENTITY_EXIST says no to this one (
 std::vector<uint64_t> g_modelArgs;    // IS_MODEL_A_VEHICLE sees one hash cell per call
 }  // namespace
 
-VH_API void nativeInit(uint64_t id) {
+void vimp::host::beginNative(uint64_t id) {
     g_nativeId = id;
     g_pushedN = 0;
     ++g_nativeCalls;
 }
-VH_API void nativePush64(uint64_t v) {
+void vimp::host::pushCell(uint64_t v) {
     if (g_pushedN < 16) g_pushed[g_pushedN++] = v;
 }
-VH_API uint64_t* nativeCall() {
+uint64_t* vimp::host::runNative() {
     memset(g_cells, 0, sizeof g_cells);
     if (g_nativeId == 0x6471F11FF69D8A77ull) {  // PLAYER_PED_ID
         g_cells[0] = 0x1111;
@@ -97,9 +97,18 @@ VH_API uint64_t* nativeCall() {
         float fraction;
         memcpy(&fraction, &g_pushed[2], sizeof fraction);
         g_fuelLevel = 60.0f * fraction;
+    } else if (g_nativeId == 0x2FAB58182347222Aull && g_pushedN == 3 && g_pushed[1] && g_pushed[2]) {
+        const float low[4] = {-1.0f, -2.0f, -0.5f, 0}, high[4] = {1.0f, 2.0f, 1.5f, 0};
+        memcpy(reinterpret_cast<void*>(g_pushed[1]), low, sizeof low);
+        memcpy(reinterpret_cast<void*>(g_pushed[2]), high, sizeof high);
     } else if (g_nativeId == 0xD77EC09603574DC0ull && g_pushedN) {  // GET_WATER_HEIGHT: writes, whatever it was given
         const float height = 1.5f;
         memcpy(reinterpret_cast<void*>(g_pushed[g_pushedN - 1]), &height, sizeof height);
+        g_cells[0] = 1;
+    } else if (g_nativeId == 0x9CE61954D5D63565ull && g_pushedN >= 2 && !(g_pushed[g_pushedN - 1] & 15)) {
+        // GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD: the game faults on a normal that is not 16-byte aligned; no ground here.
+        const float height = 5.5f;
+        memcpy(reinterpret_cast<void*>(g_pushed[g_pushedN - 2]), &height, sizeof height);
         g_cells[0] = 1;
     } else if (g_nativeId == 0x465FE2ABC5781BB4ull) {  // GET_CURRENT_PED_WEAPON(ped, out, int, bool): writes, whatever it was given
         const uint32_t pistol = 0x362C337E;
@@ -133,9 +142,10 @@ VH_API uint64_t* nativeCall() {
     }
     return g_cells;
 }
-VH_API BOOL nativeExists(uint64_t) { return TRUE; }
-// SetGameKeyboardBlocked asks ViceHook to block the game's keys each frame; nothing to block here.
-VH_API void blockGameInput(uint32_t) {}
+BOOL vimp::host::hasNative(uint64_t) { return TRUE; }
+// SetGameKeyboardBlocked asks the host to block the game's keys each frame; nothing to block here.
+void vimp::host::blockInput(uint32_t) {}
+BOOL vimp::host::readPads(PadState*) { return FALSE; }
 
 namespace {
 
@@ -655,6 +665,8 @@ int sessionTest() {
         end
         local found, height = Citizen.InvokeNative(0xD77EC09603574DC0, at)
         assert(found == true and height == 1.5)
+        local ground, z = GetGroundZFor_3dCoord(1.0, 2.0, 30.0)
+        assert(ground == true and z == 5.5)
         -- FiveM's call, VI's with a pointer, and VI's with something else in the pointer's place.
         local me = PlayerPedId()
         for _, given in ipairs({{me, true}, {me, Citizen.PointerValueInt(), 0, true}, {me, 0, 0, true}, {me, 5, 0, true}}) do
@@ -664,6 +676,10 @@ int sessionTest() {
         local armed, weapon = Citizen.InvokeNative(0x465FE2ABC5781BB4, me, true)
         assert(armed == true and weapon == 0x362C337E)
         assert(GetCurrentPedWeapon(me) == false)  -- the bool as it was given: none is false
+        for _, given in ipairs({{1}, {1, Citizen.PointerValueVector(), Citizen.PointerValueVector()}}) do
+            local low, high = GetModelDimensions(table.unpack(given))
+            assert(low.y == -2.0 and high.z == 1.5)
+        end
         -- A native that needs pointers and got none: it must not write to 0, 1 or 7 (this would close the test).
         local one, two = GetVehicleColours(me, Citizen.PointerValueInt(), Citizen.PointerValueInt())
         assert(one == 11 and two == 22)
@@ -703,7 +719,7 @@ int voiceApiTest() {
         assert(not MumbleDoesChannelExist('x') and MumbleCreateChannel(5) == nil)
         -- The raw keys answer booleans, and false for a key out of range (the test's keyboard is not read for them).
         assert(type(IsRawKeyDown(0x45)) == 'boolean' and type(IsDisabledRawKeyUp(0x45)) == 'boolean')
-        -- The test host has no ViceHook or foreground game window.
+        -- The test host has no pad or foreground game window.
         assert(type(GetGamepadAxes) == 'function' and GetGamepadAxes() == nil and GetGamepadButtons() == nil)
         assert(not IsRawKeyDown(0) and not IsRawKeyUp(256) and not DisableRawKeyThisFrame(999) and not IsRawKeyPressed('E'))
         RegisterCommand('removevoice', function()
@@ -1234,9 +1250,9 @@ int pedTest() {
     };
     env.pedTakesOrders = [](Entity e) { return e.b != 7 || !g_pedFar; };
     env.takesHealth = env.pedTakesOrders;
-    env.playPedAnim = [](Entity e, uint32_t dict, uint32_t clip, int ms) -> const char* {
+    env.playPedAnim = [](Entity e, const scriptpeds::Anim& a) -> const char* {
         if (e.b != 7) return "not a ped CreatePed made";
-        if (!dict || !clip || ms != (g_pedAnims ? 1500 : -1)) ++g_errors;
+        if (!a.dict || !a.clip || a.ms != (g_pedAnims ? 1500 : -1)) ++g_errors;
         ++g_pedAnims;
         return nullptr;
     };
@@ -1772,8 +1788,11 @@ int tuningTest() {
     env.getDrivetrain = [](Entity v, drivetrain::Readings& out) -> const char* {
         if (!v.valid()) return "invalid vehicle";
         out.gear = -1, out.next = 1, out.hasReverse = true, out.ratios = {3.5f, 2.f}, out.temperature = 90.f, out.maxRpm = 6500.f;
-        out.rpm = 3250.f, out.clutch = 1.f;
+        out.rpm = 3250.f, out.clutch = 1.f, out.watched = true, out.wheelRpm = 1500.f;
         return nullptr;
+    };
+    env.setClutch = [](Entity v, float value) -> const char* {
+        return !v.valid() ? "invalid vehicle" : value == 0.25f ? nullptr : "the clutch goes from 0 to 1";
     };
     env.getTuning = [](Entity, tuning::Snapshot& out) { return tuning::snapshot(shop, out); };
     env.restoreTuning = [](Entity, const tuning::Equipment& saved) {
@@ -1807,6 +1826,12 @@ int tuningTest() {
             for _, bad in ipairs({ 0, 'x', 1.5, {} }) do
                 assert(GetVehicleCurrentGear(bad) == 0 and GetVehicleCurrentRpm(bad) == 0 and GetVehicleGearRatio(bad, 1) == 0)
             end
+            assert(SetVehicleClutch(car, 0.25) == true)
+            local set, whyNot = SetVehicleClutch(car, 2)
+            assert(set == false and whyNot == 'the clutch goes from 0 to 1')
+            assert(select(2, SetVehicleClutch(0, 0.25)) == 'invalid vehicle')
+            assert(not pcall(SetVehicleClutch, car, 'x') and not pcall(SetVehicleClutch, car))
+            assert(d.wheelRpm == 1500 and d.slipping == false)
             local t = assert(GetVehicleTuning(car))
             assert(t.linkedOnly[1] == 99)
             assert(t.model == '0xFEDCBA9876543210' and t.kit == max and t.preset == 1)
@@ -1980,6 +2005,29 @@ int idleCamTest() {
     scripts::reset();
     if (stopped != "idlecam;") ++g_errors;
     std::printf(g_errors ? "idle camera test failed: %d\n" : "idle camera test passed\n", g_errors);
+    return g_errors ? 1 : 0;
+}
+
+int streamApiTest() {
+    scripts::Env env;
+    env.log = [](const char* line) {
+        std::printf("%s\n", line);
+        if (std::strstr(line, "script error")) ++g_errors;
+    };
+    scripts::init(env, ".");
+    startTestResource("streamapi", R"lua(
+        local state, status = GetStreamState()
+        assert(type(state) == 'number' and type(status) == 'string')
+        assert(type(GetStreamRevision()) == 'string')
+        local f = GetStreamFileStatus('nonexistent.zft')
+        assert(type(f) == 'table' and f.found == false and f.state == 'missing')
+        local s = GetStreamSummary()
+        assert(type(s) == 'table' and type(s.hookState) == 'number' and type(s.total) == 'number')
+        assert(type(s.pending) == 'number' and type(s.bound) == 'number' and type(s.intercepted) == 'number')
+        assert(type(s.added) == 'number' and type(s.replacedLate) == 'number' and type(s.skipped) == 'number' and type(s.failed) == 'number')
+    )lua");
+    scripts::reset();
+    std::printf(g_errors ? "stream api test failed: %d\n" : "stream api test passed\n", g_errors);
     return g_errors ? 1 : 0;
 }
 
@@ -2316,6 +2364,7 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::strcmp(argv[1], "--weapon-remove-test") == 0) return weaponRemoveTest();
     if (argc > 1 && std::strcmp(argv[1], "--idle-cam-test") == 0) return idleCamTest();
     if (argc > 1 && std::strcmp(argv[1], "--game-event-test") == 0) return gameEventTest();
+    if (argc > 1 && std::strcmp(argv[1], "--stream-api-test") == 0) return streamApiTest();
     std::string addr = argc > 1 ? argv[1] : "127.0.0.1:7799";
     int seconds = argc > 2 ? atoi(argv[2]) : 12;
     WSADATA wsa;

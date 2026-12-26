@@ -6,6 +6,9 @@
 //! except its scripts. Left out: `zscript` (compiled game scripts: a server's scripts are its resources, which run
 //! in VI:MP's sandbox, not the game's script machine), the types the game names but has no store for (`zmf`, `zbd`,
 //! `zpd`, `zbs`, `zsd`, `zsc`, `zcs`, `zpl`, `znd`...), and nested archives (`rpf`).
+//!
+//! Taken too, though it is in neither table: `ttpf`, the game's texture banks, which have a loader of their own
+//! (client/texture_pools.h).
 
 /// Lower case, without the dot.
 pub const EXTENSIONS: &[&str] = &[
@@ -19,6 +22,8 @@ pub const EXTENSIONS: &[&str] = &[
     "zad", "zas", "zasd", "zascd", "zpm", "zpmd", "zmmd", "zrd", "zjd", "zfd", "zsmam", "mrf",
     // interface movies
     "gfx",
+    // texture banks
+    "ttpf",
 ];
 
 /// The longest path of a file under `stream/`, and the longest file name: the game's own path buffer is 250 bytes,
@@ -63,6 +68,12 @@ pub fn asset_name(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase()
 }
 
+/// Whether `path`'s immediate parent folder is named `addon` (ASCII case-insensitive), matching
+/// `vise-vfs` `is_early_addon_path`: files placed there are registered before the game reads archetypes.
+pub fn is_early_addon(path: &str) -> bool {
+    path.rsplit('/').nth(1).is_some_and(|p| p.eq_ignore_ascii_case("addon"))
+}
+
 /// A file as extraction tools name it for no platform (`bench.#dr`) under the name this game reads (`bench.zdr`);
 /// any other path as it is.
 pub fn platform_path(path: &str) -> String {
@@ -85,6 +96,7 @@ mod tests {
         assert!(path_allowed("cars/adder+hi.ztd"));
         assert!(path_allowed("anim@heists.zcd"));
         assert!(path_allowed("ui/hud.gfx"));
+        assert!(path_allowed("clothes/shirts.ttpf"));
         for bad in ["../x.zdr", "a/../x.zdr", "/x.zdr", "a//x.zdr", "x.dll", "x.asi", "x", ".zdr", "a\\b.zdr", "C:/x.zdr", "x.zdr.", "a b.zdr", "x.zscript", "x.zsc", "x.rpf", "pack.rpf/x.zdr."] {
             assert!(!path_allowed(bad), "{bad}");
         }
@@ -95,6 +107,11 @@ mod tests {
     #[test]
     fn names() {
         assert_eq!(asset_name("Props/Bench.ZDR"), "bench.zdr");
+        assert!(is_early_addon("addon/car.zft"));
+        assert!(is_early_addon("cars/addon/car.zft"));
+        assert!(is_early_addon("cars/Addon/car.zft"));
+        assert!(!is_early_addon("car.zft"));
+        assert!(!is_early_addon("addon/sub/car.zft"));
         assert_eq!(platform_path("props/bench.#dr"), "props/bench.zdr");
         assert_eq!(platform_path("am_electronics.#typ"), "am_electronics.ztyp");
         assert_eq!(platform_path("bench.zdr"), "bench.zdr");

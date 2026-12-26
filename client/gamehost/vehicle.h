@@ -1,0 +1,35 @@
+#pragma once
+
+#include "natives.h"
+
+namespace vimp::gamehost {
+
+// Game-thread operations. Callers retain all authority, eligibility and timing checks.
+float vehicle_engine_health(EntityRef vehicle);
+float vehicle_body_health(EntityRef vehicle);
+float vehicle_tank_health(EntityRef vehicle);
+// Takes health, 0 to 1, from its engine and its petrol tank, down to 0. A part that loses none is left alone.
+void hurt_vehicle(EntityRef vehicle, float engine, float tank);
+void unlock_vehicle_doors(EntityRef vehicle);
+// The litres its tank holds and the litres in it. Both stay as they are, or become 0, for one with no tank.
+void vehicle_petrol(EntityRef vehicle, float& capacity, float& level);
+// 0 (empty) to 1 (full).
+void set_vehicle_petrol(EntityRef vehicle, float fraction);
+// A helicopter's searchlight. False for a vehicle that has none.
+bool vehicle_searchlight(EntityRef vehicle);
+// Gives a vehicle that has none the game's record of vehicle weapons: only for one whose owner's has its light on, or
+// to put out a light we lit.
+void set_vehicle_searchlight(EntityRef vehicle, bool on);
+// Turns a vehicle's radio on at a station, by its place in the game's list (GET_PLAYER_RADIO_STATION_INDEX). False: no such
+// station, or it has no radio. A player who tunes it later has the last word.
+bool play_vehicle_radio(EntityRef vehicle, int station);
+// ... and leaves it as the game has it again.
+void release_vehicle_radio(EntityRef vehicle);
+// Which of these bones' parts have come off it: bit i, bones[i] (joaat of the name). A part it never had has not.
+uint16_t vehicle_parts_off(EntityRef vehicle, const uint32_t* bones, int count);
+// Takes one off. vanish: gone at once, else it falls. False: it has no such part, or it is off already.
+bool break_vehicle_part(EntityRef vehicle, uint32_t bone, bool vanish);
+// Apply only for the current frame, in the game's normal/random/parked order.
+void set_vehicle_density_this_frame(float normal, float random, float parked);
+
+} // namespace vimp::gamehost

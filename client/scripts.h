@@ -9,13 +9,14 @@
 #include <string>
 #include <vector>
 
-#include "types.h"
+#include "host/types.h"
 #include "bodyshape.h"
 #include "bonepreview.h"
 #include "concore.h"
 #include "drivetrain.h"
 #include "resource_draw.h"
 #include "resource_settings.h"
+#include "scriptpeds.h"
 #include "vehicle_tuning.h"
 
 namespace scripts {
@@ -73,6 +74,7 @@ struct Env {
     bool (*isIdleCamEnabled)() = nullptr;
     void (*idleCamResourceStopped)(const std::string& resource) = nullptr;
     const char* (*getDrivetrain)(Entity, drivetrain::Readings&) = nullptr;  // null: read; otherwise why not
+    const char* (*setClutch)(Entity, float) = nullptr;                      // the same
     const char* (*getTuning)(Entity, tuning::Snapshot&) = nullptr;
     const char* (*restoreTuning)(Entity, const tuning::Equipment&) = nullptr;
     const char* (*getTuningSlot)(Entity, uint32_t slot, uint32_t& item) = nullptr;
@@ -90,7 +92,7 @@ struct Env {
     // DeleteEntity of a ped CreatePed made: true when it was one (and is gone), false for any other entity.
     bool (*deletePed)(Entity ped) = nullptr;
     // TaskPlayAnim on such a ped: null when the game was asked to play it, otherwise why not.
-    const char* (*playPedAnim)(Entity ped, uint32_t dict, uint32_t clip, int durationMs) = nullptr;
+    const char* (*playPedAnim)(Entity ped, const scriptpeds::Anim& anim) = nullptr;
     // Whether a ped may be given a task now. False only for a ped CreatePed made that the game keeps simplified (far
     // away): its task natives would close the game.
     bool (*pedTakesOrders)(Entity ped) = nullptr;

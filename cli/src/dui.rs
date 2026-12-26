@@ -117,7 +117,7 @@ impl Mouse {
         match kind {
             "move" => {
                 (self.x, self.y) = (num(a)?, num(b)?);
-                Some(format!(r#"{{"type":"mouseMoved","x":{},"y":{},"buttons":{}}}"#, self.x, self.y, self.held))
+                Some(format!(r#"{{"type":"mouseMoved","x":{},"y":{},"button":"{}","buttons":{}}}"#, self.x, self.y, crate::nui_surface::held_button(self.held), self.held))
             }
             "down" => {
                 let (n, name, bit) = button(a)?;
@@ -297,7 +297,7 @@ impl Duis {
                         send(&writer, FROM_CALL, &fields);
                     }
                     Some(IpcMsg::OpenUrl { .. }) | None => {}
-                    Some(_) => handle_ipc(&writer, &proxy, req.body()),
+                    Some(_) => handle_ipc(&writer, &proxy, None, req.body()),
                 }
             })
             .with_new_window_req_handler(|_url, _features| wry::NewWindowResponse::Deny)
@@ -373,7 +373,7 @@ impl Duis {
         match to {
             Target::Page { res, url } => {
                 if !d.res.is_empty() && d.res != res && d.root_ready {
-                    post_root_msg(&d.webview, &RootMsg::plain(format!(r#"{{"t":"drop","res":{}}}"#, js_str(&d.res))));
+                    post_webview_msg(&d.webview, &RootMsg::plain(format!(r#"{{"t":"drop","res":{}}}"#, js_str(&d.res))));
                 }
                 let root_shows = !d.res.is_empty();
                 d.res = res.clone();
@@ -397,12 +397,12 @@ impl Duis {
     fn open_page(&mut self, id: u32) {
         let Some(d) = self.open.get_mut(&id).filter(|d| d.root_ready) else { return };
         let Some((res, url)) = d.page.take() else { return };
-        let post = |json: String| post_root_msg(&d.webview, &RootMsg::plain(json));
+        let post = |json: String| post_webview_msg(&d.webview, &RootMsg::plain(json));
         post(format!(r#"{{"t":"page","res":{},"url":{},"origin":{}}}"#, js_str(&res), js_str(&url), js_str(&cfx_origin(&res))));
         // The page takes the mouse (SendDuiMouse...): a frame of the root page without the focus lets it through.
         post(format!(r#"{{"t":"focus","res":{},"kb":false,"cursor":true}}"#, js_str(&res)));
         for m in d.queued.drain(..) {
-            post_root_msg(&d.webview, &RootMsg::with_raw_data("msg", "res", &res, &m));
+            post_webview_msg(&d.webview, &RootMsg::with_raw_data("msg", "res", &res, &m));
         }
     }
 
@@ -414,9 +414,10 @@ impl Duis {
         }
         if root {
             d.root_ready = true;
-            for (res, names) in &self.native.borrow().routes {
+            let routes = self.native.borrow().routes.clone();
+            for (res, names) in routes.lock().unwrap().iter() {
                 for name in names {
-                    post_root_msg(&d.webview, &RootMsg::plain(raw_route_json(res, name, true)));
+                    post_webview_msg(&d.webview, &RootMsg::plain(raw_route_json(res, name, true)));
                 }
             }
             self.open_page(id);
@@ -432,7 +433,7 @@ impl Duis {
     pub fn message(&mut self, id: u32, json: &str) {
         let Some(d) = self.open.get_mut(&id) else { return };
         if !d.res.is_empty() && d.root_ready && d.page.is_none() {
-            post_root_msg(&d.webview, &RootMsg::with_raw_data("msg", "res", &d.res, json));
+            post_webview_msg(&d.webview, &RootMsg::with_raw_data("msg", "res", &d.res, json));
         } else if d.res.is_empty() && d.web_ready {
             post_to_web(&d.webview, json);
         } else {
@@ -455,14 +456,14 @@ impl Duis {
     pub fn reply(&mut self, id: u32, json: impl FnOnce(&str) -> String) -> bool {
         let Some((dui, local)) = self.calls.borrow_mut().take(id) else { return false };
         if let Some(d) = self.open.get(&dui).filter(|d| d.root_ready) {
-            post_root_msg(&d.webview, &RootMsg::plain(json(&local)));
+            post_webview_msg(&d.webview, &RootMsg::plain(json(&local)));
         }
         true
     }
 
     pub fn raw_route(&self, json: &str) {
         for d in self.open.values().filter(|d| d.root_ready) {
-            post_root_msg(&d.webview, &RootMsg::plain(json.to_string()));
+            post_webview_msg(&d.webview, &RootMsg::plain(json.to_string()));
         }
     }
 
@@ -577,7 +578,7 @@ mod tests {
     #[test]
     fn the_scripts_mouse_becomes_mouse_events() {
         let mut m = Mouse::default();
-        assert_eq!(m.event("move", "10", "20.7", 0).unwrap(), r#"{"type":"mouseMoved","x":10,"y":20,"buttons":0}"#);
+        assert_eq!(m.event("move", "10", "20.7", 0).unwrap(), r#"{"type":"mouseMoved","x":10,"y":20,"button":"none","buttons":0}"#);
         assert_eq!(
             m.event("down", "left", "", 0).unwrap(),
             r#"{"type":"mousePressed","x":10,"y":20,"button":"left","buttons":1,"clickCount":1}"#

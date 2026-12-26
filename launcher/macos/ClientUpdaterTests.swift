@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import zlib
 
-private let api = "https://api.github.com/repos/VI-MP/VI-MP/releases"
+private let api = "https://api.github.com/repos/VI-Kingdom-RP/VI-MP/releases"
 
 private func check(_ value: Bool, _ what: String) {
     if !value { fatalError(what) }
@@ -103,7 +103,7 @@ private actor FetchFixture {
                  address: String? = nil, signedParts: [String: String] = [:]) throws -> Data {
         let tag = "v" + version
         let name = "VI-MP-\(tag)-windows-x64.zip"
-        let base = "https://github.com/VI-MP/VI-MP/releases/download/\(tag)/"
+        let base = "https://github.com/VI-Kingdom-RP/VI-MP/releases/download/\(tag)/"
         let zipURL = address ?? base + name, sumsURL = base + "SHA256SUMS.txt"
         var sums = "\u{feff}\(listed ?? sha(zip))  \(name)\r\n\r\nFiles in the zip:\r\n"
         if duplicate { sums += "\(sha(zip))  \(name)\r\n" }
@@ -220,12 +220,21 @@ private actor FetchFixture {
             check(try await updater.current()?.directory == first.directory, "bad update never replaced the previously usable payload")
         }
         check(!fm.fileExists(atPath: tmp.appendingPathComponent("outside").path), "archive paths never escape")
-        let shipped = URL(string: "https://github.com/VI-MP/VI-MP/releases/download/v1.2.3/VI-MP-v1.2.3-windows-x64.zip")!
+        let shipped = URL(string: "https://github.com/VI-Kingdom-RP/VI-MP/releases/download/v1.2.3/VI-MP-v1.2.3-windows-x64.zip")!
         check(ClientReleaseURL.allowed(URL(string: "https://release-assets.githubusercontent.com/a?temporary=token")!, from: shipped), "official CDN redirect")
         check(!ClientReleaseURL.allowed(URL(string: "https://release-assets.githubusercontent.com.evil.invalid/a")!, from: shipped), "host suffix does not grant trust")
         check(!ClientReleaseURL.allowed(URL(string: "http://release-assets.githubusercontent.com/a")!, from: shipped), "HTTP redirect blocked")
         check(!ClientReleaseURL.allowed(URL(string: "https://username@release-assets.githubusercontent.com/a")!, from: shipped), "credential redirect blocked")
         check(!ClientReleaseURL.allowed(URL(string: "https://release-assets.githubusercontent.com/a")!, from: URL(string: api + "/latest")!), "API origin cannot redirect even to a CDN")
+
+        // The host is inside vimp.asi: a release may come without a ViceHook.dll.
+        _ = try await files.release("1.5.0", zipFixture(Array(parts(byte: 5).dropFirst())))
+        let alone = try await updater.find(version: "1.5.0")!
+        let own = try await updater.install(alone, confirmed: true)
+        let ownSession = tmp.appendingPathComponent("own-session")
+        try fm.createDirectory(at: ownSession, withIntermediateDirectories: false)
+        try own.copyVerifiedParts(to: ownSession)
+        check(try fm.contentsOfDirectory(atPath: ownSession.path).sorted() == ["vimp.asi", "vimp.exe"], "a client without ViceHook.dll installs")
 
         let shadow = tmp.appendingPathComponent("real-client")
         try fm.createDirectory(at: shadow, withIntermediateDirectories: false)

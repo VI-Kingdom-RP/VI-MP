@@ -148,6 +148,12 @@ function GetPlayerPing(playerId) end
 ---@return integer #Current routing bucket ID (0 by default).
 function GetPlayerRoutingBucket(playerId) end
 
+--- The wanted stars a player's own game shows them.
+--- 0 for a client that does not say them (0.3.9 and older).
+---@param player integer #Server player ID.
+---@return integer #0 to 5.
+function GetPlayerWantedLevel(player) end
+
 --- Returns a list of all currently connected player IDs.
 --- Matches FiveM's behavior of returning string IDs.
 ---@return table #Array of connected player server IDs as strings (e.g. {'1', '2'}).
@@ -164,6 +170,13 @@ function GetRegisteredCommands() end
 ---@return table #Array of { name, resource, arity } registered by that resource.
 function GetResourceCommands(resourceName) end
 
+--- Returns data_file entries declared in a resource's fxmanifest.lua, optionally filtered by file type.
+--- Server-only.
+---@param resourceName string #Resource name.
+---@param fileType? string #Optional data_file type filter (case-insensitive, e.g. 'VEHICLE_METADATA_FILE').
+---@return table #List of { type = string, file = string } entries declared via data_file in fxmanifest.lua.
+function GetResourceDataFiles(resourceName, fileType) end
+
 --- Reads a metadata entry from a resource's fxmanifest.lua.
 --- Server-only.
 ---@param resourceName string #Resource name.
@@ -177,6 +190,17 @@ function GetResourceMetadata(resourceName, metadataKey, index) end
 ---@param bagName string #Bag identifier.
 ---@return table #Array of key strings stored in the bag.
 function GetStateBagKeys(bagName) end
+
+--- Lists streamed files indexed by the server, optionally filtered to one resource.
+--- Server-only.
+---@param resourceName? string #Optional resource name filter.
+---@return table #List of { resource, path, name, size, sha256, addon, merged } streamed file records.
+function GetStreamedFiles(resourceName) end
+
+--- Returns the active or merged vehiclecontent.zmt file list and vehicle hash list.
+--- Server-only. Returns nil when no valid vehiclecontent.zmt is present in the stream index.
+---@return table|nil #Table { resource, merged, files, vehicles } describing the active vehiclecontent.zmt, or nil if none.
+function GetStreamedVehicles() end
 
 --- Reads the parts fitted on a vehicle, as its owner's game reported them.
 --- An owner's report is untrusted: check what a player bought on the server.

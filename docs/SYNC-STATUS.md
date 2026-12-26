@@ -52,12 +52,12 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | L6 | Weapons carried on the body | Partial | In the 0.3.8 test kit a rifle its player put away was gone from the copy, 3 of 3: putting a weapon away takes the weapon objects off the whole body, and nothing put them back. The copy's carried weapons are now put on its body the way the game stows one, one per place, the last one held first. The game draws a long gun there only on our own player, so the copy's is now drawn by us. Seen in the game with a bot (24-12): the rifle is on its back each time it is put away and gone from there when drawn; pistols are hidden on everyone. Not yet with a second real player, nor with two long guns | 90 |
 | L7 | Flashlight on, fishing rod, binoculars | Untested | | 90 |
 | L8 | Pointing | Untested | | 90 |
-| L9 | Emotes and scenarios (sitting on a bench, leaning, smoking) | Partial | An animation a resource plays on its player (`TaskPlayAnim`) is played by every copy and ends with it (node EMOTE, #583); measured with bots, not yet checked in the game. Scenarios started by a resource are seen; those the game offers now go with their type (#326). A replacement body can restart the current scenario without a new activity node; model changes during a scenario still need an in-game check | 65 |
+| L9 | Emotes and scenarios (sitting on a bench, leaning, smoking) | Partial | An animation a resource plays on its player (`TaskPlayAnim`) is played by every copy and ends with it (node EMOTE, #583): it blends in and out, repeats or keeps its last frame as the resource asked, begins where its player has it for who comes later, and on the upper body only goes on while the copy walks. Seen in the game with bots playing twelve clips; not yet between two players. Scenarios started by a resource are seen; those the game offers now go with their type (#326). A replacement body can restart the current scenario without a new activity node; model changes during a scenario still need an in-game check Hands up (`TaskHandsUp`) are put up and lowered with their player; measured with bots, not yet checked in the game | 65 |
 | L10 | Phone in the hand, calls, camera | Untested | Experimental build-only on-foot replica; 0 cases visually certified. No phone screen or call audio transmitted. | 0 |
 | L11 | Talking on voice chat | Untested | Voice works; the copy of a player who talks gets the game's talking face (`moodtalking`) | 80 |
 | L12 | Head and eyes looking at a point | Done | The copy's head follows its player's camera | 90 |
 | L13 | Carrying a body or a person | Untested | | 90 |
-| L14 | Wet, dirty or bloody clothes | Partial | Wet and bloody clothes reach the copy, not yet checked in the game; dirt does not | 50 |
+| L14 | Wet, dirty or bloody clothes | Partial | Wet, sweaty and bloody clothes reach the copy, not yet checked in the game; dirt does not | 50 |
 
 ## Weapons and combat
 
@@ -74,7 +74,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | C9 | Throwing a grenade, molotov or sticky bomb | Partial | The explosion is seen with all its fire and hurts nobody who only sees it (checked in the game with a bot's grenades, #545); the thrown object now flies on its curve and rests where it lands, not yet checked in the game; a standing copy throws with the animation, and the object leaves as its hand lets go (22-12, bots on 1.0.2.1: grenades and molotovs). Its own grenade is deleted: before, it went off 3.7 s later and was told to the others. A copy that walks does not play the throw | 30 |
 | C10 | Rockets, RPGs, missiles | Partial | As C9: the rocket flies from where it was fired, not yet checked in the game with a player's own. A standing copy fires the launcher, and its own rocket is deleted; one that walks or sits in a car shows only the rocket's flight, no longer a second, real rocket (22-12, a bot with an RPG on foot, 1.0.2.1) | 30 |
 | C11 | Drive-by (shooting from a car) | Done | The copy leans out armed; its shots leave its muzzle | 90 |
-| C12 | Shooting a vehicle (tyres, windows, engine, tank) | Partial | Windows and tyres a player breaks on someone else's car now reach its owner, whose game breaks them (SMASH_VEHICLE_WINDOW) and shows them to everyone: in the 21-12 synctest the owner's game broke each window and tyre a bot hit and sent them (#518). The engine and the tank: only what the owner sees | 50 |
+| C12 | Shooting a vehicle (tyres, windows, engine, tank) | Partial | Windows and tyres a player breaks on someone else's car now reach its owner, whose game breaks them (SMASH_VEHICLE_WINDOW) and shows them to everyone: in the 21-12 synctest the owner's game broke each window and tyre a bot hit and sent them (#518). What shots take from the engine and the petrol tank now reaches the owner too, when the PvP rule lets the shooter hurt them; not yet checked in the game. A parked car the server keeps goes to who aims at it from up to 150 m, so shots from afar count on it too | 55 |
 | C13 | Shooting or hitting a shared NPC | Done | | 100 |
 | C14 | Running a player over | Untested | Damage works; the car is now drawn in the present | 70 |
 | C15 | Weapons dropped and picked up | Done | | 100 |
@@ -109,19 +109,19 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | D1 | Model, paint, parts, liveries, plate text | Done | Two players saw tuning changes immediately in range and the correct parts after streaming back in. Thrax plates matched in range, on re-entry and on join on build 1.0.2.1. Changes to one car's parts now go at least 350 ms apart (#630): checked in the game with one player, also after reconnecting; a live change and a new driver not yet with two. A plate a script blanks reads back as blank (#637) | 100 |
 | D2 | Doors, hood and trunk open or shut | Done | An open trunk rests at about 0.7 of its travel and was never sent: a door now counts as open from 0.3 and shut under 0.1. A door another player opens on a car goes to its owner (`VEH_DOORS`) | 100 |
 | D3 | Doors locked and unlocked | Untested | | 75 |
-| D4 | Headlights, high beams | Done | The game dips a copy's high beams about 1 s after they come on; they are put back on in the same frame (seen with a bot's parked car, 22-12) | 100 |
+| D4 | Headlights, high beams | Done | The game dips a copy's high beams about 1 s after they come on; they are put back on in the same frame (seen with a bot's parked car, 22-12). A driver who backs up now says so, so the copy can show its reversing lights: before, it was told of no throttle at all; that part is not yet checked in the game | 100 |
 | D5 | Indicators, hazard lights | Done | They were never read from the driver's car: now they are, and set on the copies. Seen in the game with bots: left, right and hazard lights. A model without indicator lights shows none | 100 |
 | D6 | Horn | Untested | The copy sounds its horn while its driver presses it | 70 |
 | D7 | Siren lights and sound | Done | The copy's siren as its driver's: off, lights alone, lights and sound. All three seen in the game with bots (23-12) | 100 |
-| D8 | Engine on and off | Untested | | 75 |
-| D9 | Radio station | Untested | | 75 |
+| D8 | Engine on and off | Untested | A copy has its engine on or off as its owner's. Before, every copy was made with its engine on and a parked one kept running. Not yet checked in the game | 75 |
+| D9 | Radio station | Untested | The copy's radio plays its driver's station, changes with it and goes off when they turn it off or get out; who sits in the car hears it too. Which song, and where in it, is each game's own. Whoever takes the wheel tunes it as always. Not yet checked in the game | 65 |
 | D10 | Body and engine health, smoke, fire under the hood | Done | | 100 |
-| D11 | Dents, bumpers and panels falling off | Partial | Two players verified visible dents through streaming, driver changes and reconnects while the server retained the vehicle. Broken doors fall to the ground; a copy made with a door already gone drops none (#500). Loose panels and detached bumpers still need separate state. | 60 |
+| D11 | Dents, bumpers and panels falling off | Partial | Two players verified visible dents through streaming, driver changes and reconnects while the server retained the vehicle. Broken doors fall to the ground; a copy made with a door already gone drops none (#500). Bumpers, wings, mirrors, spoiler and exhaust that come off fall from the copy too, are missing on one made later and come back with a repair: not yet checked in the game. A panel that hangs without falling is each game's own | 75 |
 | D12 | Burst tyres, broken windows | Done | | 100 |
 | D13 | The car blows up | Done | | 100 |
 | D14 | A car on fire | Untested | The copy burns while its driver's car does | 70 |
 | D15 | Convertible roof up or down | Untested | The copy lowers and raises its roof with its driver | 70 |
-| D16 | Car alarm | Untested | | 75 |
+| D16 | Car alarm | Untested | The copy of the very car sounds, also one made up to 30 s after it began. Before, the copy was only told it has an alarm (`SET_VEHICLE_ALARM`), which sounds nothing, and any car within 3 m was. Not yet checked in the game | 75 |
 | D17 | Dirt, a washed car | Untested | The copy takes its driver's dirt, in 16 steps | 75 |
 | D18 | Fuel, battery (if the game has them) | Untested | How full a vehicle's petrol tank is goes with it: everyone's copy has it, and so does who drives it next or joins later (node FUEL, #582). Also when a script fills or empties it. Measured with bots; not yet checked in the game. Batteries are not covered | 50 |
 
@@ -132,8 +132,8 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | K1 | Motorbikes and bicycles: lean, wheelies, stoppies, pedalling | Untested | The tilt check wraps radians over a full turn. In road turns the copy preserves heading at each step toward the rider's pitch and roll. The assist fades as the prediction limit approaches. With its suspension compressed the copy holds its bank: let go, it stood up about 4 degrees in one frame and was leaned again in the next (with bots, 7 drives side by side: 19 to 34 shakes a second before, 3 to 7 with the hold; at the same bank a held bicycle rides 2 to 4 cm lower). A distant bike already moving in bounded steps keeps that limit when the next pose is late. A bot replayed a recorded ride on each type with one player observing in game. The latest heading, tilt and wake changes still need an in-game check. Check tyre contact, wheelies, stoppies and pedalling with two live players | 75 |
 | K2 | Boats: wake, pitching on the waves, running aground | Untested | | 75 |
 | K3 | Jet skis, hovercraft, airboats | Untested | | 75 |
-| K4 | Helicopters: rotor, landing, hovering | Untested | | 75 |
-| K5 | Planes: take-off, landing gear, flaps, landing | Untested | | 75 |
+| K4 | Helicopters: rotor, landing, hovering | Untested | A copy turns its searchlight on and off with its pilot; before, it flew with it off. Not yet checked in the game. Where the light points is not shared | 75 |
+| K5 | Planes: take-off, landing gear, flaps, landing | Untested | A copy raises and lowers its landing gear with its pilot; before, it flew with it down. Not yet checked in the game. Flaps are not shared | 75 |
 | K6 | Jumping out of a plane, parachute | Untested | | 75 |
 | K7 | Trains, trams | Off | With the server's `vimp_worldsync` on (off by default: no trains at all). The game runs its trains again, and of the players near each other the one with the lowest id has theirs shown: the other games put their own trains on the track there and keep them there by their speed. In the game with one player they run and stop well. Following a bot's (24 December, two runs), half the looks were within 0.8 m and 95 % within 1.9 m, up to 277 m off while one is still on its way. None is put over 400 m from the player: further off it shows late. Not tested with two players. A game with no train of its own yet shows none until one appears, and it can look different (other cars). Trains of ours that match none of theirs run on their own. A player inside a train is shown without a seat; one who walks on it is not held to it | 50 |
 | K8 | Lowriders, hydraulics, special vehicles | Missing | | 0 |
@@ -149,7 +149,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | X5 | A player pushes another | Partial | | 40 |
 | X6 | A player standing on another player's car | Untested | As F17: the copy goes with the car it stands on (#567). Not yet checked in the game | 55 |
 | X7 | A car pushes a loose object (a cone, a dumpster) | Untested | It goes where the driver's game has it (W6, #572). Measured with bots; not yet checked in the game. What the game's own cars push is not shared | 50 |
-| X8 | An explosion throws cars and people | Untested | Another player's explosion throws a player on foot when its hurt comes, and the cars of who it may harm (PvP, passive, teams) are thrown and dented by their own game; the others see both by their poses (#576). Measured with bots; not yet checked in the game. Not covered: a parked car no player's game moves, shared people, and cars on a server whose scripts listen to `weaponDamageEvent` | 50 |
+| X8 | An explosion throws cars and people | Untested | Another player's explosion throws a player on foot when its hurt comes, and the cars of who it may harm (PvP, passive, teams) are thrown and dented by their own game; the others see both by their poses (#576). Measured with bots; not yet checked in the game. A parked car no player's game moves goes to who aims at it from up to 150 m, so a rocket or a shot from afar harms it (tested on a simulated network). Not covered: such a car near a blast no one aimed at it, shared people, and cars on a server whose scripts listen to `weaponDamageEvent` | 50 |
 
 ## People made by a player's game (NPCs)
 
@@ -163,9 +163,9 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | N6 | A player shoots or hits an NPC | Done | | 100 |
 | N7 | An NPC's body | Done | | 100 |
 | N8 | An NPC in a vehicle (driver, passenger) | Off | | 75 |
-| N9 | Armed NPCs, gang fights, NPCs shooting | Off | | 75 |
+| N9 | Armed NPCs, gang fights, NPCs shooting | Off | With `vimp_worldsync` on. Up to 0.3.9 a person's shots were sent and passed on, but no other game showed them. Now the copy raises its weapon and fires at whom its owner's game says it fights. What such a shot takes from another player is not told to that player yet. Tested on the server and with unit tests, not seen in the game | 75 |
 | N10 | Police on foot chasing or arresting | Off | | 75 |
-| N11 | NPCs talking (ambient lines) | Missing | | 0 |
+| N11 | NPCs talking (ambient lines) | Untested | As W11, for the people a game shares: at most 4 lines a second in all. Not yet heard in the game, and not measured with bots | 40 |
 | N12 | Animals (dogs, birds, alligators...) | Partial | Only when they come as people | 30 |
 | N13 | Shopkeepers, robbery victims | Off | | 75 |
 | N14 | An NPC fights a player hand to hand | Partial | | 40 |
@@ -175,8 +175,8 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 
 | ID | Situation | State | Notes | % |
 |---|---|---|---|---|
-| T1 | Moving traffic near a player | Off | With the server's `vimp_worldsync` on (off by default: no traffic, or each player's own). `vimp_traffic_dense` percent of the game's usual number, up to 12 cars within 150 m, poses with velocity, pitch and roll (#361) | 75 |
-| T2 | Parked cars | Off | With `vimp_worldsync` on, with the moving traffic: up to 16, a parked car that gets a driver or moves is driven traffic from then on (#361) | 75 |
+| T1 | Moving traffic near a player | Off | With the server's `vimp_worldsync` on (off by default: no traffic, or each player's own). `vimp_traffic_dense` percent of the game's usual number, up to 12 cars within 150 m, poses with velocity, pitch and roll (#361). After 0.3.9 each also goes with its paint, lights, doors, windows, tyres and engine, and takes the windows and tyres others shoot; before, every game painted it its own way and it stayed whole and dark. Tested on the server and with unit tests, not seen in the game | 75 |
+| T2 | Parked cars | Off | With `vimp_worldsync` on, with the moving traffic: up to 16, a parked car that gets a driver or moves is driven traffic from then on (#361). Its look and damage go as the moving ones' do (T1) | 75 |
 | T3 | A player takes a car from the traffic (pulls the NPC driver out) | Partial | Shown once: the car becomes that player's, no longer traffic | 50 |
 | T4 | Traffic reacts to a player (horn, swerve, brake, crash) | Partial | Seen through the cars' poses | 50 |
 | T5 | Traffic lights | Missing | | 0 |
@@ -190,14 +190,14 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | W1 | Explosions (any cause) | Done | | 100 |
 | W2 | Spreading fire (molotov, petrol, a burning car) | Partial | A player on fire is seen on fire, and put out when they are (#569), and so is a car with a driver (D14); neither checked in the game. The fire on the ground is each game's own, from the explosion it shows (C9): how it spreads is not shared | 30 |
 | W3 | Particle effects from scripts (smoke, sparks, flares) | Missing | | 0 |
-| W4 | Breakable objects (street lights, hydrants, fences, glass) | Untested | Only what the game says is broken; broken again when it streams back in | 75 |
+| W4 | Breakable objects (street lights, hydrants, fences, glass) | Untested | Only what the game says is broken; broken again when it streams back in. When many break at once all of them are told: what went past the server's limit used to be lost. Not yet checked in the game | 75 |
 | W5 | Water from a broken hydrant, gas leaks | Untested | | 75 |
-| W6 | Loose objects knocked over (dumpsters, cones, boxes) | Untested | One a player knocks over or pushes moves in every game near it and stays there, also for who joins later (blob OBJ_MOVED, #572). Measured with bots; not yet checked in the game. What a shot or an explosion throws from afar is not shared | 50 |
+| W6 | Loose objects knocked over (dumpsters, cones, boxes) | Untested | One a player knocks over or pushes moves in every game near it and stays there, also for who joins later (blob OBJ_MOVED, #572). What a player's shot or explosion throws goes the same way, up to 80 m from that player. Measured with bots, but not the shots and explosions; not yet checked in the game | 50 |
 | W7 | Doors (houses, shops, gates, garages) open, shut or locked | Missing | Not built: per rage.tools, the game's door registry faulted when scanned and the door natives were not run | 0 |
 | W8 | Pickups (money, health, ammo, weapons on the map) | Partial | Only dropped weapons | 40 |
 | W9 | Time of day and weather | Done | Set by the server | 100 |
 | W10 | Blood, bullet holes, tyre marks | Partial | Bullet impacts only | 40 |
-| W11 | A player's sounds (whistle, shout, alarm) | Partial | First step: a player's game logs each line its ped says (its speech context, #327), to learn from real play which ones to send | 20 |
+| W11 | A player's sounds (whistle, shout, alarm) | Untested | What a player's ped says by itself (a grunt at a jump or a climb, a cough, a word when it takes a car) is told, and its copy says a line of the same kind in its own voice, up to 60 m away (event SPEECH). Each game picks the recording, so the words can differ. Measured with bots; not yet heard in the game. A mission's lines are not told | 50 |
 | W12 | Shops, ATMs, robbed tills | Untested | | 75 |
 | W13 | Entities made by scripts (props, cars, people from resources) | Untested | Cars and people. The props of a resource's map file are placed by every game, from the same file (#176); a prop a script makes with `CreateObject` and `isNetwork` true is now in every game near it, moves with it and goes with it (#563): with bots it was there 0.05 s after at 40 ms of ping and 0.2 s after at 200 ms, and within 0.3 s for who joined later. One attached to a player, a person or a car goes with them (L3, #566). Not yet checked in the game | 70 |
 
@@ -205,10 +205,10 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 
 | ID | Situation | State | Notes | % |
 |---|---|---|---|---|
-| P1 | A player gets wanted stars | Untested | | 75 |
+| P1 | A player gets wanted stars | Untested | The others see them on the player's name tag, as many as that player's own game shows. Before, a number worked out from the score was sent and nothing showed it. Not yet checked in the game | 75 |
 | P2 | The police chase a player through another player's area | Off | | 75 |
 | P3 | A player commits a crime seen by another game's NPCs | Missing | | 0 |
-| P4 | Stars cleared, escaped, arrested | Partial | | 40 |
+| P4 | Stars cleared, escaped, arrested | Partial | Stars lost go from the player's name tag at once (P1), not yet checked in the game. Being arrested is only seen as what the player's body does | 50 |
 
 ## Players together
 
@@ -227,20 +227,20 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | ID | Situation | State | Notes | % |
 |---|---|---|---|---|
 | R1 | A player dies (any cause) | Done | | 100 |
-| R2 | Dying in a car, on a bike, in the water, in the air | Partial | | 50 |
+| R2 | Dying in a car, on a bike, in the water, in the air | Partial | The body stays in its seat or falls as each game has it. A dead player no longer holds the seat: the car or bike can be taken at once, also with `vimp_jacking` off, and the copy of who takes it sits down instead of standing where it was while the car drove off. Checked on a simulated network (six ways of taking the wheel); not yet checked in the game | 55 |
 | R3 | Respawning somewhere else | Done | | 100 |
 | R4 | Kill feed | Done | | 100 |
 | R5 | A player joins near me | Done | | 100 |
 | R6 | A player comes into range (300 m) or leaves it (350 m) | Done | Default distances. Server Lua can override the range per observer or entity. | 100 |
 | R7 | A player leaves or loses the connection | Done | | 90 |
-| R8 | A player alt-tabs or pauses | Partial | The menu does not stop the world. When the game itself stops (loading, the window lost, a stall; 5 to 125 s in players' logs), the ping's thread goes on saying the last pose, standing still, so the copy and its car stay where they were; before, they went after 5 s. Checked in the game (24-12): a game held still for 12 s, twice; another client never went over 2.5 s without a pose from it. The people and traffic a stopped game shares still go after 5 s | 60 |
+| R8 | A player alt-tabs or pauses | Partial | The menu does not stop the world. When the game itself stops (loading, the window lost, a stall; 5 to 125 s in players' logs), the ping's thread goes on saying the last pose, standing still, so the copy and its car stay where they were; before, they went after 5 s. Checked in the game (24-12): a game held still for 12 s, twice; another client never went over 2.5 s without a pose from it. The people and traffic a stopped game shares now stay too, standing still; not yet checked in the game | 65 |
 
 ## Network conditions (everything above, under them)
 
 | ID | Situation | State | Notes | % |
 |---|---|---|---|---|
 | Q1 | A steady 30–80 ms | Done | | 100 |
-| Q2 | 150–300 ms | Partial | Cars: what helps a copy through bends and braking (#626) fades out once its newest pose is 0.1 to 0.15 s old, so at about 190 ms of ping a player saw little of it. A passenger seated by a resource keeps the seat at 300 ms (6 of 6 rides, with a bot) | 50 |
+| Q2 | 150–300 ms | Partial | Cars: what helps a copy through bends and braking (#626) now works for as long as the car is carried past its newest pose (300 ms by default, #697); it stopped at 0.15 s before, so at about 190 ms of ping a player saw little of it. A passenger seated by a resource keeps the seat at 300 ms (6 of 6 rides, with a bot) | 50 |
 | Q3 | Jitter (10–150 ms swings) | Done | The delay adapts to the line | 100 |
 | Q4 | 5–30 % packet loss | Done | Tested at 30 % in simulation | 100 |
 | Q5 | A spike: 1–3 s with nothing | Untested | A player stops in 150 ms; a car carries on briefly, brakes, then is eased back | 80 |

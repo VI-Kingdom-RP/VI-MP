@@ -1,5 +1,4 @@
-//! Updates of VI:MP: updates.vimp.app says which releases there are (VI-MP/web, updates/), and GitHub does when it
-//! does not answer (github.com/VI-MP/VI-MP, which was github.com/bcortezf/VI-MP).
+//! Kingdom builds check the fork's GitHub Releases API for both channels and the version picker.
 //!
 //! vimp.exe asks for the latest release, and when it is newer than itself, downloads its
 //! `*-windows-x64.zip` and puts the files beside vimp.exe. A running vimp.exe (or vimp-server.exe) cannot be
@@ -7,8 +6,8 @@
 //! place, and the `.old` files go at the next start. What the user made is never touched: config.ini,
 //! vimp.ini, and the server folder's files that are already there (server.cfg, resources).
 //!
-//! Windows' own curl.exe and tar.exe download and unzip (HTTPS only). Whoever runs updates.vimp.app does not decide
-//! what is installed: a file comes from the releases of github.com/VI-MP/VI-MP (or of the names it had), or its
+//! Windows' own curl.exe and tar.exe download and unzip (HTTPS only). A file comes from the fork's releases
+//! or a trusted historical upstream location, or its
 //! SHA256SUMS.txt carries a signature by one of RELEASE_KEYS (`origin`, `signed`). Nothing is installed unless its SHA-256 (worked out here, `Sha256`) matches what
 //! the release publishes: GitHub's digest of the asset and the release's SHA256SUMS.txt, which must agree
 //! when both are there; a release with neither is refused. `auto_update` in config.ini: auto (default: install
@@ -22,21 +21,21 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// The repo this version asks for its releases: the VI-MP organization's, where it has lived since the move.
-pub const REPO: &str = "VI-MP/VI-MP";
-/// Where the repo was before (github.com/bcortezf/VI-MP). GitHub sends that name's API and release files to REPO,
+/// Source for release discovery and the matching Chromium package.
+pub const REPO: &str = "VI-Kingdom-RP/VI-MP";
+/// Where the repo was before (github.com/bcortezf/VI-MP). GitHub sends that name's API and release files to REPO_MOVED,
 /// and versions made before the move still ask there: its release files stay trusted, so that a release page that
 /// still gives the old name, or a redirect, never stops an update. Never create a new repo with this name: it
 /// would take the redirect over (AGENTS.md).
 pub const REPO_OLD: &str = "bcortezf/VI-MP";
-/// Where the repo moved (the VI-MP organization): the same as REPO since the move. Versions made before it trust
+/// Where the repo moved (the VI-MP organization): the upstream project. Versions made before it trust
 /// this name to keep updating once their old address redirects here.
 pub const REPO_MOVED: &str = "VI-MP/VI-MP";
 /// A name the repo was going to take in the organization (VI-MP/vimp). It kept VI-MP/VI-MP, but versions out
 /// there trust this one too, so it stays trusted here: the list only grows.
 pub const REPO_FINAL: &str = "VI-MP/vimp";
 
-/// Where VI:MP asks first which releases there are. Released versions call it, so it never changes.
+/// Trusted origin for signed upstream files only. Never used for Kingdom release discovery.
 const HOST: &str = "https://updates.vimp.app";
 /// The public keys (Ed25519, hex) that sign a release's SHA256SUMS.txt (docs/UPDATES.md, "The release key"). A release
 /// file that is not on GitHub is installed only with a signature by one of them. To change keys, a release signed with
@@ -398,13 +397,13 @@ fn is_hex64(h: &str) -> bool {
 }
 
 /// VIMP_UPDATE_URL is set: a test (docs/UPDATES.md), where file:// and other hosts are allowed.
-fn test_mode() -> bool {
+pub(crate) fn test_mode() -> bool {
     std::env::var("VIMP_UPDATE_URL").is_ok_and(|u| !u.trim().is_empty())
 }
 
 /// Whether `url` is a file of this repo's releases on github.com, over HTTPS (GitHub then redirects to its own
 /// download host, HTTPS too: curl is told to refuse anything else).
-fn on_github(url: &str) -> bool {
+pub(crate) fn on_github(url: &str) -> bool {
     [REPO, REPO_OLD, REPO_MOVED, REPO_FINAL].iter().any(|repo| under(url, &format!("https://github.com/{repo}/releases/download/")))
 }
 
@@ -505,25 +504,14 @@ pub fn verify(have: &str, want: &str, asset: &str) -> Result<(), String> {
     }
 }
 
-/// The releases at `path` of updates.vimp.app, read by `parse`; when it does not answer with any, the ones at `github`
-/// of the repo's API. VIMP_UPDATE_URL (another repo, or a file:// to test) is asked instead of both.
-fn ask<T>(path: &str, github: &str, none: &str, parse: impl Fn(&str) -> Result<T, String>) -> Result<T, String> {
-    if test_mode() {
-        return parse(&api_get(&std::env::var("VIMP_UPDATE_URL").unwrap_or_default(), none)?);
-    }
-    first_of(&[format!("{HOST}{path}"), format!("https://api.github.com/repos/{REPO}{github}")], |url| parse(&api_get(url, none)?))
+fn release_url(path: &str) -> String {
+    format!("https://api.github.com/repos/{REPO}/releases{path}")
 }
 
-/// The first answer of `urls`, else what went wrong with the last one.
-fn first_of<T>(urls: &[String], get: impl Fn(&str) -> Result<T, String>) -> Result<T, String> {
-    let mut last = Err("nowhere to ask".to_string());
-    for url in urls {
-        last = get(url);
-        if last.is_ok() {
-            break;
-        }
-    }
-    last
+/// All channels and the version picker use the same repository. Tests can supply a local fixture.
+fn ask<T>(path: &str, none: &str, parse: impl Fn(&str) -> Result<T, String>) -> Result<T, String> {
+    let url = if test_mode() { std::env::var("VIMP_UPDATE_URL").unwrap_or_default() } else { release_url(path) };
+    parse(&api_get(&url, none)?)
 }
 
 pub(crate) fn tool(name: &str) -> Command {
@@ -544,18 +532,23 @@ pub(crate) fn tool(name: &str) -> Command {
 
 /// curl.exe for one address: HTTPS only (redirects too), unless a test points elsewhere.
 fn curl(url: &str) -> Command {
-    let proto = if test_mode() { "=https,file" } else { "=https" };
-    let mut c = tool("curl");
-    c.args(["-fsSL", "--proto", proto, "--proto-redir", proto, "--retry", "2", "-A"]).arg(format!("VI-MP-updater/{}", current())).arg(url);
+    let mut c = curl_once(url);
+    c.args(["--retry", "2"]);
     c
 }
 
-/// The answer of updates.vimp.app or GitHub's API at `url` (10 s at most). `none`: what to say when it is a 404.
+/// The same without curl's own retries (chromium.rs goes on from where it stopped).
+pub(crate) fn curl_once(url: &str) -> Command {
+    let proto = if test_mode() { "=https,file" } else { "=https" };
+    let mut c = tool("curl");
+    c.args(["-fsSL", "--proto", proto, "--proto-redir", proto, "-A"]).arg(format!("VI-MP-updater/{}", current())).arg(url);
+    c
+}
+
+/// The answer of GitHub's API at `url` (10 s at most). `none`: what to say when it is a 404.
 fn api_get(url: &str, none: &str) -> Result<String, String> {
     let out = curl(url)
         .args(["-H", "Accept: application/vnd.github+json", "--connect-timeout", "5", "--max-time", "10"])
-        // GitHub is asked next: no waiting for updates.vimp.app to come back.
-        .args(if url.starts_with(HOST) { &["--retry", "0"][..] } else { &[] })
         .output()
         .map_err(|e| format!("cannot run curl.exe ({e}); it comes with Windows 10 and 11"))?;
     if !out.status.success() {
@@ -575,12 +568,9 @@ fn api_get(url: &str, none: &str) -> Result<String, String> {
 /// The latest release of a channel (10 s at most for each place asked).
 pub fn latest(channel: &str) -> Result<Release, String> {
     crate::update_health::observe(&crate::config_path(), channel, crate::now_ms, || {
-        let (path, github) = match channel {
-            "beta" => ("/v1/latest/beta", "/releases?per_page=30"),
-            // /releases/latest skips pre-releases: 404 there can mean "only betas so far".
-            _ => ("/v1/latest/stable", "/releases/latest"),
-        };
-        ask(path, github, &format!("{REPO} has no {channel} release yet"), |body| release_from(body, channel))
+        // GitHub's latest endpoint excludes prereleases. A beta-only fork can have no stable release.
+        let path = if channel == "beta" { "?per_page=30" } else { "/latest" };
+        ask(path, &format!("{REPO} has no {channel} release yet"), |body| release_from(body, channel))
     })
 }
 
@@ -670,7 +660,7 @@ pub fn pick_for(list: &[Release], v: &str) -> Want {
 
 /// The releases that can be picked (GitHub's last 100), newest first.
 pub fn releases() -> Result<Vec<Release>, String> {
-    ask("/v1/releases", "/releases?per_page=100", &format!("{REPO} has no releases yet"), |body| {
+    ask("?per_page=100", &format!("{REPO} has no releases yet"), |body| {
         releases_from(body).and_then(|l| if l.is_empty() { Err(format!("{REPO} has no releases yet")) } else { Ok(l) })
     })
 }
@@ -922,7 +912,7 @@ const MOVE_ASIDE_WAIT: Duration = Duration::from_millis(100);
 fn move_aside_hint(path: &Path) -> Option<&'static str> {
     let name = path.file_name()?.to_string_lossy();
     let n = name.as_ref();
-    if n.eq_ignore_ascii_case("ViceHook.dll") || n.eq_ignore_ascii_case("vimp.asi") || n.eq_ignore_ascii_case("xinput1_4.dll") {
+    if n.eq_ignore_ascii_case("vimp.asi") || n.eq_ignore_ascii_case("xinput1_4.dll") {
         Some("Close GTA VI if it is open, then try the update again.")
     } else if n.eq_ignore_ascii_case("vimp.exe") {
         Some("Only one VI:MP window should run during an update.")
@@ -982,9 +972,34 @@ pub struct Installed {
 /// Puts the release's files (`from`) into `to`. All or nothing: if one cannot be written, the ones done
 /// already go back as they were.
 pub fn install(from: &Path, to: &Path) -> Result<Installed, String> {
+    let (done, undo) = put_files(from, to)?;
+    if let Err(e) = crate::client_digest::write_digest(to) {
+        put_back(undo);
+        return Err(format!("{e}. Nothing was changed."));
+    }
+    Ok(done)
+}
+
+/// The same for files that are not a release's (chromium.rs): the client's fingerprints stay as they are.
+pub(crate) fn install_files(from: &Path, to: &Path) -> Result<(), String> {
+    put_files(from, to).map(|_| ())
+}
+
+/// Each new file, with the old one moved aside or None if there was none.
+type Undo = Vec<(PathBuf, Option<PathBuf>)>;
+
+fn put_back(undo: Undo) {
+    for (dst, old) in undo.into_iter().rev() {
+        let _ = std::fs::remove_file(&dst);
+        if let Some(o) = old {
+            let _ = std::fs::rename(&o, &dst);
+        }
+    }
+}
+
+fn put_files(from: &Path, to: &Path) -> Result<(Installed, Undo), String> {
     let mut done = Installed::default();
-    // (new file, the old one moved aside or None if there was none)
-    let mut undo: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
+    let mut undo = Undo::new();
     let mut result = Ok(());
     for rel in files(from) {
         let name = rel.display().to_string();
@@ -1026,24 +1041,10 @@ pub fn install(from: &Path, to: &Path) -> Result<Installed, String> {
         }
     }
     if let Err(e) = result {
-        for (dst, old) in undo.into_iter().rev() {
-            let _ = std::fs::remove_file(&dst);
-            if let Some(o) = old {
-                let _ = std::fs::rename(&o, &dst);
-            }
-        }
+        put_back(undo);
         return Err(format!("{e}. Nothing was changed."));
     }
-    if let Err(e) = crate::client_digest::write_digest(to) {
-        for (dst, old) in undo.into_iter().rev() {
-            let _ = std::fs::remove_file(&dst);
-            if let Some(o) = old {
-                let _ = std::fs::rename(o, &dst);
-            }
-        }
-        return Err(format!("{e}. Nothing was changed."));
-    }
-    Ok(done)
+    Ok((done, undo))
 }
 
 /// The `.old` files a past update left beside vimp.exe and one folder down (the ones still held stay for
@@ -1377,7 +1378,7 @@ mod tests {
 
     #[test]
     fn downloads_only_from_the_repos_releases() {
-        assert_eq!(REPO, "VI-MP/VI-MP", "the organization's repo is the one asked");
+        assert_eq!(REPO, "VI-Kingdom-RP/VI-MP");
         let at = |repo: &str| format!("https://github.com/{repo}/releases/download/v0.2.5/VI-MP-v0.2.5-windows-x64.zip");
         assert!(on_github(&at(REPO)));
         assert!(on_github(&at("vi-mp/vi-mp")), "GitHub names ignore case");
@@ -1388,6 +1389,7 @@ mod tests {
         assert!(on_github(&at("VI-MP/vimp")), "VI-MP/vimp");
         assert!(on_github(&at("vi-mp/VIMP")), "VI-MP/vimp, any case");
         for bad in [
+            "https://github.com/VI-Kingdom-RP/VI-MP-fork/releases/download/v0.2.5/x.zip",
             "https://github.com/VI-MP/resources/releases/download/v0.2.5/x.zip",
             "https://github.com/VI-MP/VI-MP-fork/releases/download/v0.2.5/x.zip",
             "https://github.com/VI-MP/vimp-fork/releases/download/v0.2.5/x.zip",
@@ -1469,11 +1471,14 @@ mod tests {
     }
 
     #[test]
-    fn github_answers_when_updates_vimp_app_does_not() {
-        let urls = ["ours".to_string(), "github".to_string()];
-        assert_eq!(first_of(&urls, |u| Ok(u.to_string())), Ok("ours".into()));
-        assert_eq!(first_of(&urls, |u| if u == "ours" { Err("down".into()) } else { Ok(u.to_string()) }), Ok("github".into()));
-        assert_eq!(first_of(&urls, |u| Err::<(), _>(u.to_string())), Err("github".into()));
+    fn kingdom_release_discovery() {
+        let api = "https://api.github.com/repos/VI-Kingdom-RP/VI-MP/releases";
+        for path in ["/latest", "?per_page=30", "?per_page=100"] {
+            assert_eq!(release_url(path), format!("{api}{path}"));
+        }
+        assert!(newer("v0.3.10-kingdom.2", "0.3.10-kingdom.1"));
+        let release = hosted("https://github.com/VI-Kingdom-RP/VI-MP/releases/download", "v0.3.10-kingdom.2");
+        assert_eq!(origin(&release, false), Ok(Origin::GitHub));
     }
 
     #[test]

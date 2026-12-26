@@ -6,7 +6,7 @@
 //! (`parse_manifest`), which understands the forms manifests use (`key 'value'`, `key "value"`,
 //! `key { 'a', 'b' }`, nested tables, comments, globs).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -34,6 +34,8 @@ impl Val {
 pub struct Manifest {
     pub directives: Vec<(String, Val)>,
     pub extras: Vec<Extra>,
+    /// FiveM `data_file '<TYPE>' '<PATH>'` pairs, in manifest order.
+    pub data_files: Vec<(String, String)>,
     pub problem: Option<String>,
 }
 
@@ -72,6 +74,10 @@ impl Manifest {
     }
     pub fn dependencies(&self) -> Vec<String> {
         self.all(&["dependency", "dependencies"])
+    }
+    /// `data_file '<TYPE>' '<PATH>'` pairs declared in the manifest.
+    pub fn data_files(&self) -> &[(String, String)] {
+        &self.data_files
     }
 }
 
@@ -218,6 +224,15 @@ pub fn parse_manifest(src: &str) -> Manifest {
                         let (v, next) = table(&t, j + 2);
                         m.directives.push((k.clone(), Val::List(vec![Val::Str(s.clone()), v])));
                         i = next;
+                    } else if k == "data_file" {
+                        if let Some(Tok::Str(path)) = t.get(j + 1) {
+                            m.data_files.push((s.clone(), path.clone()));
+                            m.directives.push((k.clone(), Val::Str(s.clone())));
+                            i = j + 2;
+                        } else {
+                            m.directives.push((k.clone(), Val::Str(s.clone())));
+                            i = j + 1;
+                        }
                     } else {
                         m.directives.push((k.clone(), Val::Str(s.clone())));
                         i = j + 1;
@@ -305,8 +320,28 @@ fn eval_manifest(file: &str, src: &[u8], quiet: bool) -> Result<Manifest, String
             let v = manifest_value(lua, &more, 0)
                 .and_then(|v| crate::luaval::json_encode(lua, &more, &mut json, 0).map(|_| v).map_err(|e| reason(&e)));
             let one = if value.is_table() { key.strip_suffix('s').unwrap_or(&key) } else { &key };
-            let entry = v.map(|val| Extra { key: format!("{one}_extra"), val, json });
-            Ok(entry.map(|e| to.lock().unwrap().extras.push(e)).err().map(|e| format!("{key}: {e}")))
+            let first_str = if key == "data_file" {
+                lua.coerce_string(value.clone()).ok().flatten().map(|s| s.to_string_lossy())
+            } else {
+                None
+            };
+            let entry = v.map(|val| {
+                let pair = match (first_str, &val) {
+                    (Some(kind), Val::Str(path)) => Some((kind, path.clone())),
+                    _ => None,
+                };
+                (Extra { key: format!("{one}_extra"), val, json }, pair)
+            });
+            Ok(entry
+                .map(|(e, pair)| {
+                    let mut m = to.lock().unwrap();
+                    if let Some(p) = pair {
+                        m.data_files.push(p);
+                    }
+                    m.extras.push(e);
+                })
+                .err()
+                .map(|e| format!("{key}: {e}")))
         })?;
         lua.load(MANIFEST_GLOBALS).call::<()>((add, extra))?;
         let name = file.to_string();
@@ -320,9 +355,11 @@ fn eval_manifest(file: &str, src: &[u8], quiet: bool) -> Result<Manifest, String
     Ok(m)
 }
 
-/// Does `path` (with `/`) match `pat`? `*` is any run within one folder, `?` one character,
-/// `**` any number of folders.
-pub fn glob_match(pat: &str, path: &str) -> bool {
+/// npm's and Bun's packages: tens of thousands of files that only the build of a page or the server's `require` reads.
+const PACKAGES: &str = "node_modules";
+
+/// Does `name`, one part of a path, match `pat`, one part of a pattern? A wildcard never stands for `node_modules`.
+fn part_match(pat: &str, name: &str) -> bool {
     fn seg(p: &[char], s: &[char]) -> bool {
         match p.first() {
             None => s.is_empty(),
@@ -331,30 +368,57 @@ pub fn glob_match(pat: &str, path: &str) -> bool {
             Some(c) => s.first() == Some(c) && seg(&p[1..], &s[1..]),
         }
     }
-    fn parts(p: &[&str], s: &[&str]) -> bool {
-        match p.first() {
-            None => s.is_empty(),
-            Some(&"**") => (0..=s.len()).any(|k| parts(&p[1..], &s[k..])),
-            Some(x) => {
-                !s.is_empty() && seg(&x.chars().collect::<Vec<_>>(), &s[0].chars().collect::<Vec<_>>()) && parts(&p[1..], &s[1..])
-            }
-        }
+    if !pat.contains(['*', '?']) {
+        return pat == name;
     }
-    let p: Vec<&str> = pat.split('/').filter(|x| !x.is_empty() && *x != ".").collect();
-    let s: Vec<&str> = path.split('/').filter(|x| !x.is_empty()).collect();
-    parts(&p, &s)
+    name != PACKAGES && seg(&pat.chars().collect::<Vec<_>>(), &name.chars().collect::<Vec<_>>())
 }
 
-fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
+fn path_parts(path: &str) -> Vec<&str> {
+    path.split('/').filter(|x| !x.is_empty() && *x != ".").collect()
+}
+
+/// Does `path` (with `/`) match `pat`? `*` is any run within one folder, `?` one character,
+/// `**` any number of folders. None of them stands for `node_modules`: a pattern has to name it.
+pub fn glob_match(pat: &str, path: &str) -> bool {
+    fn parts(p: &[&str], s: &[&str]) -> bool {
+        match (p.first(), s.first()) {
+            (None, _) => s.is_empty(),
+            (Some(&"**"), first) => parts(&p[1..], s) || first.is_some_and(|f| *f != PACKAGES && parts(p, &s[1..])),
+            (Some(x), Some(f)) => part_match(x, f) && parts(&p[1..], &s[1..]),
+            (Some(_), None) => false,
+        }
+    }
+    parts(&path_parts(pat), &path_parts(path))
+}
+
+/// Can a file somewhere under the folder `dir` match the pattern `p`?
+fn glob_reaches(p: &[&str], dir: &[&str]) -> bool {
+    match (p.first(), dir.first()) {
+        (None, _) => false,
+        (Some(_), None) => true,
+        (Some(&"**"), Some(d)) => glob_reaches(&p[1..], dir) || (*d != PACKAGES && glob_reaches(p, &dir[1..])),
+        (Some(x), Some(d)) => part_match(x, d) && glob_reaches(&p[1..], &dir[1..]),
+    }
+}
+
+/// The files under `dir` (`at`, from the resource's folder), without opening a folder that no pattern reaches.
+fn walk(dir: &Path, at: &str, pats: &[Vec<&str>], out: &mut Vec<String>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     let mut entries: Vec<_> = rd.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
-        let p = e.path();
-        if p.is_dir() {
-            walk(root, &p, out);
-        } else if let Ok(rel) = p.strip_prefix(root) {
-            out.push(rel.to_string_lossy().replace('\\', "/"));
+        let name = e.file_name();
+        let rel = format!("{at}{}", name.to_string_lossy());
+        // The listing already says what most entries are; only a link has to be followed.
+        let is_dir = match e.file_type() {
+            Ok(t) if !t.is_symlink() => t.is_dir(),
+            _ => e.path().is_dir(),
+        };
+        if !is_dir {
+            out.push(rel);
+        } else if pats.iter().any(|p| glob_reaches(p, &path_parts(&rel))) {
+            walk(&e.path(), &format!("{rel}/"), pats, out);
         }
     }
 }
@@ -362,29 +426,46 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
 /// The files of `dir` the patterns name, in the patterns' order, each once.
 /// A pattern starting with `@` points into another resource; it is returned as is.
 pub fn expand(dir: &Path, pats: &[String]) -> Vec<String> {
+    let pats: Vec<String> = pats.iter().map(|p| p.replace('\\', "/")).collect();
+    let globs: Vec<Vec<&str>> =
+        pats.iter().filter(|p| !p.starts_with('@') && p.contains(['*', '?'])).map(|p| path_parts(p)).collect();
     let mut all = Vec::new();
-    walk(dir, dir, &mut all);
+    if !globs.is_empty() {
+        walk(dir, "", &globs, &mut all);
+    }
+    let mut seen: HashSet<String> = HashSet::new();
     let mut out: Vec<String> = Vec::new();
-    for pat in pats {
-        let pat = pat.replace('\\', "/");
+    for pat in &pats {
         if pat.starts_with('@') {
-            out.push(pat);
-            continue;
-        }
-        if !pat.contains(['*', '?']) {
+            out.push(pat.clone());
+        } else if !pat.contains(['*', '?']) {
             let clean = pat.trim_start_matches("./").to_string();
-            if !out.contains(&clean) {
+            if seen.insert(clean.clone()) {
                 out.push(clean);
             }
-            continue;
-        }
-        for f in &all {
-            if glob_match(&pat, f) && !out.contains(f) {
-                out.push(f.clone());
+        } else {
+            for f in &all {
+                if !seen.contains(f) && glob_match(pat, f) {
+                    seen.insert(f.clone());
+                    out.push(f.clone());
+                }
             }
         }
     }
     out
+}
+
+/// `@resource/file` as a manifest writes it: the other resource's name and the file in its folder. None for anything
+/// else, and for a path that could leave that folder.
+pub(crate) fn external_script(entry: &str) -> Option<(&str, &str)> {
+    let (name, file) = entry.strip_prefix('@')?.split_once('/')?;
+    if name.is_empty() || matches!(name, "." | "..") || name.contains([':', '\\']) {
+        return None;
+    }
+    if file.contains([':', '\\']) || file.split('/').any(|p| matches!(p, "" | "." | "..")) {
+        return None;
+    }
+    Some((name, file))
 }
 
 #[derive(Debug, Clone)]
@@ -442,19 +523,22 @@ impl Resource {
         expand(&self.dir, &p)
     }
 
-    /// What goes to each client: its scripts, then `files` (and the `ui_page` and `map` files), each once.
+    /// Does this resource send `file` to its own clients? Only such a file may another resource's client load: a
+    /// server script never leaves the server because someone else names it.
+    pub fn publishes(&self, file: &str) -> bool {
+        !file.starts_with('@') && self.client_files().iter().any(|f| f == file)
+    }
+
+    /// What goes to each client: its scripts (also the `@resource/file` ones), then `files` (and the `ui_page` and
+    /// `map` files), each once.
     pub fn client_files(&self) -> Vec<String> {
         let mut v = self.client_scripts();
         let mut extra = self.manifest.files();
         extra.extend(self.manifest.first("ui_page"));
         extra.extend(self.manifest.first("loadscreen"));
         extra.extend(self.manifest.maps());
-        for f in expand(&self.dir, &extra) {
-            if !v.contains(&f) {
-                v.push(f);
-            }
-        }
-        v.retain(|f| !f.starts_with('@'));
+        let scripts: HashSet<String> = v.iter().cloned().collect();
+        v.extend(expand(&self.dir, &extra).into_iter().filter(|f| !scripts.contains(f) && !f.starts_with('@')));
         v
     }
 
@@ -642,10 +726,8 @@ pub const CLIENT_SYNC_CONVARS: &[&str] = &[
     "vimp_motion_hz",
     "vimp_delay_ms",
     "vimp_delay_max_ms",
-    "vimp_trim_max_m",
-    "vimp_ahead_cap",
-    // How a remote player's jump is played (0-25, jump_mode's ways): the jumptest resource's A/B
-    "vimp_jump_style",
+    // Who may use the client's test tools; each player is told their own value (devtools.rs)
+    crate::devtools::CONVAR,
     // How many people and cars the games make, 0 to 100 (world_density); the older two, 0 to 1, for clients before them
     "vimp_npc_dense",
     "vimp_traffic_dense",
@@ -658,9 +740,6 @@ pub const CLIENT_SYNC_CONVARS: &[&str] = &[
     "vimp_player_outfit_ref",
     // Phase 3 (traffic)
     "vimp_traffic_radius",
-    // Phase 5 (player & vehicle polish)
-    "vimp_look_sync",
-    "vimp_ladder_sync",
     // The game's full map for everyone: the key that opens it, and the fog lifted (client/mapreveal.h)
     "vimp_big_map_key",
     "vimp_map_reveal",
@@ -983,6 +1062,45 @@ while true do end"), "fxmanifest.lua:2: the manifest runs for too long");
         assert!(glob_match("server/**/*.lua", "server/module/a/b.lua"));
         assert!(!glob_match("server/**/*.lua", "server/mute.js"));
         assert!(glob_match("ui/*.ogg", "ui/on.ogg"));
+        assert!(glob_match("./ui/**", "ui/a/b.js"));
+        for pat in ["**/*", "web/**/*.js", "web/*/vue/a.js", "web/node_?odules/vue/a.js"] {
+            assert!(!glob_match(pat, "web/node_modules/vue/a.js"), "{pat}");
+        }
+        assert!(glob_match("web/node_modules/vue/*.js", "web/node_modules/vue/a.js"));
+        assert!(glob_match("**/node_modules/vue/**/*", "web/node_modules/vue/dist/a.js"));
+    }
+
+    #[test]
+    fn only_the_folders_a_pattern_reaches_are_opened() {
+        let root = std::env::temp_dir().join(format!("vimp-expand-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for f in [
+            "client.lua",
+            "web/dist/index.html",
+            "web/dist/assets/a.js",
+            "web/src/main.ts",
+            "web/node_modules/vue/index.js",
+            "web/node_modules/vue/dist/vue.js",
+        ] {
+            let f = root.join(f);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, "").unwrap();
+        }
+        let files = |pats: &[&str]| expand(&root, &pats.iter().map(|p| p.to_string()).collect::<Vec<_>>());
+        assert_eq!(files(&["web/dist/**/*"]), vec!["web/dist/assets/a.js", "web/dist/index.html"]);
+        assert_eq!(files(&["client.lua", "**/*"]), vec!["client.lua", "web/dist/assets/a.js", "web/dist/index.html", "web/src/main.ts"]);
+        // Named, they are there.
+        assert_eq!(files(&["web/node_modules/vue/index.js"]), vec!["web/node_modules/vue/index.js"]);
+        assert_eq!(files(&["web\\node_modules\\vue\\dist\\*"]), vec!["web/node_modules/vue/dist/vue.js"]);
+
+        let opened = |pats: &[&str]| {
+            let mut out = Vec::new();
+            walk(&root, "", &pats.iter().map(|p| path_parts(p)).collect::<Vec<_>>(), &mut out);
+            out
+        };
+        assert_eq!(opened(&["web/dist/*"]), vec!["client.lua", "web/dist/index.html"]);
+        assert!(opened(&["**/*"]).iter().all(|f| !f.contains("node_modules")));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1083,5 +1201,18 @@ while true do end"), "fxmanifest.lua:2: the manifest runs for too long");
         assert_eq!(l.convars.get("vimp_map_reveal"), Some(&("1".to_string(), true)));
         assert_eq!(l.convars.get("sv_hostname"), Some(&("Private".to_string(), false)));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn manifest_data_files_parsed_lua_and_fallback() {
+        let src = "fx_version 'cerulean'\ndata_file 'VEHICLE_METADATA_FILE' 'data/vehicles.meta'\ndata_file 'HANDLING_FILE' 'data/handling.meta'\n";
+        let want = vec![
+            ("VEHICLE_METADATA_FILE".to_string(), "data/vehicles.meta".to_string()),
+            ("HANDLING_FILE".to_string(), "data/handling.meta".to_string()),
+        ];
+        let m_lua = run_manifest("fxmanifest.lua", src.as_bytes()).unwrap();
+        assert_eq!(m_lua.data_files(), want.as_slice());
+        let m_txt = parse_manifest(src);
+        assert_eq!(m_txt.data_files(), want.as_slice());
     }
 }
