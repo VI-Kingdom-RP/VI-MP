@@ -13,8 +13,9 @@
 # (tools/package-release.ps1) and VI-MP-server-v<version>-linux-{x64,arm64}.tar.gz (tools/package-server.sh, built in
 # the linux-server job). None of their names ends with -windows-x64.zip: the launcher's updater takes that one.
 # Jobs: version; then linux-server (x64, arm64), windows-rust, windows-rust-test and windows-client side by side;
-# windows-nui (Chromium for resource pages) follows windows-rust; windows packs the Windows files once those are done; publish releases everything once
-# windows, windows-rust-test and linux-server are done. The Rust tests run beside the packing instead of before it.
+# windows-nui (Chromium for resource pages) follows windows-rust; windows packs the Windows files once those are done;
+# publish releases everything once windows, windows-rust-test and linux-server are done. The Rust tests run beside the
+# packing instead of before it.
 # The macOS app (release-macos.yml) comes after publish and adds its zip to the release, beta or stable: no Mac to build
 # on never holds it back.
 name: Release
