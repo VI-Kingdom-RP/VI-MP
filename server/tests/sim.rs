@@ -5537,6 +5537,7 @@ fn a_street_cars_look_reaches_everyone_and_its_hits_its_owner() {
         around(&mut w, 1000);
         assert!(w.cl[a].blobs.contains(&(blob::KIND_VEH_HIT, blob::veh_hit(car, 0b100, 0))), "{:?}", w.core.log);
     }
+}
 
 /// N9: the shots of a person A's game shares reach B, at a player's rate at most, and not one nobody could fire.
 #[test]

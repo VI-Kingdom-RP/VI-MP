@@ -262,6 +262,7 @@ struct HurtWatch {
         return t;
     }
 };
+
 // Which of the street's cars are read now: `n` of them after the one read last, round and round, so each has its turn.
 inline std::vector<uint16_t> turns(std::vector<uint16_t> nets, uint16_t& last, size_t n) {
     std::sort(nets.begin(), nets.end());
