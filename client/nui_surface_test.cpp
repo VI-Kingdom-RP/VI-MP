@@ -155,6 +155,25 @@ int main() {
         check(takeRaw(false, kb) && !takeRaw(false, kbKeep) && !takeRaw(false, cursor), "raw keyboard: only with the keyboard");
     }
     {
+        const LPARAM first = 1, again = 1 | (1 << 30);
+        ConsoleKeys k;
+        check(k.take(WM_KEYDOWN, VK_F8, first, VK_F8, false) && k.take(WM_KEYDOWN, VK_F8, again, VK_F8, true) &&
+                  k.take(WM_KEYUP, VK_F8, first, VK_F8, true) && !k.take(WM_KEYUP, VK_F8, first, VK_F8, true),
+              "the console's key: its down, repeats and up are kept from the game, closed or open");
+        check(!k.take(WM_KEYDOWN, VK_F5, first, VK_F8, false) && !k.take(WM_KEYUP, VK_F5, first, VK_F8, false),
+              "console closed: other keys are the game's");
+        check(!k.take(WM_KEYDOWN, VK_F8, first, 0, false), "no console key: F8 is the game's");
+        check(k.take(WM_KEYDOWN, VK_OEM_4, first, VK_F8, true) && k.take(WM_KEYUP, VK_OEM_4, first, VK_F8, false),
+              "typed in the console: kept, and its up after the console closed");
+        check(!k.take(WM_KEYDOWN, 'W', first, VK_F8, false) && k.take(WM_KEYDOWN, 'W', again, VK_F8, true) &&
+                  !k.take(WM_KEYUP, 'W', first, VK_F8, true),
+              "held since before the console opened: the game gets its up");
+        check(k.take(WM_SYSKEYDOWN, VK_F10, first, VK_F10, false), "F10 as the console's key comes as a system key");
+        check(!k.take(WM_SYSKEYDOWN, VK_F4, first, VK_F4, true) && !k.take(WM_SYSKEYDOWN, VK_TAB, first, VK_F8, true),
+              "Alt+F4 and other system keys stay the window's");
+        check(!k.take(WM_CHAR, 'a', first, VK_F8, true), "only key messages");
+    }
+    {
         // WM_KEYDOWN's lParam: repeat count 1, scan 0x1E, extended, previous state down.
         const LPARAM lp = 1 | (0x1E << 16) | (1 << 24) | (1 << 30);
         check(keyBits('A', lp) == (0x41u | 0x1Eu << 8 | 1u << 16 | 1u << 17), "vk, scan, extended and repeat");

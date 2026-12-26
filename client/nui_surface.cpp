@@ -47,6 +47,8 @@ std::atomic<bool> g_drawInFrame{true};  // setDrawInFrame
 std::atomic<bool> g_want{false};       // a page is open and the game's window is there (the pages' thread says)
 std::atomic<bool> g_drawCursor{false}; // our cursor is to be drawn (a page holds the cursor, the game hides Windows')
 std::atomic<int> g_cursorMode{0};  // setCursorMode
+std::atomic<int> g_consoleKey{0};  // setConsoleKeys
+std::atomic<bool> g_consoleOpen{false};
 std::atomic<int> g_inHook{0};
 std::atomic<uint8_t*> g_ring{nullptr};  // the input ring, mapped once and kept until stop()
 std::atomic<HANDLE> g_ringEvent{nullptr};
@@ -121,6 +123,7 @@ DWORD g_hookThread = 0;
 bool g_heldKey[256] = {};    // keys that went down to the page (their up follows them)
 bool g_heldButton[5] = {};   // the same for mouse buttons
 std::atomic<bool> g_anyHeld{false};  // one of them, for our thread
+ConsoleKeys g_consoleKeys;
 
 // `state`: GetKeyState on the game window's thread (the keys as of the message), GetAsyncKeyState on ours, whose
 // queue gets no input.
@@ -308,6 +311,16 @@ void onMessage(MSG& m) {
                 m.hwnd == GetForegroundWindow() && keyheld::movementIndex(vk) >= 0) {
                 Locked l;
                 g_movement.event(vk, down, down && (m.lParam & (1LL << 30)), m.time);
+            }
+            const int consoleKey = g_consoleKey.load(std::memory_order_relaxed);
+            if (g_consoleKeys.take(m.message, m.wParam, m.lParam, static_cast<UINT>(consoleKey),
+                                   g_consoleOpen.load(std::memory_order_relaxed))) {
+                static bool said = false;
+                if (!said && static_cast<int>(vk) == consoleKey) {
+                    said = true;
+                    say("the console's key is kept from the game window's messages");
+                }
+                m.message = WM_NULL;
             }
             return;
         }
@@ -1170,6 +1183,11 @@ void setFocus(const Focus& f, const std::string& page) {
 }
 
 void setCursorMode(int mode) { g_cursorMode.store(mode, std::memory_order_relaxed); }
+
+void setConsoleKeys(int key, bool open) {
+    g_consoleKey.store(key, std::memory_order_relaxed);
+    g_consoleOpen.store(open, std::memory_order_relaxed);
+}
 
 void setDrawInFrame(bool frame) { g_drawInFrame.store(frame, std::memory_order_relaxed); }
 
