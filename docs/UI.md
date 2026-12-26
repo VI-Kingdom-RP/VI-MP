@@ -37,7 +37,7 @@ UI, and images, so `ui_kit.h` draws each string in Barlow Condensed into a textu
   commands that fit, ours in aqua and the server's in orange. Notices only your game sees (a seat taken, `/ents`)
   carry a tag like our commands' answers. The chat's font is loaded as you join, not in the frame of the first line.
 - **Chat commands** (client/chatcmd.h): `/help [command]`, `/clear`, `/me <action>`, `/players`, `/id`, `/pos`
-  (also copied to the clipboard), `/time [hh[:mm] | day | night]` (only in your game), `/kill`, `/ping`, `/fps` (again: a counter, top centre).
+  (also copied to the clipboard), `/time [hh[:mm] | day | night]` (only in your game, and not where the server sets the time), `/kill`, `/ping`, `/fps` (again: a counter, top centre).
   A server lists the commands it answers in its info.json (`"vimpChat"`: /passive, /pvp, /team, the admin ones and
   the resources' RegisterCommand); those go to it, even with the name of one of ours, and `/help` lists them. A
   command neither we nor the server have stays here with a note. An older
@@ -100,7 +100,7 @@ the weapon, passenger and point keys). A key set by hand that the launcher does 
 | `phone_action` | INPUT_PHONE | The control action disabled: VI's controls are the joaat of V's names (INPUT_PHONE = 0x4CF871D0, seen by `controls`). A name, `0x<hash>`, a number, or -1 for none |
 | `menu_key` | F2 | the key that opens the launcher in the game; with Shift, the settings menu |
 | `debug` | 0 | the debug panel (`debug_key`, F11, shows and hides it) |
-| `dev` | 0 | 1: the test bench (`mirror`, `probe`, `record`, `autotest`, `observe`, `vista`, `top_cam`, `jump_mode=test`); without it those keys are ignored |
+| `dev` | 0 | 1: the test bench (`mirror`, `probe`, `record`, `autotest`, `observe`, `vista`, `top_cam`); without it those keys are ignored |
 
 ## Trying it without the game
 

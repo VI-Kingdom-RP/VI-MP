@@ -152,7 +152,7 @@ neither. `--pings` puts players on different lines in one server and draws each 
 
 - **a car** where its driver is **now**: carried past its newest pose for up to `vimp_car_predict_ms` (300), and driven
   there by its velocity (`carTime`, `carryOn`, `driveVehicle`);
-- **a person** on the move at their **newest pose**, never past it (`ahead_ms`, `ahead_cap`).
+- **a person** on the move at their **newest pose**, never past it (`ahead_ms`).
 
 ```text
 cargo run --release -p vimp-netbench -- --pings 30,100,200 --players 24 --secs 30 --seeds 4 --matrix
@@ -239,8 +239,8 @@ carried 100 ms further before the car brakes. No code needed: a server can set i
 | `past_ms=500,run_on_ms=250` (the present) | 0.24 | 0.03 | 0.14 | 0.46 | 0.13 |
 
 **Candidate:** aim a person on the move up to 100 ms past their newest pose, never past the present. It halves the distance
-for a 5 cm wrong guess. This is not `vimp_ahead_cap 0`, which aims past the present on a fast line. That
-cap came in 0.3.0-beta.3 because copies overshot stops and turns, so this one has to be seen in the game first: the
+for a 5 cm wrong guess. This is not aiming past the present on a fast line: the
+cap that stops that came in 0.3.0-beta.3 because copies overshot stops and turns, so this one has to be seen in the game first: the
 bench has no legs.
 
 ### What it does not measure

@@ -1,4 +1,4 @@
-// Explosions between games (explosion_sync=1; docs/PROTOCOL.md, EVENT_EXPLOSION). Included by vimp.cpp, inside its
+// Explosions between games (docs/PROTOCOL.md, EVENT_EXPLOSION). Included by vimp.cpp, inside its
 // anonymous namespace, after pushEvent's declaration.
 //
 // Ours: each frame the game is asked whether an explosion is within kScanM of us (IS_EXPLOSION_IN_SPHERE, any type);
@@ -171,7 +171,7 @@ void broken(const char* what) {
 // Every frame.
 void step(Ped me, uint64_t now) {
     unshield(now);  // also once off the server
-    if (!g_cfg.explosionSync || g_broken || g_myId < 0 || !me.valid()) return;
+    if (g_broken || g_myId < 0 || !me.valid()) return;
     summary(now);
     forget(now);
     Vector3 c = entity_view::coords(me, FALSE);
@@ -218,7 +218,7 @@ void step(Ped me, uint64_t now) {
 
 // Someone else's explosion (EVENT_EXPLOSION from the server): shown here at once.
 void play(uint16_t from, const std::vector<uint8_t>& d, uint64_t now) {
-    if (!g_cfg.explosionSync || g_broken || d.size() < 17) return;
+    if (g_broken || d.size() < 17) return;
     float p[3];
     int32_t type;
     std::memcpy(p, d.data(), 12);
