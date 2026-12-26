@@ -328,6 +328,15 @@ jobs:
           & "build/client/Release/scripts_test.exe" --game-event-test
           if ($LASTEXITCODE) { throw "Client gameEventTriggered test failed" }
 
+      # To try a pull request's client in the game before it is merged. Not a release, and gone after 3 days.
+      - uses: actions/upload-artifact@v4
+        if: steps.scope.outputs.changed == 'true' && github.event_name == 'pull_request'
+        with:
+          name: vimp-asi-untested
+          path: build/client/Release/vimp.asi
+          if-no-files-found: error
+          retention-days: 3
+
       # A resource's C# that tries to read files, reach the network, start programs... must get nowhere. .NET is copied
       # out of Program Files to where a player has it: a folder of their own.
       - name: Client C# cannot get out of its box
