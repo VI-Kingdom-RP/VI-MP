@@ -3,7 +3,7 @@
 //
 // - loadout_sync: every weapon a player carries, not only the one in hand. Their game reads the weapons in their
 //   inventory every 2 s and sends them in a LOADOUT node when the set changes; a copy is given the ones it lacks
-//   (none put in its hand: the hand stays the WEAPON node's) and, with body_weapons=1, the places on the body a
+//   (none put in its hand: the hand stays the WEAPON node's) and, the places on the body a
 //   carried weapon sits are shown (_SET_PED_WEAPON_ATTACH_POINT_VISIBILITY), so a rifle on the back is seen.
 // - gadget_sync: what a player does with a gadget in hand. Binoculars at the eyes go as aiming (the WEAPON node's
 //   flag and aim point), so the copy raises them as it raises a gun; a lit flashlight and the fishing rod's item
@@ -48,10 +48,8 @@ constexpr uint64_t kGiveEveryMs = 200;      // one weapon given to a copy at mos
 constexpr int kGiveTries = 3;               // a weapon the copy still lacks is given at most this many times
 constexpr uint64_t kBodyAfterMs = 1500;     // the body attach points are shown this long after the last give
 
-// The attach points the game's scripts show on the story characters after a scene (0, 2, 3, 9, 10) and on armed
-// guards (7, 8, 9, 10): 0 is the hand, the others places on the body (gecko-vimp's BODY_POINTS).
-constexpr int kBodyPoints[7] = {0, 2, 3, 7, 8, 9, 10};
-// body_points_all=1 (default): every attach point this build has (the exe checks point < 18: 0x12), not only those 7.
+// Every attach point this build has (the exe checks point < 18: 0x12), not only the 7 the game's scripts show (0, 2, 3,
+// 7, 8, 9, 10: 0 is the hand, the others places on the body, gecko-vimp's BODY_POINTS).
 constexpr int kAttachPoints = 18;
 
 // What is compared and sent: sorted, no repeats, no zero, at most kMaxLoadout.

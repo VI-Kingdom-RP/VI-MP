@@ -106,7 +106,7 @@ This keeps body geometry separate from engine, tyre and component repairs.
 ## Vehicle drivetrain
 
 `client/drivetrainread.h` reads the engine and the gearbox for `GetVehicleDrivetrain`, holding the script lock like the
-car controls of `client/animsync.h`. It never writes. The components, offsets and the turbo's sound part come from
+car controls of `client/animsync.h`. Reading never writes; `SetVehicleClutch` does, as told below the table. The components, offsets and the turbo's sound part come from
 [Kerosene's drivetrain_car.cpp](https://github.com/ACDevkit/Kerosene/blob/b7c889337af42b31fd467815cd65faa8f42b17cd/src/drivetrain_car.cpp) (0.14.5). The signatures
 below were read from the local 1.0.2.1 image. A failed check of the first four turns the function off; of the others,
 only `turbo`.
@@ -119,6 +119,16 @@ only `turbo`.
 | 0x03CFD7A0 | The game's own read of an engine's +0x68. Never called: it confirms the offset. | seen, development build on 0.3.8 |
 | 0x0506C3D0 | Vehicle sound object by the same id; its parts through the virtual function at +0x160, as the game does at 0x0083D711. | seen, development build on 0.3.8 |
 | 0x04DD9C70 | A sound part by name, here joaat("turbo"). Accepted only with the vtable 0x0662EF90 and the sound object at +0x40; level at +0x68, as read at 0x00A9F3B5. | seen, development build on 0.3.8 |
+| 0x0519C615 | Jump to 0x0519C6A0, its only caller: whether the clutch slips, from the engine's and the wheels' speeds (rad/s). Hooked by `SetVehicleClutch`: MinHook cannot copy the start of 0x0519C6A0 (AVX). | seen, development build on 0.3.8 |
+| 0x0519DA80 | Lifts the throttle while the clutch is not at its target, in any gear but first and reverse. Hooked by `SetVehicleClutch`. | seen, development build on 0.3.8 |
+| 0x0519D741, 0x0519D8B9, 0x0519C6E9 | The game's own writes of the clutch's target +0x60, value +0x58 and slipping +0x6C. Never called: they confirm the offsets. | seen, development build on 0.3.8 |
+
+The clutch, in the gearbox data: how the engine drives the wheels +0x50 (1 and 2: through a clutch that slips; other values are
+refused), position +0x54, value +0x58, target +0x60, slipping +0x6C. Every physics step 0x0519D530 moves the position towards the
+target and works out the value, so a write from a script is gone before the next frame. `SetVehicleClutch` puts both back right
+after that, at 0x0519C615, and makes the target equal to the value only while 0x0519DA80 runs: without that the engine does not rev
+with the clutch open from second gear up. The gearbox's step and its states were first found with the notes of
+[Leonida Shiftworks](https://github.com/CarbonatedSnot/Leonida-Shiftworks) (MIT), then read in the local 1.0.2.1 image.
 
 ## References for the game's own entities
 
@@ -688,6 +698,43 @@ guard; a fault in a call turns it off for the session. When the plugin is unload
 **Not known yet:** whether the game also writes these on the copies of other players when it dresses or moves them in
 ways it does not do to the people of its world, and how much a size above about 1.1 bends their knees (the game
 keeps the hips at one height whatever the size).
+
+## Texture banks (`client/texture_pools.h`)
+
+For a server's `ttpf` files (`docs/MAPS.md`): one more bank of textures, opened with the function the game itself uses
+for the banks of its content packs (`TILED_TEXTURE_FILE`). No script native does it. The calls are made by
+`vimp_stream.dll` on the game's script thread.
+
+Source: [Modmee Character Editor](https://github.com/Modmee/modmee-character-editor) (GPL-3.0),
+`source/src/characters/pool.inc`, commit 08614ed, for the loader, the search, the lock and the globals but the alias
+tables, which are from our reading of the search. Status: *checked* against the 1.0.2.1 exe (2026-12-26: the first
+bytes below, and that the loader, the search and the game's own caller use these globals) and *seen* in VI:MP
+0.3.10-beta.2 with this added (2026-12-26).
+
+| Name | RVA | Signature and notes | First bytes |
+|---|---|---|---|
+| `LOAD_TEXTURE_BANK` | `0x03BDD340` | `u8 (const char* path)`; opens the file with the device below and adds a bank; 0: refused. A file name whose last `_` is between two digits is read as `<part>_<mask>`: only the keys with `key & mask == part` are then found, and a part above its mask, or a mask that is not 2^n - 1, is an `int3`. So are a 256th bank and more than 65535 textures. None of these is given to it | `41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 88` |
+| `FIND_TEXTURE` | `0x04F66AC0` | `void* (u64 key)`; 0: no bank has it. Uses the merged table while `TEXTURES_MERGED` is 1, else every bank and alias table | `41 57 41 56 41 55 41 54 56 57 55 53 80 3D 45 74 33 04 00` |
+| its alias part | `0x04F66B92` | in `FIND_TEXTURE`: reads the number of alias tables, and at `+0x15` (`4C 8D 0D 72 6B 33 04`) their array | `8B 05 88 93 33 04 48 85 C0` |
+| `LOCK_ENTER`, `LOCK_LEAVE` | `0x00004B40`, `0x04D9DAB0` | as above, on `TEXTURE_BANKS_LOCK` | `41 57 41 56 56 57 55 53 48 83 EC 28` and `48 8B 01 FF 49 10 75 2A 49 B8` |
+| `TEXTURE_BANKS_LOCK` | `0x098CC238` | the lock the game's own caller (`0x01ACD760`) holds around the loader | - |
+| `TEXTURE_BANKS_DEVICE` | `0x09C3E068` | pointer to the device the loader opens files with | - |
+| `DIRECT_STORAGE_DEVICE` | `0x078F5E80` | the DirectStorage device. A bank is only given while the pointer above is this one: a bank opened by another device gives the texture reader a handle it cannot use | - |
+| `TEXTURE_BANKS_COUNT` | `0x0929CF18` | u32, the banks there are; their table, right after, has 256 places. None is added from `0xF0` on | - |
+| `TEXTURES_MERGED` | `0x0929DF18` | u8, 1 while searches use one table made of every bank and alias; the loader sets it to 0 | - |
+| `TEXTURE_ALIAS_TABLES` | `0x0929D720` | array of pointers to alias tables | - |
+| `TEXTURE_ALIAS_COUNT` | `0x0929FF20` | u32, how many | - |
+
+**An alias table:** `+0x00` pointer to the keys (u64, rising), followed by as many targets (u64: the key each one stands
+for); `+0x10` u32, how many keys. The first table with a key counts.
+
+**What is done**, under `TEXTURE_BANKS_LOCK`: `TEXTURES_MERGED` to 0 (that table has the aliases as they were); each key
+of the bank that is an alias is made its own target; if the game then finds any of the keys, the bank is refused; else
+it is loaded and every key has to be found. Whatever fails, the aliases get their targets back.
+
+**Check:** the build (the stream hook's: PE timestamp and `SizeOfImage`) and the first bytes above, once; one that
+fails keeps the banks off with one `textures: off:` line in `vimp_stream.log`. Calls are inside an SEH guard; a fault in
+one turns them off for the session.
 
 ## The move a ped plays in a melee fight (`client/animsync.h`, punches)
 
