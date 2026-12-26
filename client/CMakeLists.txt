@@ -433,6 +433,10 @@ target_compile_options(tow_test PRIVATE /W4 /EHsc /utf-8)
 add_executable(trains_test trains_test.cpp)
 target_compile_options(trains_test PRIVATE /W4 /EHsc /utf-8)
 
+# onecopy_test: a second vimp.asi in the same game does nothing (onecopy.h), no game.
+add_executable(onecopy_test onecopy_test.cpp)
+target_compile_options(onecopy_test PRIVATE /W4 /EHsc /utf-8)
+
 # alarm_test: which car's alarm sounds (alarm.h), no game.
 add_executable(alarm_test alarm_test.cpp)
 target_compile_options(alarm_test PRIVATE /W4 /EHsc /utf-8)

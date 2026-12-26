@@ -130,6 +130,7 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "speclists.h"
 #include "stun.h"
 #include "emote.h"
+#include "onecopy.h"
 #include "blast.h"
 #include "aim.h"
 #include "reloadsync.h"
@@ -11979,6 +11980,8 @@ void scriptMain() {
     } else if (g_prevUnclean) {
         logf("log: the last session did not close cleanly, and its log was not found");
     }
+    if (onecopy::laterCame(GetCurrentProcessId()))
+        logf("a second vimp.asi was loaded into this game, from another folder: it does nothing");
     logf("VI:MP client up (game build stamp %u)", ::vimp::gamehost::runtime_info().game_build_stamp());
     const auto& host = vimp::gamehost::host_info();
     logf("gamehost: API %u.%u backend=%s compiled capabilities=0x%llX",
@@ -12064,15 +12067,23 @@ void scriptMain() {
     }
 }
 
+HANDLE g_oneCopy = nullptr, g_laterCopy = nullptr;  // open until the game ends (onecopy.h)
+
 }  // namespace
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
-        g_self = module;
         DisableThreadLibraryCalls(module);
+        // Another vimp.asi has this game (onecopy.h): this one hooks nothing, reads nothing and joins nothing.
+        if (!onecopy::take(onecopy::markName(GetCurrentProcessId()), g_oneCopy)) {
+            onecopy::take(onecopy::laterName(GetCurrentProcessId()), g_laterCopy);
+            return TRUE;
+        }
+        g_self = module;
         vimp::gamehost::register_script(vimp::gamehost::script_lifecycle(), module, scriptMain);
         vimp::host::start(module);  // finds the game on a thread of its own, then runs scriptMain in it
     } else if (reason == DLL_PROCESS_DETACH) {
+        if (!g_self) return TRUE;  // the copy that did nothing
         g_keepAlive = false;
         // The BYE goes first, from fixed bytes: at process exit the other threads are gone, perhaps holding the lock
         // scriptUnregister takes, or the heap's, and then nothing after that point runs.
