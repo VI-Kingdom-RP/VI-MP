@@ -200,7 +200,7 @@ set(MODSDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/modsdk")
 set(MODSDK_MENU "${MODSDK_DIR}/rbf.cpp" "${MODSDK_DIR}/pause_menu.cpp")
 
 set(FRAME_CAPTURE_SOURCES frame_capture.cpp shot_jpeg.cpp)
-add_library(vimp SHARED vimp.cpp trace.cpp scripts.cpp script_sandbox.cpp nui.cpp nui_surface.cpp nui_frame.cpp page_texture.cpp dui_surface.cpp ${FRAME_CAPTURE_SOURCES} mouseblock.cpp syscursor.cpp native_prompts.cpp native_blip_names.cpp native_interactions.cpp voice.cpp pausemenu.cpp ${MODSDK_MENU} ui_fonts.rc
+add_library(vimp SHARED vimp.cpp trace.cpp scripts.cpp script_sandbox.cpp script_watch.cpp nui.cpp nui_surface.cpp nui_frame.cpp page_texture.cpp dui_surface.cpp ${FRAME_CAPTURE_SOURCES} mouseblock.cpp syscursor.cpp native_prompts.cpp native_blip_names.cpp native_interactions.cpp voice.cpp pausemenu.cpp ${MODSDK_MENU} ui_fonts.rc
             "${CMAKE_CURRENT_BINARY_DIR}/gen/version.rc")
 target_sources(vimp PRIVATE gamehost/host.cpp gamehost/lifecycle.cpp gamehost/natives.cpp gamehost/renderer.cpp
   gamehost/runtime.cpp gamehost/spawn.cpp gamehost/script_cells.cpp gamehost/vehicle.cpp gamehost/entities.cpp
@@ -642,7 +642,7 @@ target_compile_options(chatcmd_test PRIVATE /W4 /EHsc /utf-8)
 add_executable(ui_preview ui_preview.cpp ui_fonts.rc)
 target_compile_options(ui_preview PRIVATE /W4 /EHsc /utf-8)
 # scripts_test: the client scripts (scripts.cpp) against a real vimp-server, natives stubbed, no game.
-add_executable(scripts_test scripts_test.cpp scripts.cpp script_sandbox.cpp nui.cpp nui_surface.cpp nui_frame.cpp page_texture.cpp dui_surface.cpp ${FRAME_CAPTURE_SOURCES} mouseblock.cpp syscursor.cpp native_prompts.cpp native_blip_names.cpp native_interactions.cpp voice.cpp)
+add_executable(scripts_test scripts_test.cpp scripts.cpp script_sandbox.cpp script_watch.cpp nui.cpp nui_surface.cpp nui_frame.cpp page_texture.cpp dui_surface.cpp ${FRAME_CAPTURE_SOURCES} mouseblock.cpp syscursor.cpp native_prompts.cpp native_blip_names.cpp native_interactions.cpp voice.cpp)
 target_sources(scripts_test PRIVATE gamehost/natives.cpp gamehost/script_cells.cpp)
 target_compile_definitions(scripts_test PRIVATE VIMP_NUI_TEST VIMP_VERSION_STR="${VIMP_VERSION}")
 target_include_directories(scripts_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen")
@@ -665,7 +665,7 @@ target_compile_options(voice_local_test PRIVATE /W4 /EHsc /utf-8)
 
 # script_guard_test: the checks on resource names, file paths and script blobs (script_guard.h) and
 # the client scripts' Lua libraries (script_sandbox.cpp), no game, no server.
-add_executable(script_guard_test script_guard_test.cpp script_sandbox.cpp)
+add_executable(script_guard_test script_guard_test.cpp script_sandbox.cpp script_watch.cpp)
 target_link_libraries(script_guard_test PRIVATE lua54)
 target_compile_options(script_guard_test PRIVATE /W4 /EHsc /utf-8)
 

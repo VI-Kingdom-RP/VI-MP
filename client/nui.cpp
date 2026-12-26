@@ -52,7 +52,7 @@ enum : uint8_t {
     TO_DUI_MOUSE = 54,
     FROM_DUI_SURFACE = 55,  // number, picture section, width, height, frame event
     FROM_DUI_FAILED = 56,   // number, why
-    FROM_MEDIA_ASK = 40,  // the microphone and the webcam (nui_media.h)
+    FROM_MEDIA_ASK = 40,  // the microphone, the webcam and the local network (nui_media.h)
     TO_MEDIA_ANSWER = 41,
     FROM_MEDIA_LIVE = 42,
     TO_MEDIA_REVOKE = 43,
@@ -190,9 +190,9 @@ void start() {
     u_long nb = 1;
     ioctlsocket(g_listen, FIONBIO, &nb);
     char cmd[1024];
-    snprintf(cmd, sizeof cmd, "\"%s\" nui --port %u --hwnd %llu --pid %lu%s", g_exe.c_str(), ntohs(a.sin_port),
+    snprintf(cmd, sizeof cmd, "\"%s\" nui --port %u --hwnd %llu --pid %lu%s%s", g_exe.c_str(), ntohs(a.sin_port),
              static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(game)), GetCurrentProcessId(),
-             g_ingameWanted ? " --surface" : "");
+             g_ingameWanted ? " --surface" : "", g_media.ownNetwork() ? " --own-network" : "");
     STARTUPINFOA si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
@@ -642,9 +642,10 @@ void poll(const std::function<void(const std::string&, const std::string&, const
             }
         } else if (kind == FROM_MEDIA_ASK) {
             std::string id, res, what;
-            if (takeField(p, n, id) && takeField(p, n, res) && takeField(p, n, what) && (what == "mic" || what == "cam")) {
+            if (takeField(p, n, id) && takeField(p, n, res) && takeField(p, n, what)) {
                 const uint32_t request = static_cast<uint32_t>(strtoul(id.c_str(), nullptr, 10));
-                if (g_pages.count(res)) g_media.ask(request, res, what == "mic" ? nui_media::Kind::Mic : nui_media::Kind::Cam, GetTickCount64());
+                nui_media::Kind device;
+                if (g_pages.count(res) && nui_media::parse(what, device)) g_media.ask(request, res, device, GetTickCount64());
             }
         } else if (kind == FROM_MEDIA_LIVE) {
             std::string res, mic, cam;

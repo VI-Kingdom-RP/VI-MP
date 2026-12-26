@@ -104,8 +104,8 @@ const TO_DUI_MESSAGE: u8 = 53;
 const TO_DUI_MOUSE: u8 = 54;
 const FROM_DUI_SURFACE: u8 = 55;
 const FROM_DUI_FAILED: u8 = 56;
-// The microphone and the webcam (nui_media.rs). Ask: id, resource, `mic` or `cam`; answer: id, `1`/`0`; live: resource,
-// microphone `1`/`0`, webcam `1`/`0`; revoke: resource, `mic` or `cam`.
+// The microphone, the webcam and the local network (nui_media.rs). Ask: id, resource, `mic`, `cam` or `net`; answer: id, `1`/`0`; live: resource,
+// microphone `1`/`0`, webcam `1`/`0`; revoke: resource, `mic`, `cam` or `net`.
 const FROM_MEDIA_ASK: u8 = 40;
 const TO_MEDIA_ANSWER: u8 = 41;
 const FROM_MEDIA_LIVE: u8 = 42;
@@ -864,12 +864,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .with_url("http://nui.localhost/");
     // In-game mode: the window is off-screen, so Chromium must not count it as hidden (it would stop drawing and
     // slow the pages' timers).
-    let browser_args = surface_mode.then(|| {
+    let browser_args = {
         // For cli/tests/nui_media.rs and nui_dui.rs. WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS in an
         // elevated process, which GitHub's runners are.
         let fake = if args.iter().any(|a| a == "--fake-media") { " --use-fake-device-for-media-stream" } else { "" };
-        format!("{SURFACE_BROWSER_ARGS}{fake}")
-    });
+        // The server is on the player's own PC or network: its pages fetch from it.
+        let own = if args.iter().any(|a| a == "--own-network") { "" } else { ASK_LOCAL_NETWORK };
+        let surface = if surface_mode { SURFACE_BROWSER_ARGS } else { "" };
+        Some(format!("{BROWSER_ARGS}{surface}{own}{fake}"))
+    };
     let builder = if let Some(args) = &browser_args {
         use wry::WebViewBuilderExtWindows;
         builder.with_additional_browser_args(args)
@@ -2545,7 +2548,7 @@ const applyFrameFocus=fr=>{const on=fr.res===focusState.res&&(focusState.kb||foc
  if(on&&focusState.kb&&fr.ready){fr.el.focus();try{fr.el.contentWindow.focus()}catch(e){}}};
 const markReady=fr=>{if(fr.ready)return;fr.ready=true;for(const m of fr.q)deliver(fr,m);fr.q.length=0;applyFrameFocus(fr)};
 window.__vimpPage=(res,url,origin)=>{__vimpDrop(res);const el=document.createElement('iframe');
- el.setAttribute('allowtransparency','true');el.setAttribute('allow','clipboard-read; clipboard-write; autoplay; microphone; camera');
+ el.setAttribute('allowtransparency','true');el.setAttribute('allow','clipboard-read; clipboard-write; autoplay; microphone; camera; local-network-access; local-network; loopback-network');
  el.name='vimp-res:'+res;
  const fr={res,el,url,origin:origin||new URL(url,location.href).origin,ready:false,q:[],pending:new Map(),z:0,order:++order,explicit:false};
  frames[res]=fr;layerFrames();
@@ -2859,11 +2862,18 @@ if(window.MutationObserver)new MutationObserver(function(ms){ms.forEach(function
  .observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['style']});
 })();"#;
 
-/// Chromium's arguments in in-game mode. Giving any replaces wry's own, so these are wry's (`--disable-features=...`
-/// and `--autoplay-policy`, without which a page has no sound until the player clicks on one) and ours.
-const SURFACE_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
-     --autoplay-policy=no-user-gesture-required \
-     --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling";
+/// Chromium's arguments. Giving any replaces wry's own, so these are wry's (`--disable-features=...` and
+/// `--autoplay-policy`, without which a page has no sound until the player clicks on one) and ours.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
+     --autoplay-policy=no-user-gesture-required";
+/// The in-game mode's.
+const SURFACE_BROWSER_ARGS: &str = " --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling";
+
+/// Chromium asks before a page reaches the player's PC or network (Local Network Access): WebView2 has it, turned off by
+/// a switch of its own, and hands the question to nui_media.rs. The pages without a player to ask (CreateDui) are
+/// refused. A WebView2 too old for it ignores this. cli/tests/nui_network.rs tells when a new one stops asking.
+const ASK_LOCAL_NETWORK: &str = " --enable-features=msWebViewAllowLocalNetworkAccessChecks,\
+LocalNetworkAccessChecks:LocalNetworkAccessChecksWarn/false,LocalNetworkAccessChecksWebSockets";
 
 #[cfg(test)]
 mod tests {
@@ -2873,9 +2883,12 @@ mod tests {
     fn in_game_pages_keep_what_wry_would_have_passed() {
         // wry 0.58 webview2/mod.rs: its defaults, which with_additional_browser_args replaces.
         for arg in ["msWebOOUI", "msPdfOOUI", "msSmartScreenProtection", "--autoplay-policy=no-user-gesture-required"] {
-            assert!(SURFACE_BROWSER_ARGS.contains(arg), "{arg}");
+            assert!(BROWSER_ARGS.contains(arg), "{arg}");
         }
-        assert_eq!(SURFACE_BROWSER_ARGS.matches("--disable-features=").count(), 1, "Chromium reads only one");
+        let all = format!("{BROWSER_ARGS}{SURFACE_BROWSER_ARGS}{ASK_LOCAL_NETWORK}");
+        assert_eq!(all.matches("--disable-features=").count(), 1, "Chromium reads only one");
+        assert_eq!(all.matches("--enable-features=").count(), 1);
+        assert_eq!(all.split(' ').filter(|a| !a.starts_with("--")).count(), 0, "{all}");
     }
 
     #[test]

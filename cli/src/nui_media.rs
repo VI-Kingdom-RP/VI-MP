@@ -3,6 +3,9 @@
 //! is kept in WebView2's profile, so every `getUserMedia` comes through here and a permission taken back counts at once.
 //! Pages outside a resource's iframe (the root, the player's own pages) are refused, and so is every screen capture.
 //!
+//! The player's own PC and network go the same way: with ASK_LOCAL_NETWORK (nui.rs) Chromium asks for them as for a
+//! device, one permission for the PC and one for the network, which are one question to the player.
+//!
 //! What is in use goes to vimp.asi for the sign on the screen. For the microphone Windows says it (a capture session of
 //! one of WebView2's processes), whatever the page claims. For the webcam it is lit from the permission until the
 //! page's script (nui_media.js) says its tracks ended.
@@ -33,10 +36,14 @@ const ANSWER_WAIT: Duration = Duration::from_secs(90);
 /// How long Windows may take to show the microphone open after the permission, and to close it after a stop.
 const SETTLE: Duration = Duration::from_secs(2);
 
+/// Chromium's loopback and local network permissions as WebView2 159 numbers them; its SDK has no names for them yet.
+const LOCAL_NETWORK: [i32; 2] = [14, 15];
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Kind {
     Mic,
     Cam,
+    Net,
 }
 
 impl Kind {
@@ -44,6 +51,7 @@ impl Kind {
         match kind {
             COREWEBVIEW2_PERMISSION_KIND_MICROPHONE => Some(Kind::Mic),
             COREWEBVIEW2_PERMISSION_KIND_CAMERA => Some(Kind::Cam),
+            k if LOCAL_NETWORK.contains(&k.0) => Some(Kind::Net),
             _ => None,
         }
     }
@@ -52,6 +60,7 @@ impl Kind {
         match s {
             "mic" => Some(Kind::Mic),
             "cam" => Some(Kind::Cam),
+            "net" => Some(Kind::Net),
             _ => None,
         }
     }
@@ -60,6 +69,7 @@ impl Kind {
         match self {
             Kind::Mic => "mic",
             Kind::Cam => "cam",
+            Kind::Net => "net",
         }
     }
 }
@@ -69,6 +79,7 @@ impl Kind {
 struct Use {
     mic: Option<Instant>, // allowed since
     cam: bool,            // allowed
+    net: bool,            // allowed
     mic_on: bool,         // the page's word: it has a running track
     cam_on: bool,
     stopped: Option<Instant>, // the player took the microphone back
@@ -95,6 +106,7 @@ impl Uses {
                 u.cam = true;
                 u.cam_on = true;
             }
+            Kind::Net => u.net = true,
         }
     }
 
@@ -273,6 +285,7 @@ impl Media {
             let u = st.uses.pages.get_mut(res)?;
             match kind {
                 Kind::Cam if u.cam => true,
+                Kind::Net if u.net => true, // a connection it holds ends with the page
                 Kind::Mic if u.mic.is_some() => {
                     u.stopped = Some(Instant::now());
                     false

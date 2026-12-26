@@ -125,10 +125,10 @@ The frames on the socket are `u32 length`, then `u8 kind` and its fields (each `
 | 18 game view | to the game | first [live preview](#live-game-view-in-a-resource-page) request, open the shared section for this helper's process ID (none) |
 | 19 z-index | to the window | resource, signed decimal layer |
 | 20 raw route | to the window | resource, callback type, enabled `1`/`0` |
-| 40 media ask | to the game | request id, resource, `mic` or `cam` |
+| 40 media ask | to the game | request id, resource, `mic`, `cam` or `net` (the player's own network) |
 | 41 media answer | to the window | request id, allowed `1`/`0` |
 | 42 media in use | to the game | resource, microphone `1`/`0`, webcam `1`/`0` |
-| 43 media revoke | to the window | resource, `mic` or `cam` |
+| 43 media revoke | to the window | resource, `mic`, `cam` or `net` |
 | 50 DUI open | to the window | [DUI](#pages-in-the-world-dui) id, address, width, height |
 | 51 DUI close | to the window | id |
 | 52 DUI address | to the window | id, address |
@@ -193,6 +193,22 @@ const stream = await navigator.mediaDevices.getUserMedia({ audio: true });   // 
 4. `F2` > Settings lists every resource that asked on this server under "Resource: ...", as *Allowed*, *Ask* or
    *Blocked*. Taking the microphone back ends the page's track (`ended`), and the page is loaded again if it still holds
    it 2 seconds later. Taking the webcam back loads the page again at once.
+
+#### The player's own network
+
+A page that reaches for the player's PC or a device of their network is held until the player answers, with the same card
+("**radio** wants to use your local network"), the same rows in `F2` (*Local network*) and the same file. It covers
+`fetch`, images, `WebSocket`, frames and workers to `127.0.0.1`, `localhost`, `192.168.x.x` and the like, and to names
+that lead there. The usual reason for it is a voice program that runs beside the game.
+
+- Without permission the request fails as if nobody answered there: `fetch` rejects with a `TypeError`, a `WebSocket`
+  closes. Try again when the player does something, not in a tight loop: after 60 seconds without an answer the next
+  ones are refused for another 60.
+- Taking it back loads the page again at once.
+- Nobody is asked on a server that is itself on the player's PC or network, so a resource you are writing at home can
+  fetch from it as before.
+- A page made with `CreateDui` cannot ask and is refused, and `SetDuiUrl` does not take such an address.
+- A frame of another site inside your page cannot ask for itself.
 
 The screen cannot be captured: `getDisplayMedia` is always refused, without asking. For the game's picture use the
 [live game view](#live-game-view-in-a-resource-page) or `TakeVimpScreenshot`.
