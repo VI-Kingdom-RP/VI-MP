@@ -15,7 +15,7 @@
 //! KIND_HELLO_STREAM; one with another revision, or none, is put out with a message to join from the launcher.
 //! An older client never says it and is let in (it sees the server's maps without the custom models).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -124,9 +124,13 @@ impl StreamIndex {
             .map(|c| (c.name.clone(), c.dir.clone()))
             .collect();
         let mut index = Self::build(&ordinary, limits, cache, log);
+        let mut records = HashSet::new();
         for resource in resources.iter().filter(|c| !c.vehicle_addons.is_empty()) {
-            match index.add_vehicles(resource, limits, cache, log) {
-                Ok(()) => log.push(format!("stream: {}: added {} to {}", resource.name, resource.vehicle_addons.join(", "), vehicle_list::NAME)),
+            match index.add_vehicles(resource, &records, limits, cache, log) {
+                Ok(added) => {
+                    records.extend(added);
+                    log.push(format!("stream: {}: added {} to {}", resource.name, resource.vehicle_addons.join(", "), vehicle_list::NAME));
+                }
                 Err(why) => log.push(format!("stream: {}: vehicle_addon stream left out ({why})", resource.name)),
             }
         }
@@ -134,7 +138,14 @@ impl StreamIndex {
     }
 
     /// Publish a resource's assets and the extended list together, or keep the previous index unchanged.
-    fn add_vehicles(&mut self, resource: &crate::ClientResource, limits: Limits, cache: &mut HashCache, log: &mut Vec<String>) -> Result<(), String> {
+    fn add_vehicles(
+        &mut self,
+        resource: &crate::ClientResource,
+        records: &HashSet<u32>,
+        limits: Limits,
+        cache: &mut HashCache,
+        log: &mut Vec<String>,
+    ) -> Result<HashSet<u32>, String> {
         use vimp_proto::streamfile::is_early_addon;
         let models = &resource.vehicle_addons;
         if resource.dir.as_os_str().is_empty() || models.len() > MAX_FILES / 4 {
@@ -161,7 +172,8 @@ impl StreamIndex {
                 required.insert(format!("{model}{suffix}"));
             }
         }
-        let taken: std::collections::HashSet<_> = self.files.iter().map(|f| asset_name(&f.path)).collect();
+        let taken: HashSet<_> = self.files.iter().map(|f| asset_name(&f.path)).collect();
+        let mut added = HashSet::new();
         for file in &assets.files {
             let name = asset_name(&file.path);
             if taken.contains(&name) {
@@ -173,8 +185,15 @@ impl StreamIndex {
                 }
                 if let Some(model) = name.strip_suffix("_vehicleinfo.zmt") {
                     let data = std::fs::read(&file.disk).map_err(|e| format!("{name}: {e}"))?;
-                    if sha256::sha256(&data) != file.sha || !has_model(&data, crate::script::joaat(model)) {
-                        return Err(format!("{name} changed or lacks the declared model in a decoded v122 definition"));
+                    if sha256::sha256(&data) != file.sha {
+                        return Err(format!("{name} changed during indexing"));
+                    }
+                    let ids = model_records(&data, crate::script::joaat(model))
+                        .ok_or_else(|| format!("{name} lacks the declared model in a decoded v122 definition"))?;
+                    for id in ids {
+                        if records.contains(&id) || !added.insert(id) {
+                            return Err(format!("{name} reuses a kit or preset ({id:#x})"));
+                        }
                     }
                 }
             } else if name.ends_with(".zft") || name.ends_with("_vehicleinfo.zmt") {
@@ -198,7 +217,7 @@ impl StreamIndex {
         *self = Self::of(files);
         self.by_hash.remove(&sha);
         self.made.insert(sha, Arc::new(bytes));
-        Ok(())
+        Ok(added)
     }
 
     /// The streamed files of `resources` (name, folder), in start order. What is left out, and why, goes to `log`.
@@ -323,7 +342,7 @@ impl StreamIndex {
 
 /// Basic identity check for decoded PRD0 data. Check candidate preset records in instance blocks only.
 /// The authoring tool must validate the records and their companion files.
-fn has_model(data: &[u8], model: u32) -> bool {
+fn model_records(data: &[u8], model: u32) -> Option<HashSet<u32>> {
     fn block<'a>(data: &'a [u8], address: &[u8], size: usize) -> Option<&'a [u8]> {
         let ptr = u64::from_le_bytes(address.try_into().ok()?);
         let start = usize::try_from(ptr.checked_sub(0x5000_0000)?).ok()?;
@@ -333,15 +352,16 @@ fn has_model(data: &[u8], model: u32) -> bool {
         data.get(start..start.checked_add(size)?)
     }
     if data.len() < 0x50 || &data[16..24] != b"0DRP\x7a\0\0\0" {
-        return false;
+        return None;
     }
     let count = u16::from_le_bytes(data[76..78].try_into().unwrap()) as usize;
     let root = u32::from_le_bytes(data[32..36].try_into().unwrap()) as usize;
     if !(1..=4095).contains(&count) || !(1..=count).contains(&root) {
-        return false;
+        return None;
     }
-    let Some(table) = block(data, &data[56..64], count * 16) else { return false };
-    let mut found = false;
+    let table = block(data, &data[56..64], count * 16)?;
+    let mut kits = HashSet::new();
+    let mut presets = HashSet::new();
     let mut remaining = data.len();
     for (i, row) in table.chunks_exact(16).enumerate() {
         let size = u32::from_le_bytes(row[4..8].try_into().unwrap()) as usize;
@@ -349,15 +369,27 @@ fn has_model(data: &[u8], model: u32) -> bool {
             continue;
         }
         if size == 0 || size > remaining {
-            return false;
+            return None;
         }
         remaining -= size;
-        let Some(bytes) = block(data, &row[8..], size) else { return false };
-        found |= bytes.windows(0x90).step_by(4).any(|preset| {
-            preset[12..16] == model.to_le_bytes() && preset[4..8] == [0; 4] && preset[8..12] != [0; 4] && preset[24..28] == preset[28..32]
-        });
+        let bytes = block(data, &row[8..], size)?;
+        for preset in bytes.windows(0x90).step_by(4) {
+            if preset[12..16] != model.to_le_bytes() || preset[4..8] != [0; 4] || preset[24..28] != preset[28..32] {
+                continue;
+            }
+            let kit = u32::from_le_bytes(preset[8..12].try_into().unwrap());
+            let id = u32::from_le_bytes(preset[..4].try_into().unwrap());
+            if kit == 0 || id == 0 || !presets.insert(id) {
+                return None;
+            }
+            kits.insert(kit);
+        }
     }
-    found
+    if presets.is_empty() || !presets.is_disjoint(&kits) {
+        return None;
+    }
+    presets.extend(kits);
+    Some(presets)
 }
 
 /// Makes one vehicle list of the one in `files` and the `others`, in start order: its entry says the new file, which
@@ -500,7 +532,10 @@ mod tests {
             }
             let mut info = vec![0u8; 96 + 0x90];
             info[16..20].copy_from_slice(b"0DRP");
-            for (offset, word) in [(20, 122), (32, 1), (56, 0x5000_0050), (76, 1), (84, 0x90), (88, 0x5000_0060), (104, 10), (108, joaat(id))] {
+            for (offset, word) in [
+                (20, 122), (32, 1), (56, 0x5000_0050), (76, 1), (84, 0x90), (88, 0x5000_0060),
+                (96, joaat(&format!("{id}_preset"))), (104, joaat(&format!("{id}_kit"))), (108, joaat(id))
+            ] {
                 info[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
             }
             fs::write(addon.join(format!("{id}_vehicleinfo.zmt")), info).unwrap();
@@ -542,6 +577,13 @@ mod tests {
         assert!(build(&resources[..2], limits).1.contains("already registered"));
         fs::write(&path, &original).unwrap();
         let folder = a.dir.join("stream/pack/addon");
+        let definition = folder.join("new-sedan_vehicleinfo.zmt");
+        let mut collision = fs::read(&definition).unwrap();
+        collision[104..108].copy_from_slice(&joaat("new-coupe_kit").to_le_bytes());
+        fs::write(&definition, collision).unwrap();
+        let (conflict, log) = build(&resources, limits);
+        assert!(log.contains("reuses a kit or preset"), "{log}");
+        assert_eq!(conflict.revision, build(&resources[..2], limits).0.revision);
         fs::copy(b.dir.join("stream/pack/addon/new-coupe_vehicleinfo.zmt"), folder.join("new-sedan_vehicleinfo.zmt")).unwrap();
         assert!(build(&resources[..2], limits).1.contains("lacks the declared model"));
         fs::remove_file(folder.join("new-sedan_hi.zft")).unwrap();
