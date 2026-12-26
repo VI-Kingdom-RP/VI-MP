@@ -960,6 +960,8 @@ struct Entity {
     culling_radius: Option<f32>,
     /// A player's: the fight it is in, as the others are told of it.
     fight: combat::Fight,
+    /// A shared person's: its shots passed on (`combat::judge_shot`).
+    shots: combat::Bucket,
 }
 
 impl Entity {
@@ -990,6 +992,7 @@ impl Entity {
             bucket: entities::DEFAULT_BUCKET,
             culling_radius: None,
             fight: combat::Fight::default(),
+            shots: combat::Bucket::new(combat::SHOT_BURST),
         }
     }
 }
@@ -3107,6 +3110,9 @@ impl Core {
                             return;
                         }
                     }
+                    if event == EVENT_SHOOT && net != id && !self.person_shot_passes(net, &data) {
+                        return;
+                    }
                     if event == vimp_proto::EVENT_MELEE && !self.blow_passes(id, net, &data) {
                         return;
                     }
@@ -3860,6 +3866,18 @@ impl Core {
             Some(shooter) => combat::judge_shot(read_shot(data), at, &mut shooter.shots, now),
             None => false,
         };
+        let counter = if passes { &mut self.combat.shots_relayed } else { &mut self.combat.shots_dropped };
+        *counter += 1;
+        passes
+    }
+
+    /// Whether the SHOOT `data` of the shared person `net` goes on: within the limits of a player's.
+    fn person_shot_passes(&mut self, net: u16, data: &[u8]) -> bool {
+        let now = self.now;
+        let passes = self.entities.get_mut(&net).is_some_and(|e| {
+            let at = e.pose.as_ref().map(|(_, p)| p.pos);
+            e.kind == ENTITY_PED && !e.dead && combat::judge_shot(read_shot(data), at, &mut e.shots, now)
+        });
         let counter = if passes { &mut self.combat.shots_relayed } else { &mut self.combat.shots_dropped };
         *counter += 1;
         passes

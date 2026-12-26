@@ -213,7 +213,7 @@ communication is not covered.
 | Id | `server.cfg` convar | Default | 60 s log prefix | In-game test |
 | --- | --- | --- | --- | --- |
 | S17/S20/S21 | always on | on | `crime:` | Gain wanted stars (`NODE_WANTED`): the others see as many on your name tag, one more as you get it, and none at once when you lose the police or die. Trigger car alarm / robbery / register loot; late joiner sees state, double-loot blocked |
-| S18/S19 | always on | on | `npcs:` | Armed/police NPCs show weapon and shots |
+| S18/S19/N9 | `set vimp_worldsync on` | off | `npcs:`, `shot:` | A provokes an armed person on a street B also sees: in B's game the copy raises its weapon and fires at who it fights, with flash and sound. Note whether B, standing in the line of fire, loses health |
 
 ## D1 — Vehicle tuning
 

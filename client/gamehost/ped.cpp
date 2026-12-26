@@ -65,6 +65,11 @@ bool say(EntityRef p, std::uint32_t unfinished_context) {
     return AUDIO::PLAY_PED_AMBIENT_SPEECH_NATIVE(Ped{p.first, p.second}, reinterpret_cast<Any>(&a)) != FALSE;
 }
 
+
+EntityRef current_target(EntityRef ped) {
+    const auto t = PED::GET_CURRENT_TARGET_FOR_PED({ped.first, ped.second});
+    return {t.a, t.b};
+}
 EntityRef local_ped() {
     const auto p = PLAYER::PLAYER_PED_ID();
     return {p.a, p.b};

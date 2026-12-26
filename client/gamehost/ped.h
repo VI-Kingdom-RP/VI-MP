@@ -21,6 +21,8 @@ bool ambient_speech(EntityRef ped);
 // Has it say a line of a context, in its own voice, as the game would; the context as `speech::unfinished` gives it.
 // False: it does not (its voice has none, it is dead, it is saying that already).
 bool say(EntityRef ped, std::uint32_t unfinished_context);
+// Whom it fights, as the game has it; {0, 0}: nobody.
+EntityRef current_target(EntityRef ped);
 EntityRef local_ped();
 std::int32_t local_player_index();
 // Sweat on its skin and clothes, 0 to 1.

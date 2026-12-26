@@ -5537,6 +5537,54 @@ fn a_street_cars_look_reaches_everyone_and_its_hits_its_owner() {
         around(&mut w, 1000);
         assert!(w.cl[a].blobs.contains(&(blob::KIND_VEH_HIT, blob::veh_hit(car, 0b100, 0))), "{:?}", w.core.log);
     }
+
+/// N9: the shots of a person A's game shares reach B, at a player's rate at most, and not one nobody could fire.
+#[test]
+fn a_shared_persons_shots_reach_the_others_within_limits() {
+    use vimp_proto::{blob, shot, ENTITY_PED, ENTITY_VEHICLE, EVENT_SHOOT};
+    let mut w = World::new(Conditions::PERFECT, 49);
+    w.core.cfg.worldsync = true;
+    let (a, b) = (w.add("Ana"), w.add("Bea"));
+    let around = |w: &mut World, ms: u64| {
+        w.run(ms, |w| {
+            w.walk(a, at(0.0));
+            w.walk(b, at(5.0));
+            if w.now % 100 == 0 {
+                let l = w.local(a);
+                for net in w.cl[a].mine.values().copied().collect::<Vec<_>>() {
+                    w.cl[a].send_move(net, at(2.0), l);
+                }
+            }
+        })
+    };
+    around(&mut w, 1000);
+    for i in [a, b] {
+        w.cl[i].send_blob(blob::KIND_HELLO_NPCS, &[]);
+    }
+    around(&mut w, 1000);
+    w.cl[a].claim(0x1000, ENTITY_PED);
+    w.cl[a].claim(1, ENTITY_VEHICLE);
+    around(&mut w, 1000);
+    let (person, car) = (w.cl[a].mine[&0x1000], w.cl[a].mine[&1]);
+    let fire = |w: &mut World, net: u16, to: [f32; 3]| {
+        let l = w.local(a);
+        w.cl[a].event(net, EVENT_SHOOT, shot(to), l);
+        around(w, 200);
+    };
+    let seen = |w: &World, net: u16| w.cl[b].events.iter().filter(|e| e.0 == net && e.2 == EVENT_SHOOT).count();
+    fire(&mut w, person, [30.0, 0.0, 1.0]);
+    assert_eq!(seen(&w, person), 1);
+    fire(&mut w, person, [f32::NAN, 0.0, 0.0]);
+    fire(&mut w, person, [9000.0, 0.0, 0.0]);
+    fire(&mut w, car, [30.0, 0.0, 1.0]);
+    assert_eq!((seen(&w, person), seen(&w, car)), (1, 0), "not a point, too far, and a car fires nothing");
+    for _ in 0..200 {
+        let l = w.local(a);
+        w.cl[a].event(person, EVENT_SHOOT, shot([30.0, 0.0, 1.0]), l);
+    }
+    around(&mut w, 2000);
+    let n = seen(&w, person);
+    assert!((30..=80).contains(&n), "{n} of 200 at once");
 }
 
 /// D16: who joins hears a car's alarm that has just begun, not one that ended, began long ago or was a car's that is gone.
