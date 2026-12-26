@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use vimp_proto::client::Client;
 use vimp_proto::{
-    read_controls, read_emote, read_emote_how, read_explosion, read_health, read_melee, read_motion, read_projectile, read_shot, read_vehicle, read_weapon,
+    read_controls, read_emote, read_emote_how, read_explosion, read_health, read_melee, read_motion, read_projectile, read_shot, read_speech, read_vehicle, read_weapon,
     Pose, ENTITY_VEHICLE, EVENT_ENTER_VEHICLE, EVENT_EXPLOSION, EVENT_JUMP, EVENT_LEAVE_VEHICLE, EVENT_MELEE, EVENT_PROJECTILE,
-    EVENT_RELOAD, EVENT_SHOOT, EVENT_TELEPORT, F_CLIMB, F_DUCK, F_FALL, F_JUMP, F_SWIM, F_VEHICLE, MB_CHUTE_OPEN, MB_DUCK,
+    EVENT_RELOAD, EVENT_SHOOT, EVENT_SPEECH, EVENT_TELEPORT, F_CLIMB, F_DUCK, F_FALL, F_JUMP, F_SWIM, F_VEHICLE, MB_CHUTE_OPEN, MB_DUCK,
     MB_ENTERING, MB_INJURED, MB_LEAVING, MOTION_CLIMB, MOTION_COVER, MOTION_DEAD, MOTION_FALL, MOTION_IDLE, MOTION_JUMP,
     MOTION_PARACHUTE, MOTION_RAGDOLL, MOTION_RUN, MOTION_SPRINT, MOTION_SWIM, MOTION_VEHICLE, MOTION_WALK, NODE_CONTROLS,
     NODE_EMOTE,
@@ -18,7 +18,7 @@ use vimp_proto::{
 };
 
 use crate::stunts::{self, KNIFE, MOVE_A, MOVE_B, PISTOL, RIFLE};
-use crate::synctest::{available_lanes, Kind, PREFIX};
+use crate::synctest::{available_lanes, Kind, JUMP_LINE, PREFIX};
 
 /// Long enough for every lane to do all it does at least once.
 pub const WATCH_MS: u64 = 55_000;
@@ -139,6 +139,11 @@ impl Watch {
                 let jumps: Vec<u32> = me.events.iter().filter(|e| e.1 == EVENT_JUMP).map(|e| e.0).collect();
                 c.want(jumps.len() >= 4, || format!("only {} jumps", jumps.len()));
                 c.want(me.states().contains(&MOTION_JUMP), || "the jump motion never comes".into());
+                if k == Kind::Jump {
+                    // Its grunt comes with each jump (W11); one of the two may be past the end of the watch.
+                    let lines = me.events.iter().filter(|e| e.1 == EVENT_SPEECH && read_speech(&e.2) == Some(JUMP_LINE)).count();
+                    c.want(lines + 1 >= jumps.len(), || format!("{lines} grunts for {} jumps", jumps.len()));
+                }
                 let ground = me.ground();
                 for t in &jumps {
                     let air: Vec<&Pose> = me.poses.range(*t..t + 700).map(|p| p.1).collect();
@@ -679,7 +684,8 @@ impl Check {
 
     fn gets_in_and_out(&mut self, me: &Seen) {
         let (inn, out) = (me.count(EVENT_ENTER_VEHICLE), me.count(EVENT_LEAVE_VEHICLE));
-        self.want(inn >= 2 && out >= 1 && inn.abs_diff(out) <= 1, || format!("gets in {inn} times and out {out}"));
+        // The watch begins anywhere in its round, so it may see one more getting out than in as well as one less.
+        self.want(inn >= 1 && out >= 1 && inn + out >= 3 && inn.abs_diff(out) <= 1, || format!("gets in {inn} times and out {out}"));
         self.want(me.bits() & MB_LEAVING != 0, || "never says it is getting out".into());
         self.want(me.values(NODE_VEHICLE, read_vehicle).iter().any(|v| v.1 .0 == 0), || "never on foot again".into());
     }

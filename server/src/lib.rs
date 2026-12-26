@@ -166,6 +166,9 @@ pub const VEH_HITS_PER_S: u32 = 8;
 /// VEH_DOORS_REACH metres of its last pose (a client tells it from 10 m), at most VEH_DOORS_PER_S a second.
 pub const VEH_DOORS_REACH: f32 = 15.0;
 pub const VEH_DOORS_PER_S: u32 = 8;
+/// The lines (EVENT_SPEECH) a client tells of its player and of the people it shares: a game tells 9 a second at most.
+pub const SPEECH_RATE: f64 = 10.0;
+pub const SPEECH_BURST: f64 = 20.0;
 /// What a client may write to its own state bag (KIND_STATE): the key, the packed value, and how often (a token
 /// bucket: STATE_RATE a second, STATE_BURST at once). Each write is rebroadcast to every client.
 pub const STATE_MAX_KEY: usize = 128;
@@ -534,6 +537,8 @@ struct Player {
     world: bool,
     /// Its EXPLOSION events, rate limited (`world`).
     explosions: combat::Bucket,
+    /// The lines its ped and the people it shares say (EVENT_SPEECH), rate limited (SPEECH_RATE).
+    speech: combat::Bucket,
     /// Its KIND_STATE writes, rate limited (STATE_RATE).
     state_writes: combat::Bucket,
     /// It said it shares the game's own people (HELLO_NPCS) and was answered: it may claim ENTITY_PED entities.
@@ -2893,6 +2898,7 @@ impl Core {
                 props_held: false,
                 world: false,
                 explosions: combat::Bucket::new(world::EXPLOSION_BURST),
+                speech: combat::Bucket::new(SPEECH_BURST),
                 state_writes: combat::Bucket::new(STATE_BURST),
                 npcs: false,
                 bucket: entities::DEFAULT_BUCKET,
@@ -3122,6 +3128,14 @@ impl Core {
                         let now = self.now;
                         let fair = self.players.get_mut(&id).is_some_and(|p| p.explosions.take(now, world::EXPLOSION_RATE, world::EXPLOSION_BURST));
                         if net != id || !fair || vimp_proto::read_projectile(&data).is_none() {
+                            return;
+                        }
+                    }
+                    if event == vimp_proto::EVENT_SPEECH {
+                        let now = self.now;
+                        if vimp_proto::read_speech(&data).is_none()
+                            || !self.players.get_mut(&id).is_some_and(|p| p.speech.take(now, SPEECH_RATE, SPEECH_BURST))
+                        {
                             return;
                         }
                     }

@@ -262,6 +262,15 @@ communication is not covered.
 | F13 | always on | on | `cover:` | Take cover behind a wall and a car, move along it, aim and shoot from it, leave it: the copy takes cover where you did, comes up with its weapon while you aim or fire (`cover: ... aims from cover ...: its copy comes up`) and goes back down after. `cover:` says whether your own cover ran task 413 and whether the copy's took |
 | L11 | always on | on | `voice: player N talks` | With the `voice` resource, two players face each other and one talks: the other sees the copy's mouth move while the voice is heard, and stop when it ends. Talk again with the copy respawned (die, rejoin). A `facial mood faulted` line means it turned itself off |
 
+### Lines a player says (W11, N11)
+
+With A and B within 20 m of each other:
+
+1. A jumps, climbs a wall and takes a car from its driver: B hears A's copy grunt or speak at each, in the voice of its
+   model, and once, not twice. `vimp.log` of B has a `speech: player ... says context` line for each.
+2. A walks 60 m away and does it again: B hears nothing.
+3. With shared people (`vimp_worldsync` on), B hears the ones A's game runs talk as they pass.
+
 ### Vehicle deformation (D11)
 
 1. Connect A and B without a damage or garage resource. Drive a car so it has a network ID. Park a second

@@ -1045,3 +1045,9 @@ Optional `SNAPSHOT` tail `SNAP_ACK` (`u8 2`, `u32 upto`, `u32 mask`) rides after
   at the moment of its pose that moved more than 8 m from the one before faster than 60 m/s, or after a pause of a
   second, on foot. A receiver draws no way between the two poses (the one before until that moment, then the one
   after) and places the copy there once its timeline reaches it. A side that does not know it plays it as nothing.
+- `EVENT_SPEECH` (11, after 0.3.9): `u32` the joaat of the context of a line (`JUMP`, `JACK_CAR`...) a player's ped, or
+  a shared person, begins to say by itself (ambient speech; a mission's lines are not told). The owner tells at most 5 a
+  second of its player's and 4 of all its people's; the server passes on 10 a second from one client (20 at once) and
+  drops one with no context. The receiver has the copy say a line of that context in its own voice
+  (`PLAY_PED_AMBIENT_SPEECH_NATIVE`), if it is within 60 m, not saying something already and at most 0.7 s late. Which
+  recording is picked may differ between games. A side that does not know it plays it as nothing.

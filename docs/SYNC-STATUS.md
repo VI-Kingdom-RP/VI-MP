@@ -165,7 +165,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | N8 | An NPC in a vehicle (driver, passenger) | Off | | 75 |
 | N9 | Armed NPCs, gang fights, NPCs shooting | Off | | 75 |
 | N10 | Police on foot chasing or arresting | Off | | 75 |
-| N11 | NPCs talking (ambient lines) | Missing | | 0 |
+| N11 | NPCs talking (ambient lines) | Untested | As W11, for the people a game shares: at most 4 lines a second in all. Not yet heard in the game, and not measured with bots | 40 |
 | N12 | Animals (dogs, birds, alligators...) | Partial | Only when they come as people | 30 |
 | N13 | Shopkeepers, robbery victims | Off | | 75 |
 | N14 | An NPC fights a player hand to hand | Partial | | 40 |
@@ -197,7 +197,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | W8 | Pickups (money, health, ammo, weapons on the map) | Partial | Only dropped weapons | 40 |
 | W9 | Time of day and weather | Done | Set by the server | 100 |
 | W10 | Blood, bullet holes, tyre marks | Partial | Bullet impacts only | 40 |
-| W11 | A player's sounds (whistle, shout, alarm) | Partial | First step: a player's game logs each line its ped says (its speech context, #327), to learn from real play which ones to send | 20 |
+| W11 | A player's sounds (whistle, shout, alarm) | Untested | What a player's ped says by itself (a grunt at a jump or a climb, a cough, a word when it takes a car) is told, and its copy says a line of the same kind in its own voice, up to 60 m away (event SPEECH). Each game picks the recording, so the words can differ. Measured with bots; not yet heard in the game. A mission's lines are not told | 50 |
 | W12 | Shops, ATMs, robbed tills | Untested | | 75 |
 | W13 | Entities made by scripts (props, cars, people from resources) | Untested | Cars and people. The props of a resource's map file are placed by every game, from the same file (#176); a prop a script makes with `CreateObject` and `isNetwork` true is now in every game near it, moves with it and goes with it (#563): with bots it was there 0.05 s after at 40 ms of ping and 0.2 s after at 200 ms, and within 0.3 s for who joined later. One attached to a player, a person or a car goes with them (L3, #566). Not yet checked in the game | 70 |
 
