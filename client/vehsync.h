@@ -112,6 +112,7 @@ struct Copy {
     uint64_t indicatorsAt = 0;  // when the copy's indicators were last set
     vehstate::RadioWatch radio;  // D9
     uint16_t loose = 0;  // D11: the parts taken off it here as its owner's
+    uint8_t rolled = 0;  // D12: its windows that are only rolled down
     // C12: windows and tyres broken here that we told its owner of (KIND_VEH_HIT), and when we last looked.
     uint8_t toldWindows = 0, toldTyres = 0;
     uint64_t hitScanAt = 0;
@@ -329,6 +330,26 @@ bool askParts(Vehicle v, uint8_t (&b)[vehstate::kParts], uint8_t doorsWere) {
     }
 }
 
+// The windows of `gone`, just read, that are only rolled down (vehstate::rolledDown). A query that fails: broken, as before.
+uint8_t readRolled(Vehicle v, uint8_t gone, uint8_t wasGone, uint8_t wasRolled) {
+    if (!gone) return 0;
+    __try {
+        return vehstate::rolledDown(gone, wasGone, wasRolled, vimp::gamehost::vehicle_glass_whole({v.a, v.b}));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+bool rollWindows(Vehicle v, uint8_t mask, bool down) {
+    __try {
+        for (int i = 0; i < 6; ++i)
+            if (mask & (1 << i)) vimp::gamehost::roll_vehicle_window({v.a, v.b}, i, down);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 bool readParts(Vehicle v, uint8_t (&b)[vehstate::kParts], uint8_t doorsWere = 0) {
     if (g_partsBroken) return false;
     if (askParts(v, b, doorsWere)) return true;
@@ -340,9 +361,9 @@ bool readParts(Vehicle v, uint8_t (&b)[vehstate::kParts], uint8_t doorsWere = 0)
 // What differs between `have` and `want` is put on `v`. Returns the calls made, -1 when one failed. `made`: the copy was
 // just made, so a door it lacks was lost before, elsewhere.
 // smash: a window broken now breaks (SMASH_VEHICLE_WINDOW, its glass falls) and is added to `smashed`; else it is
-// removed (REMOVE_VEHICLE_WINDOW), as on a copy just made.
+// removed (REMOVE_VEHICLE_WINDOW), as on a copy just made. rolled: the windows that are only down at its owner's.
 int putParts(Vehicle v, const uint8_t (&have0)[vehstate::kParts], const uint8_t (&want)[vehstate::kParts], bool made,
-             bool smash, uint8_t& smashed, uint8_t& fell) {
+             bool smash, uint8_t rolled, uint8_t& smashed, uint8_t& fell) {
     __try {
         uint8_t have[vehstate::kParts];
         std::memcpy(have, have0, sizeof have);
@@ -383,7 +404,9 @@ int putParts(Vehicle v, const uint8_t (&have0)[vehstate::kParts], const uint8_t 
                 ++calls;
             }
             if ((want[vehstate::kWindows] & bit) && !(have[vehstate::kWindows] & bit)) {
-                if (smash) {
+                if (rolled & bit) {
+                    vimp::gamehost::roll_vehicle_window({v.a, v.b}, i, true);
+                } else if (smash) {
                     // SMASH_VEHICLE_WINDOW (natives batch 1: OpenRage "model-verified"; its handler, rva 0x04A95660,
                     // reads the vehicle and the window index as REMOVE_VEHICLE_WINDOW's does and calls the game's
                     // damage on that window's part).
@@ -1060,7 +1083,10 @@ void ours(Ped me, uint64_t now) {
         // A car handed to us keeps the preset it came with: our copy of it may not have taken it.
         if (!restoring && readPreset(mv.veh, preset) && preset && !(mv.handed && st.preset)) st.preset = preset;
         uint8_t parts[vehstate::kParts];
-        if (!restoring && readParts(mv.veh, parts, st.parts[vehstate::kDoorsOpen])) std::memcpy(st.parts, parts, sizeof st.parts);
+        if (!restoring && readParts(mv.veh, parts, st.parts[vehstate::kDoorsOpen])) {
+            st.rolled = readRolled(mv.veh, parts[vehstate::kWindows], st.parts[vehstate::kWindows], st.rolled);
+            std::memcpy(st.parts, parts, sizeof st.parts);
+        }
         bool burning = false;
         askBurnout(mv.veh, burning);
         st.flags = burning ? vehstate::kBurnout : 0;
@@ -1323,6 +1349,7 @@ void repairAndBreak(Ped me, uint16_t net, Copy& c, const vehstate::State& want, 
         if (!c.haveRead) {
             if (!readParts(c.v, c.have.parts)) return;
             c.haveRead = true;
+            c.rolled = readRolled(c.v, c.have.parts[vehstate::kWindows], 0, 0);
             c.loose = 0;  // looked at again, each on the vehicle itself
         }
         if (now >= c.busyUntil && vehstate::looseRepair(c.loose, want)) {
@@ -1353,6 +1380,12 @@ void repairAndBreak(Ped me, uint16_t net, Copy& c, const vehstate::State& want, 
             c.tyreCheckAt = n > 0 && ++c.tyreTries < 6 ? now + 700 : 0;
             if (n > 0) logf("veh state: vehicle %u: %d tyres had not burst: asked again (%d)", net, n, c.tyreTries);
         }
+        // Rolled up again: only that, no repair.
+        if (const uint8_t up = static_cast<uint8_t>(c.rolled & ~want.parts[vehstate::kWindows])) {
+            c.rolled &= static_cast<uint8_t>(~up);
+            c.have.parts[vehstate::kWindows] &= static_cast<uint8_t>(~up);
+            if (rollWindows(c.v, up, false)) logf("veh state: vehicle %u: windows 0x%02X rolled up", net, up);
+        }
         uint8_t to[vehstate::kParts];
         std::memcpy(to, want.parts, sizeof to);
         bool busy = now < c.busyUntil;
@@ -1366,7 +1399,7 @@ void repairAndBreak(Ped me, uint16_t net, Copy& c, const vehstate::State& want, 
             const bool smash = vehstate::smashLive(now - c.since) && !g_noSmash.count(modelOf(c.v));
             const bool engineSet = repaired || std::abs(to[vehstate::kEngine] - c.have.parts[vehstate::kEngine]) >= 8;
             if (engineSet && g_srvVehHits && !g_hurtBroken) lookHurt(me, c);  // what we shot off it since the last look
-            int calls = putParts(c.v, c.have.parts, to, !c.partsSettled, smash, smashed, c.doorsFell);
+            int calls = putParts(c.v, c.have.parts, to, !c.partsSettled, smash, want.rolled, smashed, c.doorsFell);
             if (calls < 0) {
                 g_partsBroken = true;
                 logf("veh state: parts off: a vehicle setter failed (guarded)");
@@ -1380,6 +1413,9 @@ void repairAndBreak(Ped me, uint16_t net, Copy& c, const vehstate::State& want, 
                 c.tyreCheckAt = now + 500;
                 c.tyreTries = 0;
             }
+            const uint8_t down = want.rolled & to[vehstate::kWindows] & (repaired ? 0xFF : ~c.have.parts[vehstate::kWindows]);
+            c.rolled = static_cast<uint8_t>((repaired ? 0 : c.rolled) | down);
+            if (down) logf("veh state: vehicle %u: windows 0x%02X rolled down", net, down);
             if (engineSet) c.engineHurt.put(to[vehstate::kEngine]);
             if (repaired) c.tankHurt.put(250);
             if (repaired) {

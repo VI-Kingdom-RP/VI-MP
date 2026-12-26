@@ -20,7 +20,7 @@ Everything below is checked against the source; file references are to this repo
 | `vimp.exe ingame` | `vimp.asi`, the first time you press F2 in the game | off the screen | the launcher's own page, drawn in the game ([below](#the-launchers-page-in-the-game)); it ends with the game (`cli/src/ingame.rs`, `client/launcherpage.cpp`) |
 | `vimp.exe servers --public --tsv` | `vimp.asi`, inside the game (F2 > Servers) | no | reads the public list and asks each server for players and ping, prints them and exits (`cli/src/main.rs`, `client/lobby.h`) |
 | `vimp.exe play <server> --after-pid <game>` | `vimp.asi`, when you pick a server in F2 | no | waits for that game to close, then starts it again on the server, as Connect does |
-| `vimp.exe nui` | `vimp.asi`, inside the game | a transparent page over the game | shows a server resource's HTML page (Chromium from `nui-cef\`, or WebView2), talking to the game over a local-only socket (`cli/src/nui.rs`, `client/nui.cpp`) |
+| `vimp.exe nui` | `vimp.asi`, inside the game | a transparent page over the game | shows a server resource's HTML page (Chromium from `nui-cef\`, or WebView2), talking to the game over a local-only socket (`cli/src/nui.rs`, `client/nui.cpp`). Once the game has ended it tells the server the player left (`cli/src/goodbye.rs`) |
 | `vimp-server.exe` | the window's Host server screen, `vimp host`, or you | no (from the window) | the server you host; it stops when the window closes; output in `server.log` (`cli/src/window.rs`) |
 | `curl.exe`, `tar.exe` (Windows' own, from System32) | the updater | no | download a release over HTTPS and unzip it; they run for seconds (`cli/src/update.rs`) |
 
@@ -225,6 +225,12 @@ Server resources can send Lua scripts and HTML pages to the players' games, as i
   after you have seen where it goes. What you write goes to that server and is not encrypted on the way.
 - Natives called from scripts get copies of the strings they are given and only their own result buffers, and a
   native that returns text is read only from readable memory.
+- **Some natives are kept from resources**, in any language (`kKeptFromScripts`, `client/scripts.cpp`): saving the
+  story's game, writing its statistics, marking it as cheated, saving photos to the player's disk, the game's own crash
+  and network-failure calls, its report menu and its settings from the cloud. The call does nothing, gives nothing, 0 or
+  false, and the log says so once.
+- The Lua of every resource together holds at most 1 GB, as its JavaScript does. Past it a script gets Lua's "not enough
+  memory" error, and the player's PC keeps its own.
 - A client resource can [take a photo of the game frame](CLIENT-API.md#game-frame-capture) without opening a
   page or asking for confirmation. It can include game HUD text and other content already rendered into the
   game. The API does not capture the desktop or upload anything by itself. A resource can forward the image
@@ -270,7 +276,29 @@ What a server's client files look like on the way and in the cache (`proto/src/s
   that player, in VI:MP or in FiveM. What must stay secret belongs in server scripts, which are never sent.
 - A client older than `HELLO_SEAL` is still sent the file key in the clear, as before.
 
-Pages run in Chromium (CEF, in its sandbox) or, while that is not installed, in WebView2. `cli/src/nui.rs` also checks resource names and page paths. Even so, only join
+Pages run in Chromium (CEF, in its sandbox) or, while that is not installed, in WebView2. `cli/src/nui.rs` also checks
+resource names and page paths. A page cannot download a file to the player's disk (0.3.10-beta.2 and before could, into the
+Downloads folder, without asking): `cli/src/nui.rs` refuses it in WebView2, and CEF allows none to a client without a
+download handler, as `experiments/nui-cef/cef_host.cpp` is. The links a page hands to the player's browser are at most one
+a second and six a minute.
+
+**The player's own PC and network.** A page that reaches for a program on the player's PC or a device of their network
+(a router, a camera, a printer) waits until the player allows it in the F2 menu, for that server and that resource
+([NUI.md](NUI.md#the-players-own-network)). It covers requests, WebSockets, frames and workers. The pages of `CreateDui`
+have no player to ask and are refused. Chromium does the check (its Local Network Access, which WebView2 has turned off
+and `ASK_LOCAL_NETWORK` in `cli/src/nui.rs` turns on), so a WebView2 too old to have it does not ask. WebView2 158 holds the
+request and never asks: nothing gets out, and the page waits until the player's WebView2 updates itself (159 asks). The switch is not
+documented by Microsoft: `cli/tests/nui_network.rs` fails if a new WebView2 stops asking.
+In CEF nobody is asked: `cef_host.cpp` refuses every permission prompt, this one included; it has no test of its own yet. On a server that is itself on
+the player's PC or network nobody is asked in WebView2, as its pages fetch from it. A DUI may not open such an address either, but
+one sent to a site whose name leads there, or that is redirected there, still sends that one request.
+
+**A script that never ends** is stopped after 10 seconds, in every language: JavaScript (`client/js.cpp`), C#
+(`client/cs_link.h`) and Lua (`client/script_watch.h`). In Lua the coroutine that did it ends with an error in the log and
+the rest of the resource goes on. Not stopped: a single library call that does not come back (a hostile
+string pattern) and a loop inside a `__gc` metamethod. Those freeze the game until the player closes it.
+
+What a page can still do is send requests to any address of the Internet, as any web page. Even so, only join
 servers you trust, as with any game that runs server-provided scripts. Server-side resources are code the server's
 owner chose to run, with the server's rights.
 

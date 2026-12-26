@@ -45,7 +45,9 @@
 #include "gamehost/runtime.h"
 #include "gamehost/spawn.h"
 #include "gamehost/vehicle.h"
+#include "gamehost/doors.h"
 #include "gamehost/entities.h"
+#include "gamehost/effects.h"
 #include "gamehost/host.h"
 #include "gamehost/renderer.h"
 // Keep SDK value types at existing call sites while GameHost owns the backend.
@@ -137,6 +139,9 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "speclists.h"
 #include "stun.h"
 #include "emote.h"
+#include "onecopy.h"
+#include "effects.h"
+#include "unseen.h"
 #include "blast.h"
 #include "moved.h"
 #include "aim.h"
@@ -427,6 +432,14 @@ void step(Ped me, uint64_t weapon, uint64_t now);
 void hello();
 }  // namespace gearsync
 struct ArmsUp { bool on = false; int tries = 0; uint64_t next = 0; };  // hands up: the clip on a ped
+struct Remote;
+namespace unseensync {  // unseensync.h, after emotesync.h; ui.h's name tags and blips.h read hidden
+bool hidden(uint16_t id);
+bool onNode(uint16_t from, uint8_t node, uint16_t version, const std::vector<uint8_t>& d);
+void apply(uint16_t id, Remote& rm);
+void forget(uint16_t id);
+void hello();
+}  // namespace unseensync
 namespace emotesync {  // emotesync.h, after gearsync.h
 void arms(Ped p, ArmsUp& a, bool up, uint64_t now);
 bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
@@ -434,6 +447,13 @@ void step(Ped me, uint64_t now);
 void forget(uint16_t id);
 void hello();
 }  // namespace emotesync
+namespace effectsync {  // effectsync.h, after emotesync.h
+bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
+void onEvent(const std::vector<uint8_t>& d, uint64_t now);
+void step(uint64_t now);
+void forget(uint16_t id);
+void hello();
+}  // namespace effectsync
 namespace lookat {  // lookat.h, after gearsync.h
 bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
 void hello();
@@ -442,6 +462,10 @@ namespace movedsync {  // movedsync.h, after trafficsync.h
 bool onBlob(uint8_t kind, const std::vector<uint8_t>& b, uint64_t now);
 void reset();
 }  // namespace movedsync
+namespace doorsync {  // doorsync.h, after movedsync.h
+bool onBlob(uint8_t kind, const std::vector<uint8_t>& b, uint64_t now);
+void reset();
+}  // namespace doorsync
 namespace grimesync {  // grimesync.h, after lookat.h
 bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
 void hello();
@@ -458,6 +482,13 @@ bool follow(uint16_t id, Ped ped, bool inVehicle, uint64_t now);
 void step(Ped me, uint64_t now);
 void hello();
 }  // namespace ridesync
+struct Remote;
+namespace heldbysync {  // heldbysync.h, after ridesync.h
+bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
+bool follow(uint16_t id, Remote& rm, uint64_t now);
+void step(const Ped& me, uint64_t now);
+void hello();
+}  // namespace heldbysync
 namespace indoorsync {  // indoorsync.h, after ridesync.h
 bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
 void step(Ped me, uint64_t now);
@@ -1534,6 +1565,12 @@ struct Remote : anim::CopyFight {
     Ped blipPed;
 };
 
+// AIRCRAFT (docs/PROTOCOL.md; its first two bytes are not read by anyone), and how far away its copies are drawn:
+// vimp_aircraft_range's largest and its 50 m more.
+constexpr uint8_t NODE_FLIES = 18;
+constexpr uint8_t kAircraftFlies = 1;
+constexpr int kAircraftDrawM = 2500;
+
 // Our own vehicles: one we drive (or drove) gets a network id from the server and we send its pose.
 struct MyVehicle {
     Vehicle veh;
@@ -1550,6 +1587,9 @@ struct MyVehicle {
     uint64_t parkAsked = 0;  // when we told the server we leave it parked (KIND_PARK); 0: not yet
     bool deleted = false;    // a script of the server's deleted it (GONE for one of ours): goes at the next step
     uint64_t unnamedAt = 0;  // connected and still without an entity since then, or since we last claimed it again
+    uint64_t fliesOf = 0;    // the model `flies` was asked of
+    bool flies = false;      // a plane or a helicopter
+    uint16_t fliesSaid = 0;  // the number the server was told so for (NODE_AIRCRAFT)
 };
 std::map<uint16_t, MyVehicle> g_myVehicles;  // by our own number for it (the CLAIM's local)
 // The mirror's copy of our vehicle `local`.
@@ -2762,6 +2802,8 @@ void onItem(const Item& it, uint64_t now) {
         platesync::forget(it.net);
         pedactivity::forget(it.net);
         emotesync::forget(it.net);
+        effectsync::forget(it.net);
+        unseensync::forget(it.net);
         trafficsync::forget(it.net);
         polishsync::forget(it.net);
         crimesync::forget(it.net);
@@ -2841,6 +2883,8 @@ void onItem(const Item& it, uint64_t now) {
         carry::forgetCarrier(it.net);  // even when GONE and a new ENTITY arrive in the same frame
         pedactivity::forget(it.net);
         emotesync::forget(it.net);
+        effectsync::forget(it.net);
+        unseensync::forget(it.net);
         trafficsync::forget(it.net);
         polishsync::forget(it.net);
         crimesync::forget(it.net);
@@ -2916,7 +2960,10 @@ void onItem(const Item& it, uint64_t now) {
         if (grimesync::onNode(it.net, it.node, it.data)) break; // GRIME (grime.h)
         if (typingsync::onNode(it.net, it.node, it.data)) break; // TYPING (typing.h)
         if (ridesync::onNode(it.net, it.node, it.data)) break;   // RIDE (ride.h)
+        if (heldbysync::onNode(it.net, it.node, it.data)) break; // HELD (heldby.h)
         if (emotesync::onNode(it.net, it.node, it.data)) break;  // EMOTE (emote.h)
+        if (effectsync::onNode(it.net, it.node, it.data)) break;  // EFFECTS (effects.h)
+        if (unseensync::onNode(it.net, it.node, it.version, it.data)) break; // UNSEEN (unseen.h)
         if (indoorsync::onNode(it.net, it.node, it.data)) break; // INDOORS (indoors.h)
         if (towsync::onNode(it.net, it.node, it.version, it.data)) break;    // TOW (tow.h)
         if (fuelsync::onNode(it.net, it.node, it.version, it.data, now)) break;  // FUEL (fuel.h)
@@ -3024,6 +3071,8 @@ void onItem(const Item& it, uint64_t now) {
             }
             else if (movedsync::onBlob(it.blobKind, body, now)) {
             }
+            else if (doorsync::onBlob(it.blobKind, body, now)) {
+            }
             else if (propsync::onBlob(it.blobKind, body, now)) {
             }
             else if (trafficsync::onBlob(it.blobKind, body)) {
@@ -3041,6 +3090,10 @@ void onItem(const Item& it, uint64_t now) {
         if (it.event == 7) {  // EVENT_EXPLOSION: shown at once, with or without a copy of whoever told it
             boom::play(it.net, it.data, now);
             polishsync::onBoom(it.data);  // a thrown projectile's stand-in near it ends (C9, C10)
+            break;
+        }
+        if (it.event == effects::EVENT_EFFECT) {
+            effectsync::onEvent(it.data, now);
             break;
         }
         // EVENT_PROJECTILE (S30) at once. EVENT_RELOAD (S22) goes on its player's timeline like a shot, so its copy
@@ -3482,6 +3535,7 @@ void onDatagram(const uint8_t* b, size_t n, uint64_t now) {
             wsync::hello();                      // KIND_HELLO_WORLD: the server's clock and weather
             objsync::hello();                    // KIND_HELLO_OBJECTS (S4)
             movedsync::reset();                  // ... which says OBJ_MOVED too (W6)
+            doorsync::reset();                   // ... and DOOR (W7)
             propsync::hello();                   // KIND_HELLO_PROPS: props of scripts, for everyone (W13)
             pedactivity::reset();                // S5
             trafficsync::hello();                // KIND_HELLO_TRAFFIC (S13-S16)
@@ -3493,7 +3547,10 @@ void onDatagram(const uint8_t* b, size_t n, uint64_t now) {
             grimesync::hello();
             typingsync::hello();
             ridesync::hello();
+            heldbysync::hello();
             emotesync::hello();
+            effectsync::hello();
+            unseensync::hello();
             indoorsync::hello();
             towsync::hello();
             fuelsync::hello();
@@ -3780,10 +3837,46 @@ bool poseAt(const Remote& rm, uint32_t t, Pose& out) {
                 accel = interp::forwardAccel(rm.samples[i].second.vel, last.second.vel, back);
                 break;
             }
-            interp::carryOn(last.second.pos, last.second.vel, rate, dt, h, out.pos, out.vel, accel);
+            // Its place, velocity and turn from its last poses, not from the newest alone (interp::steady).
+            float from[3], going[3];
+            std::memcpy(from, last.second.pos, sizeof from);
+            std::memcpy(going, last.second.vel, sizeof going);
+            interp::Fix fixes[24];
+            size_t n = 0;
+            // Well tilted, its heading says little of how it turns: its Z angle does (interp::yawOf).
+            const bool leans = interp::tilted(last.second.rot);
+            const auto turnedTo = [&](const Pose& q) { return leans ? interp::yawOf(q.heading, q.rot[0], q.rot[1], q.vel) : q.heading; };
+            if (leans) {
+                out.yaw = turnedTo(last.second);
+                out.hasYaw = true;
+                rate = 0.0f;
+                for (size_t i = rm.samples.size() - 1; i-- > 0;) {
+                    const float back = static_cast<float>(tdiff(last.first, rm.samples[i].first)) / 1000.0f;
+                    if (back < 0.09f) continue;
+                    if (back < 0.5f) rate = std::remainder(out.yaw - turnedTo(rm.samples[i].second), interp::kTwoPi) / back;
+                    break;
+                }
+                if (!(std::fabs(rate) <= interp::kMaxTurnRate)) rate = 0.0f;
+            }
+            for (size_t i = rm.samples.size(); i-- > 0 && n < 24;) {
+                const float ago = static_cast<float>(tdiff(last.first, rm.samples[i].first)) / 1000.0f;
+                if (ago > interp::kSteadyS) break;
+                if (!rm.teleports.empty() && tdiff(rm.samples[i].first, rm.teleports.back()) < 0) break;
+                interp::Fix& f = fixes[n++];
+                f.ago = ago;
+                f.heading = turnedTo(rm.samples[i].second);
+                std::memcpy(f.pos, rm.samples[i].second.pos, sizeof f.pos);
+                std::memcpy(f.vel, rm.samples[i].second.vel, sizeof f.vel);
+            }
+            interp::steady(fixes, n, from, going, rate);
+            interp::carryOn(from, going, rate, dt, h, out.pos, out.vel, accel);
             float turned = rate * std::min(dt, h);
             if (std::fabs(turned) > interp::kMaxTurn) turned = turned > 0.0f ? interp::kMaxTurn : -interp::kMaxTurn;
             out.heading += turned;
+            if (leans) {
+                out.yaw += turned;
+                out.heading = interp::headingOf(out.yaw, out.rot[0], out.rot[1]);
+            }
             return true;
         }
         // NPC and other timelines keep their existing prediction. The player
@@ -3838,6 +3931,13 @@ bool poseAt(const Remote& rm, uint32_t t, Pose& out) {
                 out.rot[0] = angleLerp(a.second.rot[0], b.second.rot[0], f);
                 out.rot[1] = angleLerp(a.second.rot[1], b.second.rot[1], f);
                 for (int k = 0; k < 3 && spun; ++k) out.spin[k] = a.second.spin[k] + (b.second.spin[k] - a.second.spin[k]) * f;
+            }
+            if (rm.kind == ENTITY_VEHICLE && (interp::tilted(a.second.rot) || interp::tilted(b.second.rot))) {
+                const Pose &pa = a.second, &pb = b.second;
+                out.yaw = angleLerp(interp::yawOf(pa.heading, pa.rot[0], pa.rot[1], pa.vel),
+                                    interp::yawOf(pb.heading, pb.rot[0], pb.rot[1], pb.vel), f);
+                out.hasYaw = true;
+                out.heading = interp::headingOf(out.yaw, out.rot[0], out.rot[1]);
             }
             out.hasSpin = spun;
             out.flags = rm.kind == ENTITY_PLAYER
@@ -4822,6 +4922,8 @@ bool trySpawnVehicle(uint16_t id, Remote& rm, uint64_t now) {
     rm.ped = v;
     rm.spawned = true;
     rm.spawnedModel = model;
+    // Shown from farther than a car (vimp_aircraft_range): the game has to draw it there too.
+    if (vimp::gamehost::vehicle_model_flies(model)) vimp::gamehost::set_vehicle_draw_distance({v.a, v.b}, kAircraftDrawM);
     {
         char what[32];
         snprintf(what, sizeof what, "vehicle %u", id);
@@ -4995,7 +5097,8 @@ void driveVehicle(uint16_t id, Remote& rm, uint64_t now, const Vector3& observer
         rm.carRideH = rm.carRideH > 0.0f ? rm.carRideH * 0.9f + curAgl * 0.1f : curAgl;
     }
     if (rm.carBoat < 0) {
-        rm.carBoat = gta::invoke<BOOL>(0xA48BC4EA86630383ull, static_cast<uint32_t>(modelOf(rm.ped))) ? 1 : 0;  // IS_THIS_MODEL_A_BOAT
+        // IS_THIS_MODEL_A_BOAT, by the model's whole 64-bit key: cut to 32 bits it found no model, and no boat was one.
+        rm.carBoat = gta::invoke<BOOL>(0xA48BC4EA86630383ull, modelOf(rm.ped)) ? 1 : 0;
         rm.carBike = rm.carBoat ? std::nullopt : bikeModel(rm.spawnedModel);
     }
     bool isBoat = rm.carBoat == 1;
@@ -5097,7 +5200,9 @@ void driveVehicle(uint16_t id, Remote& rm, uint64_t now, const Vector3& observer
     // Compare the heading at the copy's current tilt while its lean catches up.
     const bool localTilt = flat || resting || riding || coast;
     float yaw = bike ? interp::bikeYaw(p.heading, localTilt ? rRot.x : p.rot[0], localTilt ? rRot.y : p.rot[1])
-                     : p.heading;
+                     : localTilt ? interp::yawOf(p.heading, rRot.x, rRot.y, nullptr)
+                     : p.hasYaw  ? p.yaw
+                                 : interp::yawOf(p.heading, p.rot[0], p.rot[1], p.vel);
     std::optional<float> impulse;
     if ((onRoad || steerBike) && rm.carHaveYaw) {
         if (!rm.carContact) rm.carContact = now;
@@ -6152,6 +6257,11 @@ void drive(uint16_t id, Remote& rm, uint64_t now, const Vector3& observer) {
     pedactivity::phoneRemote(id, rm, now);
     applyWeapon(id, rm);
     if (rm.haveMotionShown) polishsync::injuredRemote(id, rm.ped, (rm.motionShown.bits & anim::MB_INJURED) != 0);
+    // Attached by a script to someone or something: its copy too (heldby.h).
+    if (rm.kind == ENTITY_PLAYER && heldbysync::follow(id, rm, now)) {
+        playSeatedEvents(id, rm, now);
+        return;
+    }
     // On a car's roof or a pickup's bed: what it stands on takes it along (ride.h).
     if (rm.kind == ENTITY_PLAYER && ridesync::follow(id, rm.ped, rm.vehNet != 0, now)) {
         playSeatedEvents(id, rm, now);
@@ -6174,7 +6284,7 @@ void drive(uint16_t id, Remote& rm, uint64_t now, const Vector3& observer) {
         logf("player %u (%s): ped at %.1f %.1f %.1f, %.1f m from us (dz %.1f), pose %.1f %.1f %.1f, visible %d", id,
              rm.name.c_str(), cur.x, cur.y, cur.z, std::sqrt(mx * mx + my * my + mz * mz), mz, p.pos[0], p.pos[1],
              p.pos[2], (int)vis);
-        if (!vis) {
+        if (!vis && !unseensync::hidden(id)) {
             ENTITY::SET_ENTITY_VISIBLE(rm.ped, TRUE);
             ENTITY::SET_ENTITY_ALPHA(rm.ped, 255, FALSE);
         }
@@ -8761,6 +8871,10 @@ void sendStage2(Ped me, uint64_t now) {
             continue;
         }
         if (connected) claimAgain(local, mv, now);
+        if (mv.fliesOf != mv.model) {
+            mv.fliesOf = mv.model;
+            mv.flies = mv.model && vimp::gamehost::vehicle_model_flies(mv.model);
+        }
         Pose vp;
         vp.pos[0] = at.x;
         vp.pos[1] = at.y;
@@ -8780,7 +8894,9 @@ void sendStage2(Ped me, uint64_t now) {
         if (mv.prevT && now > mv.prevT) {
             float dt = static_cast<float>(now - mv.prevT) / 1000.0f;
             for (int k = 0; k < 3; ++k) vp.vel[k] = (vp.pos[k] - mv.prev[k]) / dt;
-            if (vp.vel[0] * vp.vel[0] + vp.vel[1] * vp.vel[1] > 200.f * 200.f) vp.vel[0] = vp.vel[1] = vp.vel[2] = 0;
+            // Put somewhere else. A jet flies at 190 m/s, and one frame's velocity reads up to a third more.
+            const float most = mv.flies ? 320.f : 200.f;
+            if (vp.vel[0] * vp.vel[0] + vp.vel[1] * vp.vel[1] > most * most) vp.vel[0] = vp.vel[1] = vp.vel[2] = 0;
             // Its spin: how fast pitch, roll and heading turned since the last pass (rad/s), the short way round, as
             // its velocity is measured. A turn of over 15 rad/s (2.4 a second) is the car being put somewhere, not a
             // spin: none is sent then.
@@ -8804,6 +8920,11 @@ void sendStage2(Ped me, uint64_t now) {
                 std::memcpy(d.data(), &mv.model, 8);
                 pushNode(mv.net, NODE_APPEARANCE, d);
                 mv.modelSent = true;
+            }
+            if (mv.flies && mv.fliesSaid != mv.net) {  // the server shows it from farther away
+                mv.fliesSaid = mv.net;
+                pushNode(mv.net, NODE_FLIES, {0, 0, kAircraftFlies});
+                logf("our vehicle %u: entity %u flies: said to the server", local, mv.net);
             }
             Writer w(MOVE);
             w.put<uint16_t>(mv.net);
@@ -9988,12 +10109,14 @@ void gameHudRestore() {
 uint16_t sharedVehicleNet(Vehicle v, bool& shared);
 #include "npcsync.h"
 #include "moved.h"
+#include "doors.h"
 #include "objsync.h"
 #include "pedactivity.h"
 #include "speechsync.h"
 #include "speechlog.h"
 #include "trafficsync.h"
 #include "movedsync.h"
+#include "doorsync.h"
 uint16_t sharedVehicleNet(Vehicle v, bool& shared) {
     shared = false;
     if (!v.valid()) return 0;
@@ -10114,6 +10237,7 @@ std::vector<Entity> entityPool(int type) {
 }
 
 #include "crimesync.h"
+#include "playerorders.h"
 #include "gameeventsync.h"
 #include "polishsync.h"
 #include "passenger.h"
@@ -10121,6 +10245,8 @@ std::vector<Entity> entityPool(int type) {
 #include "carry.h"
 #include "gearsync.h"
 #include "emotesync.h"
+#include "effectsync.h"
+#include "unseensync.h"
 
 // TaskPlayAnim on our own ped (the others see it, emotesync.h) or one CreatePed made (scripts.h playPedAnim), the dictionary loaded by the script first. The game
 // reads the parameters while the clip plays, so each ped's stay in a place of its own.
@@ -10141,6 +10267,7 @@ const char* scriptPedAnim(Entity ped, const scriptpeds::Anim& a) {
 #include "grimesync.h"
 #include "typingsync.h"
 #include "ridesync.h"
+#include "heldbysync.h"
 #include "indoorsync.h"
 #include "towsync.h"
 #include "fuelsync.h"
@@ -10187,9 +10314,12 @@ void netDisconnect(uint64_t now) {
     signtext::reset();
     objsync::reset();
     movedsync::reset();
+    effectsync::hello();
+    doorsync::reset();
     pedactivity::reset();
     trafficsync::reset();
     crimesync::reset();
+    playerorders::reset(pedread::local_ped());
     polishsync::reset();
     tuningsync::reset();
     deformationsync::reset();
@@ -10206,6 +10336,27 @@ void netDisconnect(uint64_t now) {
 }
 
 // ---- the server's form while we wait to be let in (presentCard; joincard.h, joincard.html) -------------------------
+// The page window says our BYE when this process ends without a word (closed, killed, crashed): it is told what to say as
+// we join, when the server gives us our token, and when we leave.
+void goodbyeStep() {
+    static int said = -1;
+    static uint32_t saidToken = 0;
+    const uint32_t tok = g_sessionToken.load(std::memory_order_relaxed);
+    if (g_myId == said && tok == saidToken) return;
+    said = g_myId;
+    saidToken = tok;
+    sockaddr_storage ours{};
+    int len = sizeof ours;
+    if (g_myId < 0 || getsockname(g_sock, reinterpret_cast<sockaddr*>(&ours), &len) != 0) {
+        nui::goodbye("", 0, "");
+        return;
+    }
+    const uint16_t port = ntohs(ours.ss_family == AF_INET6 ? reinterpret_cast<const sockaddr_in6&>(ours).sin6_port
+                                                           : reinterpret_cast<const sockaddr_in&>(ours).sin_port);
+    const std::vector<uint8_t> bye = tok ? wire::wrapToken(tok, Writer(BYE).b) : Writer(BYE).b;
+    nui::goodbye(server_endpoint::numeric(g_server, g_serverLen), port, std::string(bye.begin(), bye.end()));
+}
+
 bool cardsUsable() { return g_cfg.scripts && nui::usable(); }
 
 // The page's buttons.
@@ -10693,7 +10844,10 @@ void tickBody() {
     grimesync::step(me, now);
     typingsync::step(now);
     ridesync::step(me, now);
+    heldbysync::step(me, now);
     emotesync::step(me, now);
+    effectsync::step(now);
+    unseensync::step(me);
     indoorsync::step(me, now);
     towsync::step(me, now);
     fuelsync::step(now);
@@ -10715,6 +10869,7 @@ void tickBody() {
     lipsFrame(now);
     g_step = "personal";
     personalStep(me, now);
+    goodbyeStep();
 
     // The server put us out while we play: leave now. The join screen says why (g_refused), and no HELLO goes out.
     if (g_lost.putOut(g_myId >= 0, !g_refused.empty())) netDisconnect(now);
@@ -10744,10 +10899,12 @@ void tickBody() {
         signtext::reset();
         objsync::reset();
         movedsync::reset();
+        doorsync::reset();
         propsync::reset();
         pedactivity::reset();
         trafficsync::reset();
         crimesync::reset();
+        playerorders::reset(pedread::local_ped());
         polishsync::reset();
         tuningsync::reset();
         deformationsync::reset();
@@ -11035,6 +11192,7 @@ void tickBody() {
                 }
             }
             drive(id, rm, nowMs(), mine);
+            unseensync::apply(id, rm);
         }
         std::sort(pending.begin(), pending.end());
         carGivesWay(pending, made, me, now);
@@ -11067,6 +11225,8 @@ void tickBody() {
     objsync::step(me, now);
     g_step = "moved";
     movedsync::step(me, now);
+    g_step = "doors";
+    doorsync::step(me, now);
     g_step = "props";
     propsync::step(me, now);
     g_step = "pedactivity";
@@ -11079,6 +11239,8 @@ void tickBody() {
     trafficsync::step(me, now);
     g_step = "crimesync";
     crimesync::step(me, now);
+    g_step = "playerorders";
+    playerorders::step(me, now);
     g_step = "polishsync";
     polishsync::step(me, now);
     // S34: F4 test scoreboard summary (logs a compact live snapshot of all sync subsystems when pressed).
@@ -11365,7 +11527,10 @@ void scriptMain() {
         env.deletePed = deleteScriptPed;
         env.pedTakesOrders = scriptPedTakesOrders;
         env.takesHealth = scriptTakesHealth;
+        env.playerOrder = playerorders::onEvent;
         env.playPedAnim = scriptPedAnim;
+        env.startEffect = effectsync::script;
+        env.effectsResourceStopped = effectsync::resourceStopped;
         env.vehicleResult = scriptCarResult;
         env.vehiclePlate = platesync::script;
         env.vehicleSign = signtext::script;
@@ -11383,8 +11548,12 @@ void scriptMain() {
         env.tuningPartSlot = vehicle_shop::slotOf;
         env.askObject = askScriptProp;
         env.objectResult = scriptPropResult;
-        env.attached = propsync::attached;
+        env.attached = [](const scripts::Env::Attach& a) {
+            propsync::attached(a);
+            heldbysync::attached(a);
+        };
         env.seated = passenger::noteSeated;
+        env.looked = unseensync::looked;
         env.mapLoad = loadMap;
         env.mapUnload = [](const std::string& res) { g_maps.unload(res); };
         env.modelNameHash = [](Entity e) { return modelNameHashOf(e); };
@@ -11597,8 +11766,7 @@ void scriptMain() {
             return "not owner";
         };
         env.quit = []() {
-            logf("scripts: quit (ExecuteCommand): the game closes");
-            TerminateProcess(GetCurrentProcess(), 0);
+            closeGame("scripts: quit (ExecuteCommand)");
         };
         // Resource pages (nui.h): the vimp.exe that started the game says where it is (VIMP_NUI_HOST).
         env.nuiHost = iniString("nui_host", "");
@@ -11658,6 +11826,8 @@ void scriptMain() {
     } else if (g_prevUnclean) {
         logf("log: the last session did not close cleanly, and its log was not found");
     }
+    if (onecopy::laterCame(GetCurrentProcessId()))
+        logf("a second vimp.asi was loaded into this game, from another folder: it does nothing");
     logf("VI:MP client up (game build stamp %u)", ::vimp::gamehost::runtime_info().game_build_stamp());
     const auto& host = vimp::gamehost::host_info();
     logf("gamehost: API %u.%u backend=%s compiled capabilities=0x%llX",
@@ -11751,15 +11921,23 @@ void scriptMain() {
     }
 }
 
+HANDLE g_oneCopy = nullptr, g_laterCopy = nullptr;  // open until the game ends (onecopy.h)
+
 }  // namespace
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
-        g_self = module;
         DisableThreadLibraryCalls(module);
+        // Another vimp.asi has this game (onecopy.h): this one hooks nothing, reads nothing and joins nothing.
+        if (!onecopy::take(onecopy::markName(GetCurrentProcessId()), g_oneCopy)) {
+            onecopy::take(onecopy::laterName(GetCurrentProcessId()), g_laterCopy);
+            return TRUE;
+        }
+        g_self = module;
         vimp::gamehost::register_script(vimp::gamehost::script_lifecycle(), module, scriptMain);
         vimp::host::start(module);  // finds the game on a thread of its own, then runs scriptMain in it
     } else if (reason == DLL_PROCESS_DETACH) {
+        if (!g_self) return TRUE;  // the copy that did nothing
         g_keepAlive = false;
         // The BYE goes first, from fixed bytes: at process exit the other threads are gone, perhaps holding the lock
         // scriptUnregister takes, or the heap's, and then nothing after that point runs.
