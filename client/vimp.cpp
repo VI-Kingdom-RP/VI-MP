@@ -8123,7 +8123,6 @@ void entsStep(Ped me, uint64_t now) {
 // reliable lane, ping and clock. Quiet ones (still, near, nothing missing) every 10 s instead.
 uint64_t g_diagLast = 0, g_meLast = 0;
 float g_mePrev[3] = {};
-uint32_t g_resentSeen = 0;
 
 // "moving: 1.20 m behind, 0.30 m beside, placed 2, rate 1.35": where a moving copy is against its pose this second.
 std::string moveText(const Remote& rm) {
@@ -8247,8 +8246,7 @@ void diagFrame(Ped me, uint64_t now) {
         rm.diagErrSum = rm.diagErrMax = 0;
     }
     if (g_myId >= 0) {
-        uint32_t resent = g_relSend.resent - g_resentSeen;
-        g_resentSeen = g_relSend.resent;
+        const uint32_t resent = g_relSend.resentSince();
         if (g_net.got || g_net.sent)
             logf("net: sent %u (%llu B), got %u (%llu B) | reliable: %zu waiting, %u sent again, resend after %llu ms; in: held back "
                  "%u times (avg %llu, max %llu ms)%s | ping %d ms | clock %s %lld ms",
