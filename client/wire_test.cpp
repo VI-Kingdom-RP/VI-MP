@@ -732,6 +732,30 @@ void phase0AndPolishChecks() {
         check(!vehstate::looseRepair(0x1003, a), "D11: not while its owner's is damaged");
         check(vehstate::kLooseCount <= 16, "D11: one bit each");
     }
+    // D12: windows rolled down.
+    {
+        vehstate::State a, back;
+        a.flags2 = vehstate::kBodyKnown;
+        a.parts[vehstate::kWindows] = 0x07;
+        a.rolled = 0x05;
+        for (uint16_t loose : {0, 0x1003}) {
+            a.loose = loose;
+            const auto sent = vehstate::data(a);
+            check(sent.size() == vehstate::kSize + 4u + (loose ? 2 : 0) && vehstate::read(sent, back) && back == a,
+                  "D12: rolled down goes and comes back, with parts off and without");
+            auto cut = sent;
+            cut.pop_back();
+            check(vehstate::read(cut, back) && !back.rolled && back.loose == loose, "D12: cut short: gone, as before");
+        }
+        vehstate::State gone = a;
+        gone.rolled = 0;
+        check(vehstate::differs(a, gone), "D12: the difference is sent");
+        check(vehstate::rolledDown(0x01, 0, 0, true) == 0x01 && vehstate::rolledDown(0x01, 0, 0, false) == 0,
+              "D12: gone with no glass broken: rolled down; else broken");
+        check(vehstate::rolledDown(0x03, 0x01, 0x01, false) == 0x01, "D12: one shot while another is down: that one is broken");
+        check(vehstate::rolledDown(0x03, 0x01, 0, true) == 0x02, "D12: one missing from before stays missing");
+        check(vehstate::rolledDown(0, 0x03, 0x03, true) == 0, "D12: up again");
+    }
     // K4: the searchlight.
     {
         vehstate::RadioWatch r;

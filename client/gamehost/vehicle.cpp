@@ -106,6 +106,16 @@ bool break_vehicle_part(EntityRef v, uint32_t bone, bool vanish) {
     return true;
 }
 
+// Read in the exe (1.0.2.1). 0x21198AC5880B28AC (vehicle; game+0x4ABD740): none of the bits that breaking a glass sets
+// (game+0x1563CE0) is set. ROLL_DOWN_WINDOW and ROLL_UP_WINDOW (vehicle, window; game+0x5AAC780) set and clear the
+// window's own byte at +0x4C0, the one that IS_VEHICLE_WINDOW_INTACT (game+0x4EC0400) answers no for.
+bool vehicle_glass_whole(EntityRef v) { return _UNNAMED::_0x21198AC5880B28AC(Vehicle{v.first, v.second}) != FALSE; }
+
+void roll_vehicle_window(EntityRef v, int window, bool down) {
+    if (down) VEHICLE::ROLL_DOWN_WINDOW(Vehicle{v.first, v.second}, window);
+    else VEHICLE::ROLL_UP_WINDOW(Vehicle{v.first, v.second}, window);
+}
+
 void set_vehicle_density_this_frame(float normal, float random, float parked) {
     VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(normal);
     VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(random);
