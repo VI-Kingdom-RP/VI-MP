@@ -23,7 +23,10 @@ A v1 client (HELLO with version 1) is answered REFUSE "protocol 1, server speaks
   behind for a sender whose poses come later than that (the adaptive delay, below).
 - **Pose**: 37 bytes. Position x, y, z (f32, game metres); heading (f32, radians, as the game gives it: 0 to 2 pi; vimp-bot up to 0.3.7-beta.1 also sent negative ones); velocity x, y, z
   (f32, m/s); flags (u8); pitch and roll (f32, radians: a vehicle on a slope, 0 for a ped). Flags bits 0-1 are the gait: 0 still, 1 walk, 2 run, 3 sprint. The other
-  bits: 2 jumping, 3 falling or ragdoll, 4 ducking, 5 in a vehicle, 6 swimming, 7 climbing.
+  bits: 2 jumping, 3 falling or ragdoll, 4 ducking, 5 in a vehicle, 6 swimming, 7 climbing. For a tilted vehicle the
+  heading is not the Z angle that goes with its pitch and roll (rotation order 2): it is the angle of
+  (cos z cos pitch, sin z cos roll + cos z sin pitch sin roll). A receiver works z out before it draws the vehicle
+  (`interp::yawOf`); within a few degrees of a roll of 90 it takes the way the vehicle moves.
 - **Spin**: 6 bytes, a vehicle's only and not part of the pose's 37: how fast its pitch, roll and heading turn, as
   three i16 in thousandths of a radian a second (at most ±32.767 rad/s). Its owner measures it from its last two
   poses, as it does its velocity. It rides after the epoch of the vehicle's MOVE, and in a SNAPSHOT's tail (below).

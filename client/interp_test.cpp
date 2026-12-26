@@ -259,6 +259,38 @@ int main(int argc, char** argv) {
         }
     }
 
+    // The same at any tilt: a player's jet in the air (pitch, roll, heading, Z angle as its game gave them, 2026-12-25).
+    {
+        const float jet[][4] = {{-0.225f, 2.806f, 1.572f, -1.572f}, {0.023f, -2.385f, 1.669f, -1.643f}, {0.653f, 2.053f, 1.448f, -1.492f},
+                                {0.278f, 2.606f, 1.767f, -1.742f},  {-0.412f, 1.913f, 1.892f, -1.711f}, {-0.117f, -2.915f, 4.958f, 1.331f},
+                                {0.845f, 2.957f, 4.992f, 1.189f},   {-0.01f, -3.029f, 1.965f, -1.962f}, {0.006f, 3.094f, 1.978f, -1.978f}};
+        for (const auto& j : jet) {
+            const float yaw = interp::yawOf(j[2], j[0], j[1], nullptr);
+            check(std::fabs(std::remainder(yaw - j[3], interp::kTwoPi)) < 0.015f, "a jet's Z angle from its heading");
+            check(std::fabs(std::remainder(interp::headingOf(j[3], j[0], j[1]) - j[2], interp::kTwoPi)) < 0.01f, "and back");
+        }
+        check(interp::yawOf(5.0f, 0, 0, nullptr) == 5.0f, "a level vehicle keeps its heading");
+        check(std::isfinite(interp::yawOf(1.0f, 0.2f, NAN, nullptr)) && std::isfinite(interp::yawOf(1.0f, 1.5707963f, 1.5707963f, nullptr)),
+              "always a number");
+        // A jet that turns while it rolls all the way round, its nose 4 degrees off its way, its angles rounded as a
+        // snapshot rounds them: how far off its Z angle is, with the heading written as before and now.
+        float worst = 0.0f, was = 0.0f;
+        for (int i = 0; i < 720; ++i) {
+            const float z = 0.7f * i / 40.0f, pitch = 0.3f * std::sin(i / 60.0f), roll = std::remainder(i / 57.29578f * 2.0f, interp::kTwoPi);
+            const float way = z + 0.07f, vel[3] = {-120.0f * std::sin(way), 120.0f * std::cos(way), 0.0f};
+            const float p = std::round(pitch * 100) / 100, r = std::round(roll * 100) / 100;
+            const float h = std::round(interp::headingOf(z, pitch, roll) * 57.29578f / 0.3f) * 0.3f / 57.29578f;
+            worst = std::max(worst, std::fabs(std::remainder(interp::yawOf(h, p, r, vel) - z, interp::kTwoPi)));
+            was = std::max(was, std::fabs(std::remainder(h - z, interp::kTwoPi)));
+        }
+        std::printf("  a jet that rolls round as it turns: Z angle at most %.2f rad off (its heading %.2f)\n", worst, was);
+        check(worst < 0.16f && was > 3.0f, "a rolling jet's nose stays on its way");
+        // Standing on its side, still: there is no way to go by; the heading's own answer.
+        const float still[3] = {0, 0, 0};
+        check(std::fabs(std::remainder(interp::yawOf(interp::headingOf(1.0f, 0.1f, 1.3f), 0.1f, 1.3f, still) - 1.0f, interp::kTwoPi)) < 1e-3f,
+              "a still car on its side keeps its own angle");
+    }
+
     constexpr float deg = 1.0f / 57.29578f;
     check(!interp::carAngleOff(0.0f, 2.0f * deg), "allow exactly two degrees");
     for (float sign : {-1.0f, 1.0f}) {
