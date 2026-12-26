@@ -64,6 +64,8 @@ struct Cfg {
     delay: f32,
     /// --copy-look: the bots dress as this player does (looks.rs).
     copy_look: Option<String>,
+    /// --fights NAME: the lanes that fight a neighbour (melee, brawl, rival, grab) fight that player instead.
+    fights: Option<String>,
     offset: [f32; 2],
     /// Replay mode: one bot that plays a recording in a loop: the server's `record` (recordings/<file>.vrec, its
     /// player and the cars it drove) or the client's record=1 CSV (vimp-rec-<name>.csv, on foot). docs/RECORDING.md.
@@ -142,6 +144,7 @@ fn usage() -> ! {
          \x20        [--ghost <player name> [--delay 3] [--offset 1.5,0]]   (one bot that repeats that player)
 \n\
          \x20        [--copy-look <player name>]   (the bots dress as that player does, the second as they did before that...)\n\
+         \x20        [--fights <player name>]   (with --synctest: the melee, brawl, rival and grab lanes fight that player)\n\
          \x20        [--replay recordings/<file>.vrec [--offset 1.5,0]]   (one bot that plays a `record` of the server, its car too, in a loop)\n\
          \x20        --scenario car --for <player> [--name botcar] [--path line|circle|park] [--speed 5] [--drive 30] [--car-model 0x..] [--wait 300]\n\
          \x20        --scenario ram   (pairs of bots: one drives into the other's parked car; says when the car became the driver's)\n\
@@ -170,6 +173,7 @@ fn parse_cfg(mut a: impl Iterator<Item = String>) -> Cfg {
         seconds: None,
         ghost: None,
         copy_look: None,
+        fights: None,
         delay: 3.0,
         offset: [1.5, 0.0],
         replay: None,
@@ -289,6 +293,7 @@ fn parse_cfg(mut a: impl Iterator<Item = String>) -> Cfg {
                 c.count = 1;
             }
             "--copy-look" => c.copy_look = Some(v),
+            "--fights" => c.fights = Some(v),
             "--delay" => c.delay = v.parse().unwrap_or_else(|_| usage()),
             "--offset" => {
                 let p: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
@@ -936,6 +941,7 @@ fn main() {
             if c.synctest {
                 // In a suite the preceding lane is its paired partner.
                 let paired = (c.suite.is_some() && b.lane.kind == synctest::Kind::Melee).then(|| c.names[bi - 1].as_str());
+                let paired = paired.or_else(|| c.fights.as_deref().filter(|_| b.lane.kind.partner().is_some()));
                 if let Some(want) = b.lane.find_partner(&b.cl, paired) {
                     println!("{}: its partner is {want} (#{})", b.cl.name, b.lane.partner);
                 }

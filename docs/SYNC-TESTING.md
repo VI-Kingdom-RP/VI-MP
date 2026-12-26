@@ -71,6 +71,13 @@ next to you and compare the two:
 
     .\vimp-bot.exe --server 127.0.0.1:7788 --count 1 --radius 0 --speed 0 --center <x>,<y>,<z> --copy-look <your name>
 
+To be fought yourself, `--fights <your name>` sends the fighting lanes (`melee`, `brawl`, `rival`, `grab`) at you instead of
+at each other:
+
+    .\vimp-bot.exe --server 127.0.0.1:7788 --synctest --lanes brawl --fights <your name>
+
+Stand still in front of it: you lose health, and the bot must not.
+
 **Keep the game open between rounds:** stop the bots with Ctrl+C, wait until they are gone and start the next ones.
 Watch each round for at least 2 minutes, from 8 to 15 m, with the bots on screen: the game may stop animating what the
 camera does not see.
