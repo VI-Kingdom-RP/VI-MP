@@ -268,7 +268,7 @@ function GetVehicleCurrentRpm(vehicle) end
 --- Reads a vehicle's engine and gearbox.
 --- Read-only, build 1.0.2.1. turbo is the level of its sound, not a pressure.
 ---@param vehicle integer #Local vehicle handle.
----@return table|nil #gear, nextGear (-1 reverse), gears, hasReverse, ratios, finalDrive, clutch, rpm, idleRpm, maxRpm, load, temperature, electric, turbo; nil on failure.
+---@return table|nil #gear, nextGear (-1 reverse), gears, hasReverse, ratios, finalDrive, clutch, slipping, wheelRpm, rpm, idleRpm, maxRpm, load, temperature, electric, turbo; nil on failure.
 ---@return string|nil #Reason if the read failed.
 function GetVehicleDrivetrain(vehicle) end
 
@@ -927,6 +927,14 @@ function SetPlayerOutfitRefs(snapshot) end
 ---@param text string #Up to 128 characters. An empty string releases this resource's activity.
 ---@param state? string #Optional second line, up to 128 characters. Omit to clear the previous state.
 function SetRichPresence(text, state) end
+
+--- Holds a vehicle's clutch open or slipping.
+--- It lapses after 250 ms: call it every frame. One vehicle at a time, build 1.0.2.1; nothing is sent to other players.
+---@param vehicle integer #Local vehicle handle.
+---@param clutch number #0.0 open to 1.0 engaged; 1.0 gives it back to the game.
+---@return boolean #True if the clutch is held, or given back.
+---@return string|nil #Reason if it failed.
+function SetVehicleClutch(vehicle, clutch) end
 
 --- Sets a locally controlled tank to a fraction of its capacity.
 --- Local fuel only (build 1.0.2.1); no network synchronization or persistence.

@@ -17,6 +17,7 @@ Everything below is checked against the source; file references are to this repo
 | `vimp.exe play` | the window, or you in a terminal | no (from the window) | puts the client into the game layer's `mods` folder and starts the layer (`cli/src/main.rs`) |
 | `vimp.exe mods-guard` | `vimp play`, only when there was something else in `mods` to set aside | no | waits until the game closes, then puts `mods` back as it was; then exits. `vimp play` prints its pid and log path; it writes `mods-guard.log` beside `config.ini` (`cli/src/modguard.rs`) |
 | the game layer (`larp.exe`, `vodka.exe`, `victory.exe`...) | `vimp play` | its own | the program that runs the game; VI:MP starts it the way its own launcher would (`cli/src/runtime.rs`) |
+| `vimp.exe ingame` | `vimp.asi`, the first time you press F2 in the game | off the screen | the launcher's own page, drawn in the game ([below](#the-launchers-page-in-the-game)); it ends with the game (`cli/src/ingame.rs`, `client/launcherpage.cpp`) |
 | `vimp.exe servers --public --tsv` | `vimp.asi`, inside the game (F2 > Servers) | no | reads the public list and asks each server for players and ping, prints them and exits (`cli/src/main.rs`, `client/lobby.h`) |
 | `vimp.exe play <server> --after-pid <game>` | `vimp.asi`, when you pick a server in F2 | no | waits for that game to close, then starts it again on the server, as Connect does |
 | `vimp.exe nui` | `vimp.asi`, inside the game | a transparent page over the game | shows a server resource's HTML page (Chromium from `nui-cef\`, or WebView2), talking to the game over a local-only socket (`cli/src/nui.rs`, `client/nui.cpp`). Once the game has ended it tells the server the player left (`cli/src/goodbye.rs`) |
@@ -32,7 +33,8 @@ Every program VI:MP starts is one of these, started with ordinary user rights.
   `server\` (the Host server screen's `server.cfg`, its `resources\` and `server.log`).
 - **`nui-cef\` beside `vimp.exe`**: Chromium for resource pages, downloaded once from this version's GitHub release and
   checked against the SHA-256 that came with the version ([UPDATES.md](UPDATES.md#chromium-for-resource-pages)).
-- **`%LOCALAPPDATA%\ViMP\`**: `webview\`, `nui\` (WebView2's own data for the window and the resource pages) and
+- **`%LOCALAPPDATA%\ViMP\`**: `webview\`, `webview-ingame\`, `nui\` (WebView2's own data for the window, its page in the game and the
+  resource pages) and
   `nui-cef\` (Chromium's), and
   for VIctory-family layers a `<family>\...\data` folder, made once from the layer's, because VIctory refuses data
   inside its own folder.
@@ -40,9 +42,11 @@ Every program VI:MP starts is one of these, started with ordinary user rights.
   (install once), so the layer opened from its own launcher loads VI:MP too: offline, it opens no connection and
   changes nothing in the game until you pick a server in F2 (`client/lobby.h`). `vimp remove` takes it out. While a
   game started by VI:MP runs, everything else in `mods` (other mods, trainers, another multiplayer's client, folders)
-  waits in `mods.vimp-saved` beside it: renamed, never copied, and put back afterwards. With other mods
-  there, `vimp.asi` too is there only while that game runs. In a custom layer's folder that is not called `mods` only
-  known multiplayer clients are set aside, as `<name>.vimp-saved`. This is not an anti-cheat: a game opened from the
+  waits in `mods.vimp-saved` beside it: renamed, never copied, and put back afterwards. What the server says it
+  allows stays (`allowMods`, `allowedFiles` in its `/info.json`): those are the player's own files, so a server cannot
+  bring any in this way. With other mods there, `vimp.asi` too is there only while that game runs. In a custom layer's
+  folder that is not called `mods` only known multiplayer clients are set aside, as `<name>.vimp-saved`. This is not an
+  anti-cheat: a game opened from the
   layer's own launcher loads whatever is in `mods`, and code can get into a game in other ways,
   `vimp.ini` there once (your in-game settings; never replaced; `nui_host` in it says where `vimp.exe` is), and for a layer with no mods loader of its own,
   VI:MP's loader as `xinput1_4.dll` beside the layer's program. A foreign `xinput1_4.dll` is never overwritten:
@@ -164,6 +168,21 @@ Nothing else is contacted: no analytics, no telemetry, no crash reporting, no ac
 - **Admin rights by name or address**: `identifier.vimp:<name>` is whatever name a player types, and
   `identifier.ip:<address>` is shared by everyone behind one router. The console warns when either is given a right.
   Use `identifier.license:<license>`.
+
+### The launcher's page in the game
+
+F2 shows the launcher's page over the game. That page can start programs, change settings and see your saved servers, so
+nothing of a server may reach it:
+
+- It runs in a program and a browser of its own (`vimp.exe ingame`, data folder `webview-ingame\`), apart from
+  `vimp.exe nui` and its Chromium (`nui-cef\`), which have the resources' pages. They share no page, frame, storage or socket.
+- The game talks to it over two pipes that only the two of them hold: no port and no name another program or a page could
+  look for. It loads its own page from inside `vimp.exe` and refuses to go to any other address.
+- No native, event, export or command opens it, closes it or reads it. While it is open, keys and clicks go to it alone:
+  a focus or a cursor position a script asks for is kept until it closes, and the cursor's place is not told.
+- Screenshots and game views a resource asks for are taken before it is drawn, so they never have it.
+- Connect needs a second press there, and works only while the page is open. The game is restarted by the same
+  `vimp.exe play` as from the F2 menu.
 
 ### Who a player is (`license:`)
 
