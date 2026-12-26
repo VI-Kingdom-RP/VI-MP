@@ -530,13 +530,15 @@
   const starting = () => !!st.session && st.session.stage === 'starting';
   const playingOn = (s) => !!st.session && st.session.stage === 'ingame' && !!s && st.session.addr === s.addr;
   // Connect: while the game starts it says so and waits, with a bar that moves; on the server you play on, "In game".
-  const macCanPlay = (s) => !!(st.info?.macPlay && !st.info.macClientUpdating && s?.listed && !s.locked && !(s.slots > 0 && s.players >= s.slots));
+  // On a Mac: a server of the public list, or one the player added or starred. Only the list says whether it is locked.
+  const macKnown = (s) => !!(s && (s.listed || s.manual || s.fav));
+  const macCanPlay = (s) => !!(st.info?.macPlay && !st.info.macClientUpdating && macKnown(s) && !(s.slots > 0 && s.players >= s.slots));
   function connectButton(s, can) {
     if (mac && st.info?.macClientUpdating) {
       return `<div class="connect no" aria-disabled="true"><span>${esc(t('mac.update_wait'))}</span></div>`;
     }
     if (mac && !st.info?.macPlay) {
-      if (st.info?.macSupported && s?.listed && !s.locked) {
+      if (st.info?.macSupported && macKnown(s)) {
         return `<button type="button" class="connect mac-action" data-mac-update><span>${esc(t('mac.install_client'))}</span></button>`;
       }
       const key = st.info?.macBrowseOnly ? 'mac.browse_only' : st.info?.macSupported ? 'mac.play_unavailable' : 'mac.play';
@@ -602,6 +604,7 @@
     if (!s) { d.innerHTML = ''; return; }
     const m = modeOf(s.mode);
     const can = !mac && alive(s) && s.players < s.slots;
+    const askPw = mac ? macCanPlay(s) && !st.session && (s.locked || !s.listed) : s.locked && can;
     const res = s.resources || [];
     const who = alive(s) ? s.who || [] : [];
     // Up to 10 names (two columns of five); the ping only when the server gives one.
@@ -632,7 +635,7 @@
         ${shown.length ? `<div><h3>${esc(t('detail.playing'))}</h3><div class="who">${shown.map((p) => `<div><b title="${esc(p.name)}">${esc(p.name)}</b>${p.ping > 0 ? ` <span>${p.ping} ${esc(t('unit.ms'))}</span>` : ''}</div>`).join('')}${more > 0 ? `<div>${esc(tn('detail.more', more))}</div>` : ''}</div></div>` : ''}
       </div>
       <div class="enter">
-        ${s.locked && can ? `<label class="field pw"><input id="join-pw" data-server="${esc(s.id)}" type="password" placeholder="${esc(t('detail.password'))}" spellcheck="false"></label>` : ''}
+        ${askPw ? `<label class="field pw"><input id="join-pw" data-server="${esc(s.id)}" type="password" maxlength="64" placeholder="${esc(t(s.locked ? 'detail.password' : 'mac.password_optional'))}" spellcheck="false"></label>` : ''}
         ${connectButton(s, can)}
         <div class="btn2" id="copy">${esc(t('detail.copy'))}</div>
         ${s.public || s.manual || s.fav || s.recent ? `<div class="btn2 icon" id="invite" title="${esc(t('detail.invite'))}: ${esc(t('detail.invite.title'))}" aria-label="${esc(t('detail.invite'))}">${LINK}</div>` : ''}
@@ -1703,7 +1706,11 @@
   const connect = () => {
     const s = st.servers.find((x) => x.id === st.sel);
     if (mac) {
-      if (macCanPlay(s) && !st.session) send({ cmd: 'mac_play', id: s.id });
+      if (!macCanPlay(s) || st.session) return;
+      const pw = $('#join-pw');
+      if (s.locked && !pw?.value) { pw?.focus(); return window.vimp.notice({ kind: 'info', text: t('toast.password', { name: s.name }) }); }
+      send({ cmd: 'mac_play', id: s.id, password: pw?.value || '' });
+      if (pw) pw.value = '';
       return;
     }
     if (!s || !alive(s) || s.players >= s.slots || waitForGame(s)) return;
