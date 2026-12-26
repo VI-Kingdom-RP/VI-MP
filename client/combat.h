@@ -26,6 +26,7 @@
 #include <cmath>
 #include <cstdint>
 #include <deque>
+#include <string>
 #include <vector>
 
 namespace combat {
@@ -303,6 +304,7 @@ struct Outcome {
     bool byCar = false;      // a car did most of it (sent with no weapon)
     bool recorded = false;   // the game's damage record named us for some of it
     bool melee = false;      // a blow of ours in a melee fight did some of it (sent as fists when no weapon is in hand)
+    std::string drops;       // the health its parts took it from and to, for the log ("164>124 130>54!": ! levelled)
     bool unheld = false;     // its player's health was set on it and did not hold
     bool killed = false;     // its player is dead: health 0 was set on it this frame
     bool stands = false;     // ... and has been for kStandsMs without it dying (said once per death)
@@ -325,6 +327,7 @@ struct HealthTrack {
     uint32_t owed = 0, owedByCar = 0;
     bool owedRecorded = false, owing = false, owedMelee = false;
     uint64_t owedSince = 0;
+    std::string drops;
     bool dying = false;     // dead here while its player lives, since deadSince
     uint64_t deadSince = 0;
     bool ownerWasDead = false;  // its player was seen dead: the next life is a respawn
@@ -395,6 +398,7 @@ struct HealthTrack {
                 const bool levelled = blow && !(shot && !isMelee(me.weapon)) && here <= g.maxHealth() / 3 + 1;
                 if (levelled && here > 0 && !cfg.person) d = std::min(d, static_cast<uint32_t>(kHardBlow));
                 owed = levelled ? std::max(owed, d) : owed + d;
+                if (drops.size() < 60) drops += (drops.empty() ? "" : " ") + std::to_string(expected) + ">" + std::to_string(here) + (levelled ? "!" : "");
                 if (rammed) owedByCar += d;
                 owedRecorded = owedRecorded || byPed || byCar;
                 owedMelee = owedMelee || (weapon && ((blow && (!shot || isMelee(me.weapon))) || (close && !shot)));
@@ -414,6 +418,8 @@ struct HealthTrack {
             out.byCar = owedByCar * 2 > owed;
             out.recorded = owedRecorded;
             out.melee = owedMelee;
+            out.drops = std::move(drops);
+            drops.clear();
             owed = owedByCar = 0;
             owedRecorded = owing = owedMelee = false;
         }
