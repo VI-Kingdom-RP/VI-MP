@@ -724,6 +724,8 @@ pub struct ClientResource {
     pub scripts: Vec<String>,
     /// The resource's folder, for its `stream/` (stream.rs). Empty: none.
     pub dir: std::path::PathBuf,
+    /// Model names declared with vehicle_addon in a dedicated streaming resource.
+    pub vehicle_addons: Vec<String>,
     /// What each file is in the cache, in the order of `files`: the SHA-256 the clients get (KIND_FILE_REF) and the
     /// bytes HTTP gives for it, sealed under the server's key (`seal`) when it has one. Left empty, the Core works
     /// them out when it takes the resource (`prepare`).
@@ -1820,14 +1822,8 @@ impl Core {
     /// The streamed files again (the `stream/` folders of the started resources), after the started resources changed. Players already in keep what
     /// they loaded: a changed list reaches them when they join again.
     fn reindex_stream(&mut self) {
-        let res: Vec<(String, std::path::PathBuf)> = self
-            .client_resources
-            .iter()
-            .filter(|c| !c.dir.as_os_str().is_empty())
-            .map(|c| (c.name.clone(), c.dir.clone()))
-            .collect();
         let mut log = Vec::new();
-        let next = stream::StreamIndex::build(&res, self.cfg.stream_limits, &mut self.stream_hashes, &mut log);
+        let next = stream::StreamIndex::for_resources(&self.client_resources, self.cfg.stream_limits, &mut self.stream_hashes, &mut log);
         for l in log {
             self.log.push(l);
         }

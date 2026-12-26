@@ -158,12 +158,40 @@ A vehicle that replaces none of the game's needs three things in the game's own 
 files it names), and its lines in the game's list of vehicles, `stream/vehiclecontent.zmt`. A car made for FiveM has
 to be converted first: its `.yft`, `.ytd` and `.meta` files are GTA V's.
 
-Every such resource carries a copy of the game's list with its own lines added, and the game reads only one. The
+Resources can carry a complete list with their own lines added. The game reads only one. The
 server therefore makes one list of them (`server/src/vehicle_list.rs`): the first started resource's, with the
 metadata files and the vehicles the others add. Its log says
 `stream: vehiclecontent.zmt: one list from car_a, car_b (1 vehicle(s) added to the first)`; a list it cannot read
 is left out, with the reason. The players' launcher and game need nothing new for it, but the launcher has to keep
 the `addon` folder (0.3.10 and later).
+
+#### Separate add-on resources
+
+This fork also accepts a dedicated vehicle resource with a `vehicle_addon` entry per model in
+`fxmanifest.lua`. Start a separate resource with a complete, compatible `stream/vehiclecontent.zmt` that
+you have permission to distribute. Leave the new models out of that list. For example, a car resource can declare
+
+```lua
+fx_version 'cerulean'
+game 'gta6'
+vehicle_addon 'demo-sedan'
+```
+
+Place `demo-sedan.zft`, `demo-sedan_mid.zft`, `demo-sedan_hi.zft` and `demo-sedan_vehicleinfo.zmt` directly
+in `stream/addon/`. Include any referenced companion files and texture banks. Use a lowercase model name
+of up to 64 ASCII letters, digits, hyphens and underscores, starting with a letter or digit. The suffixes
+`_mid` and `_hi` are reserved for fragments.
+
+The server indexes ordinary resources first, then appends the metadata name and model hash to the shared list
+and its `priority_1` pack in memory. It never edits the supplied file. If the base list is missing, a model or
+file conflicts, a required file is missing, or a size limit is exceeded, the entire declaring resource's stream
+is omitted. Inspect the server log for `vehicle_addon stream left out` and check `GetStreamedVehicles()`.
+Stopping the resource rebuilds the list without it. Rejoin from the launcher for a clean test after changes.
+
+This experimental path checks the list structure, two common definition names and a candidate model preset
+in a decoded PRD0 v122 file. The author must verify base completeness, kit, handling, physics, dependencies
+and the actual spawn in game. Do not use a list containing only custom models or a JSON sidecar renamed to
+`.zmt`. Older servers ignore the directive and can still stream its files, so check server support first.
 
 A converted car can also ship a [texture bank](#texture-banks) such as `stream/paint.ttpf` if the model
 references its keys. The server lists the bank separately from the merged vehicle list. The client loads banks

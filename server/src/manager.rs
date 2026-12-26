@@ -233,7 +233,8 @@ fn client_resource_with_files(r: &Resource, mut files: Vec<crate::ClientFile>, s
         files.push((r.name.clone(), MAPS_FILE.to_string(), maps.join("\n").into_bytes().into()));
     }
     let scripts = scripts.into_iter().filter(|s| s.ends_with(".lua") || s.ends_with(".js") || is_net_dll(s)).collect();
-    ClientResource { name: r.name.clone(), files, scripts, dir: r.dir.clone(), cached: Vec::new() }
+    let vehicle_addons = r.manifest.all(&["vehicle_addon"]);
+    ClientResource { name: r.name.clone(), files, scripts, dir: r.dir.clone(), vehicle_addons, cached: Vec::new() }
 }
 
 /// Every resource folder under `root` (a folder with a manifest), by name; `[category]` folders

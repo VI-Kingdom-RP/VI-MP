@@ -1,7 +1,7 @@
 //! `vehiclecontent.zmt`, the game's list of its vehicles, from several resources.
 //!
 //! A vehicle with a model of its own is known to the game through this one file: it names the metadata file that
-//! holds the vehicle's definitions, and the vehicle itself. Every resource that adds a vehicle therefore carries a
+//! holds the vehicle's definitions, and the vehicle itself. A resource can declare its own models or carry a
 //! copy of the game's list with its own lines added, and the game takes only one file of that name. [`merge`] makes
 //! that one: the first resource's list, with the lines the others have and it does not.
 //!
@@ -260,6 +260,52 @@ fn add(out: &mut List, other: &List) -> Read<usize> {
         out.extend(block, at + PACK_VEHICLES_AT, HASHES, 4, &new)?;
     }
     Ok(added)
+}
+
+/// Append only new model identities to an existing list. A conflicting name or hash rejects the entire resource.
+pub(crate) fn register(base: &[u8], models: &[String]) -> Read<Vec<u8>> {
+    use crate::script::joaat;
+    use std::collections::HashSet;
+
+    let mut list = List::read(base)?;
+    let root = list.root()?;
+    let files = list.files()?;
+    let mut names: HashSet<_> = files.iter().map(|s| s.to_ascii_lowercase()).collect();
+    if !names.contains(b"common_vehicle".as_slice()) || !names.contains(b"lights_and_vehicleinfo".as_slice()) {
+        return Err("missing common_vehicle or lights_and_vehicleinfo in the base list");
+    }
+    let mut target = None;
+    let mut hashes = HashSet::new();
+    let mut count = 0;
+    for (pack, block, at, ids) in list.packs()? {
+        count += ids.len();
+        hashes.extend(ids);
+        if pack == joaat("priority_1") && target.replace((block, at)).is_some() {
+            return Err("ambiguous priority_1 pack");
+        }
+    }
+    let (block, at) = target.ok_or("missing priority_1 pack")?;
+    if count + models.len() > MAX_LINES || files.len() + models.len() > MAX_LINES {
+        return Err("too many vehicle list entries");
+    }
+    let mut additions = Vec::new();
+    let mut ids = Vec::new();
+    for model in models {
+        let name = format!("{model}_vehicleinfo");
+        let hash = joaat(model);
+        if !hashes.insert(hash) || !names.insert(name.as_bytes().to_vec()) || names.contains(format!("{model}/vehicleinfo").as_bytes()) {
+            return Err("model hash or definition already registered");
+        }
+        additions.extend_from_slice(&list.new_string(name.as_bytes())?);
+        ids.extend_from_slice(&hash.to_le_bytes());
+    }
+    list.extend(root, FILES_AT, STRINGS, STRING_LEN, &additions)?;
+    list.extend(block, at + PACK_VEHICLES_AT, HASHES, 4, &ids)?;
+    let bytes = list.write();
+    let check = List::read(&bytes)?;
+    check.files()?;
+    check.packs()?;
+    Ok(bytes)
 }
 
 /// Reads the metadata file names and vehicle hashes listed in a `vehiclecontent.zmt`.
