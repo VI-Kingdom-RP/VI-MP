@@ -48,6 +48,7 @@ enum : uint8_t {
     FROM_GAME_VIEW = 18,  // first local game view request, shared section named after the helper PID
     TO_ZINDEX = 19,
     TO_RAW_ROUTE = 20,
+    TO_GOODBYE = 21,  // for the server once this process is gone; a helper older than it ignores it
     // CreateDui (cli/src/dui.rs); a helper older than it ignores them
     TO_DUI_OPEN = 50,
     TO_DUI_CLOSE = 51,
@@ -81,6 +82,7 @@ size_t g_outOff = 0, g_inOff = 0;  // read cursors: O(N) drain instead of O(N^2)
 ResourceStartup* g_startup = nullptr;
 std::set<std::string> g_pages;
 std::map<std::string, std::set<std::string>> g_rawRoutes;
+std::string g_byeTo, g_byePort, g_bye;  // goodbye
 std::set<std::string> g_personal;  // the player's own pages shown
 struct Dui {
     uint32_t id = 0;  // 0: free
@@ -283,6 +285,7 @@ bool spawnHelper(const std::string& executable, HWND game, uint16_t port, bool o
     const std::string enabled = "1";
     for (const auto& [res, routes] : g_rawRoutes)
         for (const auto& route : routes) frame(TO_RAW_ROUTE, {&res, &route, &enabled});
+    if (!g_bye.empty()) frame(TO_GOODBYE, {&g_byeTo, &g_byePort, &g_bye});
     log(std::string("started the page window: ") + cmd);
     return true;
 }
@@ -569,6 +572,13 @@ bool hasPage(const std::string& res) { return g_pages.count(res) != 0; }
 void message(const std::string& res, const std::string& json) {
     if (g_failed || !g_pages.count(res)) return;
     frame(TO_MESSAGE, {&res, &json});
+}
+
+void goodbye(const std::string& server, uint16_t port, const std::string& datagram) {
+    g_byeTo = server;
+    g_byePort = std::to_string(port);
+    g_bye = datagram;
+    if (g_proc && !g_failed) frame(TO_GOODBYE, {&g_byeTo, &g_byePort, &g_bye});
 }
 
 void zIndex(const std::string& res, int32_t value) {

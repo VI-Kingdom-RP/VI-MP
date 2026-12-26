@@ -10144,6 +10144,27 @@ void netDisconnect(uint64_t now) {
 }
 
 // ---- the server's form while we wait to be let in (presentCard; joincard.h, joincard.html) -------------------------
+// The page window says our BYE when this process ends without a word (closed, killed, crashed): it is told what to say as
+// we join, when the server gives us our token, and when we leave.
+void goodbyeStep() {
+    static int said = -1;
+    static uint32_t saidToken = 0;
+    const uint32_t tok = g_sessionToken.load(std::memory_order_relaxed);
+    if (g_myId == said && tok == saidToken) return;
+    said = g_myId;
+    saidToken = tok;
+    sockaddr_storage ours{};
+    int len = sizeof ours;
+    if (g_myId < 0 || getsockname(g_sock, reinterpret_cast<sockaddr*>(&ours), &len) != 0) {
+        nui::goodbye("", 0, "");
+        return;
+    }
+    const uint16_t port = ntohs(ours.ss_family == AF_INET6 ? reinterpret_cast<const sockaddr_in6&>(ours).sin6_port
+                                                           : reinterpret_cast<const sockaddr_in&>(ours).sin_port);
+    const std::vector<uint8_t> bye = tok ? wire::wrapToken(tok, Writer(BYE).b) : Writer(BYE).b;
+    nui::goodbye(server_endpoint::numeric(g_server, g_serverLen), port, std::string(bye.begin(), bye.end()));
+}
+
 bool cardsUsable() { return g_cfg.scripts && nui::usable(); }
 
 // The page's buttons.
@@ -10653,6 +10674,7 @@ void tickBody() {
     lipsFrame(now);
     g_step = "personal";
     personalStep(me, now);
+    goodbyeStep();
 
     // The server put us out while we play: leave now. The join screen says why (g_refused), and no HELLO goes out.
     if (g_lost.putOut(g_myId >= 0, !g_refused.empty())) netDisconnect(now);
@@ -11534,8 +11556,7 @@ void scriptMain() {
             return "not owner";
         };
         env.quit = []() {
-            logf("scripts: quit (ExecuteCommand): the game closes");
-            TerminateProcess(GetCurrentProcess(), 0);
+            closeGame("scripts: quit (ExecuteCommand)");
         };
         // Resource pages (nui.h): the vimp.exe that started the game says where it is (VIMP_NUI_HOST).
         env.nuiHost = iniString("nui_host", "");

@@ -106,6 +106,8 @@ const FROM_REQUEST_SURFACE_OFF: u8 = 19;
 const FROM_GAME_VIEW: u8 = 18;
 const TO_ZINDEX: u8 = 19;
 const TO_RAW_ROUTE: u8 = 20;
+/// What to tell the server once the game's process is gone (goodbye.rs). Empty fields: nothing.
+const TO_GOODBYE: u8 = 21;
 // CreateDui (cli/src/dui.rs), numbers apart from the pages'.
 const TO_DUI_OPEN: u8 = 50;
 const TO_DUI_CLOSE: u8 = 51;
@@ -950,21 +952,22 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
             }
         }));
     }
+    // The game's process, to know when it ends.
+    let proc = if pid != 0 { (unsafe { OpenProcess(0x0010_0000, 0, pid) }) as usize } else { 0 };
+    let mut goodbye: Option<crate::goodbye::Goodbye> = None;
     // ~30 Hz: follow the game's window smoothly (only acts when rect/order changes); end with the game.
     {
         let proxy = event_loop.create_proxy();
         let stop = workers.stop.clone();
         workers.joins.push(std::thread::spawn(move || {
-            let proc = if pid != 0 { unsafe { OpenProcess(0x0010_0000, 0, pid) } } else { std::ptr::null_mut() };
             while !stop.load(Ordering::Acquire) {
                 std::thread::sleep(Duration::from_millis(33));
-                if !proc.is_null() && unsafe { WaitForSingleObject(proc, 0) } == 0 {
+                if proc != 0 && unsafe { WaitForSingleObject(proc as *mut core::ffi::c_void, 0) } == 0 {
                     let _ = proxy.send_event(Ev::Quit("the game ended".into()));
                     break;
                 }
                 if proxy.send_event(Ev::Tick).is_err() { break; }
             }
-            if !proc.is_null() { unsafe { CloseHandle(proc); } }
         }));
     }
 
@@ -1253,6 +1256,15 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
         match ev {
             Ev::Quit(why) => {
                 eprintln!("vimp nui: {why}");
+                window.set_visible(false);
+                // The socket goes a moment before the process does. A game that only closed its pages goes on: no goodbye.
+                if let Some(g) = goodbye.take() {
+                    if proc != 0 && unsafe { WaitForSingleObject(proc as *mut core::ffi::c_void, 3000) } == 0 {
+                        if let Err(e) = g.send() {
+                            eprintln!("vimp nui: could not tell the server: {e}");
+                        }
+                    }
+                }
                 *flow = ControlFlow::Exit;
             }
             Ev::Input(events) => {
@@ -1608,6 +1620,7 @@ pub(crate) fn run_with_backend(args: &[String], cef_api: Option<cef::Api>) -> Re
                     }
                 };
                 match kind {
+                    TO_GOODBYE => goodbye = crate::goodbye::Goodbye::read(&f),
                     TO_FILE => {
                         if let (Some(res), Some(path), Some(bytes)) = (f.first(), f.get(1), f.get(2)) {
                             let res = String::from_utf8_lossy(res);
