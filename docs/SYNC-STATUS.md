@@ -58,7 +58,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | L12 | Head and eyes looking at a point | Done | The copy's head follows its player's camera | 90 |
 | L13 | Carrying a body or a person | Untested | | 90 |
 | L14 | Wet, dirty or bloody clothes | Partial | Wet and bloody clothes reach the copy, not yet checked in the game; dirt does not | 50 |
-| L15 | Hidden or see-through, by a script (an admin's noclip) | Untested | A player a resource hides or makes see-through is so in every game, with no name tag and no map blip while hidden; before, the others went on seeing them. Checked on a simulated network; not yet checked in the game. The car they drive stays in view | 65 |
+| L15 | Hidden or see-through, by a script (an admin's noclip) | Untested | A player a resource hides or makes see-through is so in every game, with no name tag and no map blip while hidden; before, the others went on seeing them. Checked on a simulated network; not yet checked in the game. A vehicle its owner's resource hides is hidden for all too | 65 |
 
 ## Weapons and combat
 

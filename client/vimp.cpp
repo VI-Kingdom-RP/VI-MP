@@ -518,7 +518,7 @@ void hello();
 struct Remote;
 namespace unseensync {  // unseensync.h, after emotesync.h; ui.h's name tags and blips.h read hidden
 bool hidden(uint16_t id);
-bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
+bool onNode(uint16_t from, uint8_t node, uint16_t version, const std::vector<uint8_t>& d);
 void apply(uint16_t id, Remote& rm);
 void forget(uint16_t id);
 void hello();
@@ -3204,7 +3204,7 @@ void onItem(const Item& it, uint64_t now) {
         if (typingsync::onNode(it.net, it.node, it.data)) break; // TYPING (typing.h)
         if (ridesync::onNode(it.net, it.node, it.data)) break;   // RIDE (ride.h)
         if (emotesync::onNode(it.net, it.node, it.data)) break;  // EMOTE (emote.h)
-        if (unseensync::onNode(it.net, it.node, it.data)) break; // UNSEEN (unseen.h)
+        if (unseensync::onNode(it.net, it.node, it.version, it.data)) break; // UNSEEN (unseen.h)
         if (indoorsync::onNode(it.net, it.node, it.data)) break; // INDOORS (indoors.h)
         if (towsync::onNode(it.net, it.node, it.version, it.data)) break;    // TOW (tow.h)
         if (fuelsync::onNode(it.net, it.node, it.version, it.data, now)) break;  // FUEL (fuel.h)

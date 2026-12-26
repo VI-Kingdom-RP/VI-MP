@@ -434,7 +434,9 @@ end)
 
 `SetEntityVisible(PlayerPedId(), false)` hides the player from everyone: the other games hide their copy, its weapons, name
 tag and map blip until `SetEntityVisible(PlayerPedId(), true)`. `SetEntityAlpha` and `ResetEntityAlpha` on `PlayerPedId()` are
-seen by all too. A new body (`SetPlayerModel`) starts in view. On other entities these stay in the game that calls them.
+seen by all too. A new body (`SetPlayerModel`) starts in view. On a vehicle
+they are seen by all when the game that calls them runs it (its driver's, or the one that made it); who sits in it is hidden
+apart. On other entities they stay in the game that calls them.
 
 ### Emotes
 

@@ -26,6 +26,20 @@ int main() {
     check(a.told(7, false, 100) == Look{true, 100}, "both");
     check(a.told(7, false, 255) == Look{true, 255}, "the game has it whole again");
     check(a.told(8, false, 100) == Look{} && !a.any(), "another body starts over");
+
+    Cars c;
+    Look said;
+    c.ask({5, 1}, said, 1, -1);
+    check(c.asked.empty(), "a car: shown while in view, nothing to keep");
+    c.ask({5, 1}, said, 0, -1);
+    check(!c.tell({6, 1}, false, 255, said) && c.tell({5, 1}, false, 255, said) && said == Look{true, 255}, "a car: hidden, told");
+    check(!c.tell({5, 1}, false, 255, said), "a car: told once");
+    c.ask({5, 1}, said, -1, 300);
+    c.ask({5, 1}, said, 1, -1);
+    check(c.tell({5, 1}, true, 255, said) && said == Look{} && c.asked.empty(), "a car: shown again, told, forgotten");
+    said = Look{true, 90};  // its last owner hid it
+    c.ask({7, 1}, said, 1, -1);
+    check(c.tell({7, 1}, true, 90, said) && said == Look{false, 90}, "a car handed to us: only what our script changed");
     std::printf("unseen_test: %d checks, %d failed\n", n, bad);
     return bad ? 1 : 0;
 }
