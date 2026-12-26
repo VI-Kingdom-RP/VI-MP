@@ -246,6 +246,8 @@ pub struct Config {
     /// vimp_world (on by default): the server's clock and weather go to every game that takes them
     /// (KIND_HELLO_WORLD), so all show the same time and sky. Off: each game keeps its own, as before.
     pub world: bool,
+    /// vimp_doors (on by default): advertise `OBJECTS_DOORS` in `KIND_HELLO_OBJECTS` so clients share building doors.
+    pub doors: bool,
     /// vimp_stream_max_file_mb / vimp_stream_max_total_mb.
     pub stream_limits: stream::Limits,
     /// vimp_move_max_speed: report player movement over this speed in metres per second (default 150).
@@ -343,6 +345,7 @@ impl Default for Config {
             npc_damage: true,
             vehicle_keep_ms: DEFAULT_VEHICLE_KEEP_MS,
             world: true,
+            doors: true,
             stream_limits: stream::Limits::default(),
             move_max_speed: 150.0,
             world_settings: Vec::new(),
@@ -3501,9 +3504,15 @@ impl Core {
                             let who = format!("{} (id {id})", p.name);
                             self.log.push(format!("objects: {who} runs an older game, which reports objects that are not broken: it is shown broken objects, its own reports are ignored"));
                         }
-                        self.blob_to(id, blob::KIND_HELLO_OBJECTS, &[blob::OBJECTS_MOVES | blob::OBJECTS_DOORS]);
+                        let mut flags = blob::OBJECTS_MOVES;
+                        if self.cfg.doors {
+                            flags |= blob::OBJECTS_DOORS;
+                        }
+                        self.blob_to(id, blob::KIND_HELLO_OBJECTS, &[flags]);
                         self.show_moved(id);
-                        self.show_doors(id);
+                        if self.cfg.doors {
+                            self.show_doors(id);
+                        }
                         let all: Vec<_> = self.world_objects.all().copied().collect();
                         for rec in all {
                             self.blob_to(id, blob::KIND_OBJ_STATE, &blob::obj_state(rec.model, rec.pos, rec.state, rec.frag_idx, rec.flags));

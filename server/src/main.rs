@@ -206,6 +206,13 @@ fn config(mut a: impl Iterator<Item = String>, check: bool, log: &dyn Fn(&str)) 
                         _ => log(&format!("server.cfg: vimp_world {d} is not on or off: keeping {}", if c.world { "on" } else { "off" })),
                     }
                 }
+                if let Some(d) = cfg.var("vimp_doors").filter(|s| !s.trim().is_empty()) {
+                    match d.trim().to_ascii_lowercase().as_str() {
+                        "on" | "1" | "true" | "yes" => c.doors = true,
+                        "off" | "0" | "false" | "no" => c.doors = false,
+                        _ => log(&format!("server.cfg: vimp_doors {d} is not on or off: keeping {}", if c.doors { "on" } else { "off" })),
+                    }
+                }
                 movement_config(&mut c, cfg.var("vimp_move_max_speed"), log);
                 for name in vimp_server::world::CONVARS {
                     if let Some(v) = cfg.var(name).filter(|s| !s.trim().is_empty()) {

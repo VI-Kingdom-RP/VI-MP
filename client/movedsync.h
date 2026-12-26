@@ -58,7 +58,7 @@ bool turnOf(const Entity& e, float r[3], bool& attached) {
 }
 bool isDoor(const Entity& e, bool& door) {
     __try {
-        door = vimp::gamehost::door_of({e.a, e.b}) != 0;
+        door = vimp::gamehost::is_door_prop({e.a, e.b});
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
@@ -264,7 +264,7 @@ void show(uint64_t now) {
 }
 
 void step(Ped me, uint64_t now) {
-    if (!g.active || g.broken || g_myId < 0 || population::g.posAt < 0) return;
+    if (!g.active || g.broken || g_myId < 0 || population::g.posAt < 0 || scripts::loadscreenUp()) return;
     g.budget = std::fmin(k.perS, g.budget + k.perS * static_cast<float>(now - g.budgetAt) / 1000.f);
     g.budgetAt = now;
     show(now);

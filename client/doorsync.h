@@ -189,7 +189,7 @@ void look(Ped me, uint64_t now) {
 }
 
 void step(Ped me, uint64_t now) {
-    if (!g.active || g.broken || g_myId < 0 || population::g.posAt < 0 || !me.valid()) return;
+    if (!g.active || g.broken || g_myId < 0 || population::g.posAt < 0 || !me.valid() || scripts::loadscreenUp()) return;
     if (now >= g.lookAt) {
         g.lookAt = now + (g.moving ? 100 : 200);
         look(me, now);
