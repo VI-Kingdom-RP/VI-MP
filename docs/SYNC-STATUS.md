@@ -218,7 +218,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | I1 | Greeting, high five, handshake (paired animations) | Missing | | 0 |
 | I2 | Giving an item or money | Missing | Scripts can | 0 |
 | I3 | Getting into the same car | Done | | 100 |
-| I4 | Carrying or dragging another player | Partial | Carrying works for bodies | 40 |
+| I4 | Carrying or dragging another player | Partial | Carrying works for bodies. A player a script attaches to another player, a person or a vehicle (carried on a shoulder, led along, hidden in a trunk) is attached to the same one in every game, the same way, and plays what the script plays on them; before, the others drew them from their poses, behind who carried them. Checked on a simulated network and with bots, not yet in the game. A player who dies while carried lies where they fell | 40 |
 | I5 | Spectating a player | Partial | A server script says who watches whom (`VimpSpectate`, #573): the server sends the watcher what is around that player, however far, at full rate. Measured on a simulated network; not yet checked in the game. The camera is left to scripts, and there is no resource for it yet | 50 |
 | I6 | Proximity voice, in the car, by radio | Done | | 100 |
 | I7 | Chat bubbles, names, map blips | Done | A player with the chat open to type shows three moving dots on their name tag (NODE_TYPING), not yet checked in the game | 100 |

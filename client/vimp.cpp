@@ -480,6 +480,13 @@ bool follow(uint16_t id, Ped ped, bool inVehicle, uint64_t now);
 void step(Ped me, uint64_t now);
 void hello();
 }  // namespace ridesync
+struct Remote;
+namespace heldbysync {  // heldbysync.h, after ridesync.h
+bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
+bool follow(uint16_t id, Remote& rm, uint64_t now);
+void step(const Ped& me, uint64_t now);
+void hello();
+}  // namespace heldbysync
 namespace indoorsync {  // indoorsync.h, after ridesync.h
 bool onNode(uint16_t from, uint8_t node, const std::vector<uint8_t>& d);
 void step(Ped me, uint64_t now);
@@ -2918,6 +2925,7 @@ void onItem(const Item& it, uint64_t now) {
         if (grimesync::onNode(it.net, it.node, it.data)) break; // GRIME (grime.h)
         if (typingsync::onNode(it.net, it.node, it.data)) break; // TYPING (typing.h)
         if (ridesync::onNode(it.net, it.node, it.data)) break;   // RIDE (ride.h)
+        if (heldbysync::onNode(it.net, it.node, it.data)) break; // HELD (heldby.h)
         if (emotesync::onNode(it.net, it.node, it.data)) break;  // EMOTE (emote.h)
         if (effectsync::onNode(it.net, it.node, it.data)) break;  // EFFECTS (effects.h)
         if (unseensync::onNode(it.net, it.node, it.version, it.data)) break; // UNSEEN (unseen.h)
@@ -3504,6 +3512,7 @@ void onDatagram(const uint8_t* b, size_t n, uint64_t now) {
             grimesync::hello();
             typingsync::hello();
             ridesync::hello();
+            heldbysync::hello();
             emotesync::hello();
             effectsync::hello();
             unseensync::hello();
@@ -6201,6 +6210,11 @@ void drive(uint16_t id, Remote& rm, uint64_t now, const Vector3& observer) {
     pedactivity::phoneRemote(id, rm, now);
     applyWeapon(id, rm);
     if (rm.haveMotionShown) polishsync::injuredRemote(id, rm.ped, (rm.motionShown.bits & anim::MB_INJURED) != 0);
+    // Attached by a script to someone or something: its copy too (heldby.h).
+    if (rm.kind == ENTITY_PLAYER && heldbysync::follow(id, rm, now)) {
+        playSeatedEvents(id, rm, now);
+        return;
+    }
     // On a car's roof or a pickup's bed: what it stands on takes it along (ride.h).
     if (rm.kind == ENTITY_PLAYER && ridesync::follow(id, rm.ped, rm.vehNet != 0, now)) {
         playSeatedEvents(id, rm, now);
@@ -10121,6 +10135,7 @@ const char* scriptPedAnim(Entity ped, const scriptpeds::Anim& a) {
 #include "grimesync.h"
 #include "typingsync.h"
 #include "ridesync.h"
+#include "heldbysync.h"
 #include "indoorsync.h"
 #include "towsync.h"
 #include "fuelsync.h"
@@ -10696,6 +10711,7 @@ void tickBody() {
     grimesync::step(me, now);
     typingsync::step(now);
     ridesync::step(me, now);
+    heldbysync::step(me, now);
     emotesync::step(me, now);
     effectsync::step(now);
     unseensync::step(me);
@@ -11394,7 +11410,10 @@ void scriptMain() {
         env.tuningPartSlot = vehicle_shop::slotOf;
         env.askObject = askScriptProp;
         env.objectResult = scriptPropResult;
-        env.attached = propsync::attached;
+        env.attached = [](const scripts::Env::Attach& a) {
+            propsync::attached(a);
+            heldbysync::attached(a);
+        };
         env.seated = passenger::noteSeated;
         env.looked = unseensync::looked;
         env.mapLoad = loadMap;

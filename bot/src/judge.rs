@@ -13,7 +13,7 @@ use vimp_proto::{
     EVENT_RELOAD, EVENT_SHOOT, EVENT_SPEECH, EVENT_TELEPORT, F_CLIMB, F_DUCK, F_FALL, F_JUMP, F_SWIM, F_VEHICLE, MB_CHUTE_OPEN, MB_DUCK,
     MB_ENTERING, MB_INJURED, MB_LEAVING, MOTION_CLIMB, MOTION_COVER, MOTION_DEAD, MOTION_FALL, MOTION_IDLE, MOTION_JUMP,
     MOTION_PARACHUTE, MOTION_RAGDOLL, MOTION_RUN, MOTION_SPRINT, MOTION_SWIM, MOTION_VEHICLE, MOTION_WALK, NODE_CONTROLS,
-    NODE_ACTIVITY, NODE_EMOTE,
+    NODE_ACTIVITY, NODE_EMOTE, NODE_HELD, read_held_by,
     NODE_HEALTH, NODE_IDENTITY, NODE_LOADOUT, NODE_MOTION, NODE_VEHICLE, NODE_VEHSTATE, NODE_WEAPON,
 };
 
@@ -418,6 +418,13 @@ impl Watch {
                 let told = me.values(NODE_ACTIVITY, |d| read_activity(d).map(|a| a.0));
                 c.want(told.iter().any(|a| a.1 == 4), || "its hands never go up".into());
                 c.want(told.windows(2).any(|w| w[0].1 == 4 && w[1].1 == 0), || "its hands never come down".into());
+            }
+            Kind::Carry => c.want(me.span() > 5.0 && me.states().contains(&MOTION_WALK), || format!("walks {:.1} m", me.span())),
+            Kind::Carried => {
+                let told = me.values(NODE_HELD, read_held_by);
+                let on = told.iter().filter_map(|h| h.1).all(|h| h.net == partner && h.off == stunts::CARRIED_AT);
+                c.want(partner != 0 && on && told.iter().any(|h| h.1.is_some()), || "is not held by its partner".into());
+                c.want(told.windows(2).any(|w| w[0].1.is_some() && w[1].1.is_none()), || "is never let go".into());
             }
             Kind::Emote | Kind::Pose | Kind::Wave => {
                 if k == Kind::Wave {

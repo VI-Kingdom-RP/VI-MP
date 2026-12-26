@@ -465,6 +465,10 @@ apart. On other entities they stay in the game that calls them.
 
 ### Emotes
 
+`AttachEntityToEntity(PlayerPedId(), other, ...)` on a player, a person or a vehicle the others see too (carried on a
+shoulder, led along, hidden in a trunk) is shown in every game, until `DetachEntity(PlayerPedId(), true, true)`. Each
+player's script attaches its own player: attaching another player's copy changes this game only.
+
 `TaskPlayAnim` on `PlayerPedId()` plays an animation on the player, and the other players see it: their copy plays the
 same clip, with the same flags and blends, and stops when the player's does. It begins the clip when it hears of it
 (about the ping later); who comes near in the middle of it sees it from where the player has it.

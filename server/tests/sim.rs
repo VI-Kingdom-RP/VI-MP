@@ -6536,3 +6536,33 @@ fn a_hidden_vehicle_is_hidden_for_everyone() {
     around(&mut w, 1_500);
     assert_eq!((says(&w, b), says(&w, late)), (Some((false, 255)), Some((false, 255))));
 }
+
+/// A player a script attached to another (I4): the others hear what holds it and how, who joins later too, and that it is
+/// let go, over a bad network.
+#[test]
+fn what_holds_a_player_reaches_everyone() {
+    use vimp_proto::{blob::Held, held_by, read_held_by, NODE_HELD};
+    let mut w = World::new(Conditions::bad(0.10), 11);
+    let (a, b, c) = (w.add("Carrier"), w.add("Carried"), w.add("Watcher"));
+    let walk = |w: &mut World, all: &[usize]| all.iter().for_each(|&i| w.walk(i, at(i as f32)));
+    w.run(2_000, |w| walk(w, &[a, b, c]));
+    let (ida, idb) = (w.id(a), w.id(b));
+    let how = Held { net: ida, bone: 0, off: [0.25, 0.1, 0.6], rot: [0.0, 0.0, 180.0], bits: 9, order: 2 };
+    w.cl[b].set_node(idb, NODE_HELD, held_by(Some(&how)));
+    w.run(1_500, |w| walk(w, &[a, b, c]));
+    let late = w.add("Late");
+    w.run(3_000, |w| walk(w, &[a, b, c, late]));
+    let says = |w: &World, who: usize| w.cl[who].remotes[&idb].nodes.get(&NODE_HELD).and_then(|n| read_held_by(&n.1));
+    for who in [a, c, late] {
+        assert_eq!(says(&w, who), Some(Some(how)));
+    }
+    w.cl[b].set_node(idb, NODE_HELD, held_by(None));
+    w.run(1_500, |w| walk(w, &[a, b, c, late]));
+    for who in [a, c, late] {
+        assert_eq!(says(&w, who), Some(None));
+    }
+    // No one says it of another player.
+    w.cl[c].set_node(idb, NODE_HELD, held_by(Some(&how)));
+    w.run(1_500, |w| walk(w, &[a, b, c, late]));
+    assert_eq!(says(&w, late), Some(None));
+}
