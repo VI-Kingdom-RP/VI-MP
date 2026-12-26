@@ -1850,6 +1850,35 @@ int l_remove_npc_piece(lua_State* L) {
     return 2;
 }
 
+// Bad arguments raise with longjmp. A function that raises keeps no object with a destructor: MSVC may run that
+// destructor on one not built yet, and the game closed on a colour out of range (12-26, scripts_test --draw-test). So
+// what is drawn is built apart, once every argument is known to be good.
+__declspec(noinline) void addText(lua_State* L, const char* text, size_t n, double x, double y, double size,
+                                  lua_Integer colour, double alpha, lua_Integer align) {
+    resource_draw::Command c;
+    c.kind = resource_draw::Command::Text;
+    c.resource = vmOf(L)->name;
+    c.text.assign(text, n);
+    c.x = static_cast<float>(x); c.y = static_cast<float>(y); c.size = static_cast<float>(size);
+    c.colour = static_cast<uint32_t>(colour); c.alpha = static_cast<float>(alpha); c.align = static_cast<int>(align);
+    g_drawFrame.add(std::move(c));
+}
+
+__declspec(noinline) void addBox(lua_State* L, resource_draw::Command::Kind kind, double x, double y, double w, double h,
+                                 lua_Integer colour, double alpha) {
+    resource_draw::Command c;
+    c.kind = kind;
+    c.resource = vmOf(L)->name;
+    c.x = static_cast<float>(x); c.y = static_cast<float>(y);
+    c.width = static_cast<float>(w); c.height = static_cast<float>(h);
+    c.colour = static_cast<uint32_t>(colour); c.alpha = static_cast<float>(alpha);
+    g_drawFrame.add(std::move(c));
+}
+
+__declspec(noinline) float measureText(const char* text, size_t n, double size) {
+    return g_env.measureResourceText(std::string(text, n), static_cast<float>(size));
+}
+
 int l_draw_text(lua_State* L) {
     size_t n;
     const char* text = drawTextArg(L, n);
@@ -1862,13 +1891,7 @@ int l_draw_text(lua_State* L) {
     const lua_Integer align = luaL_checkinteger(L, 8);
     if (align < 0 || align > 2) return luaL_argerror(L, 8, "alignment must be 0, 1 or 2");
     drawReserve(L);
-    resource_draw::Command c;
-    c.kind = resource_draw::Command::Text;
-    c.resource = vmOf(L)->name;
-    c.text.assign(text, n);
-    c.x = static_cast<float>(x); c.y = static_cast<float>(y); c.size = static_cast<float>(size);
-    c.colour = static_cast<uint32_t>(colour); c.alpha = static_cast<float>(alpha); c.align = static_cast<int>(align);
-    g_drawFrame.add(std::move(c));
+    addText(L, text, n, x, y, size, colour, alpha, align);
     return 0;
 }
 
@@ -1879,7 +1902,7 @@ int l_measure_text(lua_State* L) {
     drawFont(L, 3);
     if (!g_env.measureResourceText) return luaL_error(L, "resource text measurement is unavailable");
     drawReserve(L);
-    lua_pushnumber(L, g_env.measureResourceText(std::string(text, n), static_cast<float>(size)));
+    lua_pushnumber(L, measureText(text, n, size));
     return 1;
 }
 
@@ -1900,13 +1923,7 @@ int draw_box(lua_State* L, resource_draw::Command::Kind kind) {
     if (colour < 0 || colour > 0xFFFFFF) return luaL_argerror(L, 5, "colour must be 0x000000..0xFFFFFF");
     const double alpha = drawNumber(L, 6, 0, 1);
     drawReserve(L);
-    resource_draw::Command c;
-    c.kind = kind;
-    c.resource = vmOf(L)->name;
-    c.x = static_cast<float>(x); c.y = static_cast<float>(y);
-    c.width = static_cast<float>(w); c.height = static_cast<float>(h);
-    c.colour = static_cast<uint32_t>(colour); c.alpha = static_cast<float>(alpha);
-    g_drawFrame.add(std::move(c));
+    addBox(L, kind, x, y, w, h, colour, alpha);
     return 0;
 }
 

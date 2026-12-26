@@ -1021,6 +1021,8 @@ int drawingTest() {
         assert(not pcall(DrawVimpRect, 0/0, 0, 1, 1, 0, 1))
         assert(not pcall(DrawVimpRect, 0, 0, -1, 1, 0, 1))
         assert(not pcall(DrawVimpRect, 0, 0, 1, 1, 0, 2))
+        assert(not pcall(DrawVimpRect, 0, 0, 1, 1, 0x1000000, 1))
+        assert(not pcall(DrawVimpText, "a", 0, 0, 10, "plain", -1, 1, 0))
         assert(not pcall(DrawVimpPlate, 0/0, 0, 1, 1, 0, 1))
         assert(not pcall(DrawVimpPlate, 0, 0, -1, 1, 0, 1))
         assert(not pcall(DrawVimpPlate, 0, 0, 1, 1, 0x1000000, 1))
