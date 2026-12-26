@@ -513,6 +513,8 @@ namespace clearworld {
 bool command(const std::string& line);
 void doom(Entity ref, bool vehicle);
 std::string peopleHeld(Ped me);
+size_t peopleCount();
+bool guardedDelete(Entity ref, bool vehicle);
 }
 namespace population { bool carsTheirs(); }
 namespace actionprobe { bool command(const std::string& line); }
@@ -1360,6 +1362,7 @@ struct Remote : anim::CopyFight {
     Ped armPed;
     int16_t health = 0;
     bool dead = false, haveHealth = false;
+    int maxHealth = 0;  // its game's most for it, 0 not said
     int life = -1;             // which life of its player's that is (combat::Lives; -1: its game does not say)
     uint64_t lastShot = 0;
     Ped throwPed{};            // the copy that was told to throw what it holds
@@ -1653,6 +1656,7 @@ int32_t g_sentVeh = -1;            // the VEHICLE node last sent: net << 8 | sea
 uint64_t g_sentWeapon = ~0ull;     // weapon | aiming << 63
 aim::OwnAim g_ownAim;              // our aim flag as it is sent
 struct OwnShots { uint32_t sent = 0, sentNew = 0, capped = 0; } g_ownShots;  // our SHOOT events (syncreport.h)
+int g_myMaxHealth = 0;  // the most our ped can have, as last read (0: not yet)
 int32_t g_sentHealth = INT32_MIN;  // health | dead << 16 | life << 17
 uint64_t g_lastHealthSent = 0, g_lastShotSent = 0;
 uint8_t g_lastLocalFlags = 0;
@@ -1984,6 +1988,7 @@ bool applyNode(Remote& rm, uint8_t node, const std::vector<uint8_t>& d) {
         std::memcpy(&rm.health, d.data(), 2);
         rm.dead = d[2] != 0;
         rm.life = combat::lifeSaid(d, combat::kHealthLifeAt);
+        rm.maxHealth = combat::maxSaid(d);
         rm.haveHealth = true;
         return true;
     }
@@ -4708,6 +4713,10 @@ void spawnFiber() {
 bool g_carsRefused = false;
 // The same for people: at some 150 in the game, seven tries of 7 s each left no slot for the cars (36 of 100 made, 25 Dec 2026).
 bool g_peopleRefused = false;
+namespace npcsync { std::vector<Entity> minePeople(); }
+uint64_t g_peopleHoldUntil = 0;  // no person of the street is made until then: the room is a player's (freePeople)
+int freePeople(Ped me, int want, const char* what);
+constexpr int kPeopleFreed = 6;
 bool g_carRoom = false;       // a far copy just went for a nearer car (carGivesWay): that one may be asked for beside a try under way
 uint64_t g_nextGiveWay = 0;
 
@@ -5698,6 +5707,7 @@ bool trySpawn(uint16_t id, Remote& rm, uint64_t now) {
     if (rm.kind == ENTITY_PED) {
         // A person someone shares: its own model only (no fallback: a crowd of our model).
         const bool making = beingMade(id, rm);
+        if (!making && rm.kind == ENTITY_PED && now < g_peopleHoldUntil) return false;
         if (!making && (!npcsync::mayMake(rm, jobsOf(false)) || (g_peopleRefused && jobsOf(false)))) return false;
         // S11: adopt a matching local ambient ped within 2.5 m instead of double-spawning.
         Ped adopted;
@@ -5779,6 +5789,12 @@ bool trySpawn(uint16_t id, Remote& rm, uint64_t now) {
             if (rm.spawnFails == 1 || rm.spawnFails % 4 == 0)
                 logf("person %u: spawnPed 0x%016llX refused after %llu ms (try %d), again in %llu s", id, (unsigned long long)model,
                      (unsigned long long)(after - now), rm.spawnFails, (unsigned long long)((rm.nextSpawnTry - after) / 1000));
+            return true;
+        }
+        // Refused in a full street, the model is not to blame: with it marked bad, that player was somebody else for the rest
+        // of the session. Room is made, and it is asked for again.
+        if (rm.kind == ENTITY_PLAYER && rm.spawnFails <= 5 && freePeople(pedread::local_ped(), kPeopleFreed, "a player's copy")) {
+            rm.nextSpawnTry = after + 500;
             return true;
         }
         if (model != g_cfg.model && !badModel(model)) {
@@ -7836,6 +7852,45 @@ void deleteBody(Ped p) {
     }
 }
 
+// The game makes no person past some 150 of them, and a full street is there all the time: a player who changed their look
+// was refused (Staging, 2026-12-26: 156 people). A player goes before the people of the street: the farthest `want` of
+// those on foot go, others' and ours, and none is made for a while. 0: the street is not full, or nobody can go.
+constexpr size_t kFullStreet = 130;
+constexpr float kFreeFromM = 25.0f;
+int freePeople(Ped me, int want, const char* what) {
+    const size_t before = clearworld::peopleCount();
+    if (before < kFullStreet || !me.valid()) return 0;
+    const Vector3 at = entity_view::coords(me, FALSE);
+    struct Far { float d; Remote* copy; Entity ref; };
+    std::vector<Far> all;
+    const auto add = [&](Entity ref, Remote* copy) {
+        if (!ref.valid() || !entity_view::exists(ref) || pedread::read(ref, pedread::State::in_any_vehicle)) return;
+        const Vector3 p = entity_view::coords(ref, FALSE);
+        const float d = std::hypot(p.x - at.x, p.y - at.y);
+        if (d >= kFreeFromM) all.push_back({d, copy, ref});
+    };
+    for (auto& [id, rm] : g_remotes)
+        if (rm.kind == ENTITY_PED && rm.spawned) add(rm.ped, &rm);
+    for (const Entity& ref : npcsync::minePeople()) add(ref, nullptr);
+    std::sort(all.begin(), all.end(), [](const Far& a, const Far& b) { return a.d > b.d; });
+    if (all.size() > static_cast<size_t>(want)) all.resize(want);
+    const uint64_t now = nowMs();
+    int others = 0;
+    for (const Far& f : all) {
+        if (f.copy) {
+            ++others;
+            deletePed(*f.copy);
+            f.copy->nextSpawnTry = now + 10000;
+        } else {
+            clearworld::guardedDelete(f.ref, false);
+        }
+    }
+    if (!all.empty()) g_peopleHoldUntil = now + 4000;
+    logf("people: %zu in the game, no room for %s: the %zu farthest go (%d others', %zu ours; %.0f m and more away)", before, what,
+         all.size(), others, all.size() - others, all.empty() ? 0.0f : all.back().d);
+    return static_cast<int>(all.size());
+}
+
 // Called by the worker, on its fiber (it waits frames).
 void playerModelStep() {
     if (g_modelAsk.state != 1) return;
@@ -7888,6 +7943,12 @@ void playerModelStep() {
     Ped np{};
     // A little above, so it is not made inside our capsule; placed exactly once control has moved.
     BOOL made = spawnGameEntity(vimp::gamehost::SpawnKind::ped, k, vec(pos.x, pos.y, pos.z + 0.5f), heading, &np);
+    for (int i = 0; i < 4 && (!made || !np.valid() || !entity_view::exists(np)); ++i) {
+        if (!freePeople(pedread::local_ped(), kPeopleFreed, "our new body")) break;
+        for (int w = 0; w < 5; ++w) vimp::gamehost::yield_script(100);
+        np = Ped{};
+        made = spawnGameEntity(vimp::gamehost::SpawnKind::ped, k, vec(pos.x, pos.y, pos.z + 0.5f), heading, &np);
+    }
     if (!made || !np.valid() || !entity_view::exists(np)) return end(false, "the game would not make a ped of it");
     ENTITY::SET_ENTITY_VISIBLE(np, TRUE);
     ENTITY::SET_ENTITY_AS_MISSION_ENTITY(np, TRUE, TRUE);
@@ -8865,6 +8926,8 @@ void sendStage2(Ped me, uint64_t now) {
         std::memcpy(d.data(), &h16, 2);
         d[2] = dead ? 1 : 0;
         combat::sayLife(d, life);
+        g_myMaxHealth = ENTITY::GET_ENTITY_MAX_HEALTH(me, FALSE);
+        combat::sayMax(d, g_myMaxHealth);
         pushNode(static_cast<uint16_t>(g_myId), NODE_HEALTH, d);
         g_sentHealth = packedH;
         g_lastHealthSent = now;

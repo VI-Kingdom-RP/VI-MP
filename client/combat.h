@@ -44,6 +44,10 @@ constexpr float kMeleeReachM = 2.5f;
 // A drop on a copy in reach this soon after we were in a melee fight (IS_PED_IN_MELEE_COMBAT) is our blow (melee_blame:
 // the game's damage record, which damage_by_me asks for, does not name us for many punches).
 constexpr uint64_t kMeleeBlameMs = 1000;
+// Struck in a fight, the game has our ped strike back by itself, and the record names us for it: a player who had touched
+// nothing took 8 health from who hit them (Staging, 2026-12-26). With our own moves read (Me::movesRead), a drop from our
+// fists or melee weapon is ours only this soon after a blow we threw ourselves.
+constexpr uint64_t kOwnBlowMs = 2000;
 // Hits on one copy are summed this long before they go (one HIT, not one per pellet).
 constexpr uint64_t kHitSumMs = 200;
 // damage_by_me 1 or 2: a drop smaller than this is not ours (elaaabozak's VI-MP: the copy chips 1 point on its own).
@@ -155,6 +159,7 @@ struct Me {
     float carSpeed = 0;
     bool melee = false;       // in a melee fight this frame (IS_PED_IN_MELEE_COMBAT)
     bool blow = false;        // throwing a blow this frame, whatever is in hand (a gun's butt, a kick)
+    bool movesRead = false;   // `blow` can be told in this build (animsync.h, g_meleeMoves)
 };
 
 // What the local player did lately that can hurt a copy.
@@ -165,6 +170,8 @@ struct Blame {
     float pos[3] = {};
     uint32_t weapon = 0;
     uint64_t meleeAt = 0;     // when we last fought on foot with fists or a melee weapon, or threw any blow (0: never)
+    uint64_t blowAt = 0;      // when we last threw a blow ourselves (0: never)
+    bool movesRead = false;
     std::deque<Shot> shots;
     std::deque<Trail> trail;
 
@@ -174,6 +181,8 @@ struct Blame {
         std::copy(me.pos, me.pos + 3, pos);
         weapon = me.weapon;
         if (me.ped && !me.inVehicle && (me.blow || (me.melee && isMelee(me.weapon)))) meleeAt = now ? now : 1;
+        movesRead = me.movesRead;
+        if (me.ped && me.blow) blowAt = now ? now : 1;
         if (me.shot) {
             Shot s{now, {}, {}};
             std::copy(me.from, me.from + 3, s.from);
@@ -207,6 +216,10 @@ struct Blame {
     // and never told to its player.
     bool meleeHit(const float at[3], uint64_t now) const {
         return meleeAt && now >= meleeAt && now - meleeAt <= kMeleeBlameMs && inReach(at);
+    }
+    // On foot with fists or a melee weapon, and no blow thrown by us lately: what our ped did, it did by itself.
+    bool threwNone(uint64_t now) const {
+        return movesRead && ped && !inVehicle && isMelee(weapon) && !(blowAt && now >= blowAt && now - blowAt <= kOwnBlowMs);
     }
     // A car we drive passed within kRamRangeM of `at`, moving, in the last kRamBlameMs.
     bool rammed(const float at[3], uint64_t now) const {
@@ -243,6 +256,22 @@ struct Lives {
 constexpr size_t kHealthLifeAt = 3, kHitLifeAt = 12;  // where it is in HEALTH, and in HIT and HURT
 // The life a message says; -1: none.
 inline int lifeSaid(const std::vector<uint8_t>& b, size_t at) { return b.size() > at ? b[at] : -1; }
+// The most health its game gives that player, after the life in HEALTH (i16): what a full bar is. 0: not said.
+constexpr size_t kHealthMaxAt = 4;
+inline int maxSaid(const std::vector<uint8_t>& b) {
+    return b.size() >= kHealthMaxAt + 2 ? static_cast<int16_t>(b[kHealthMaxAt] | b[kHealthMaxAt + 1] << 8) : 0;
+}
+inline void sayMax(std::vector<uint8_t>& b, int most) {
+    if (b.size() != kHealthMaxAt) return;
+    const int m = std::clamp(most, 0, 32767);
+    b.push_back(static_cast<uint8_t>(m));
+    b.push_back(static_cast<uint8_t>(m >> 8));
+}
+// How full a health bar is. Without the most said, the largest health seen of that player.
+inline float fullness(int health, int most, int seen) {
+    const int full = std::max({most > 0 ? most : seen, health, 1});
+    return std::clamp(static_cast<float>(health) / static_cast<float>(full), 0.0f, 1.0f);
+}
 inline void sayLife(std::vector<uint8_t>& b, int life) {
     if (life >= 0) b.push_back(static_cast<uint8_t>(life));
 }
@@ -312,6 +341,7 @@ struct Outcome {
     bool nextLife = false;   // its player is in another life than at our last look
     // A drop the rule from before (damage_by_me=0) would have called ours, left out this frame by damage_by_me:
     int underMin = 0;        // under kMinDrop
+    int notThrown = 0;       // our ped's own answer to a blow: we threw none (Blame::threwNone)
     int unconfirmed = 0;     // the game's damage record did not name us (nor, in mode 1, did our shot pass by it)
 };
 
@@ -374,6 +404,10 @@ struct HealthTrack {
             bool weapon = shot || byPed || close || blow;
             bool rammed = !weapon && (byCar || (haveAt && me.rammed(at, now)));
             if (woke) weapon = rammed = false;
+            if (weapon && !shot && me.threwNone(now)) {
+                if (cfg.report) out.notThrown += expected - here;
+                weapon = false;
+            }
             if (cfg.byMe > 0 && (weapon || rammed)) {
                 // Only what the game says we did (and, in mode 1, our shots), never a point or so.
                 bool sure = byPed || (cfg.byMe == 1 && (shot || blow));
