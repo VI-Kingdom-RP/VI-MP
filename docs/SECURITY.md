@@ -15,7 +15,7 @@ Everything below is checked against the source; file references are to this repo
 |---|---|---|---|
 | `vimp.exe` (the window) | you | yes (WebView2) | server list, settings, hosting, updates (`cli/src/window.rs`) |
 | `vimp.exe play` | the window, or you in a terminal | no (from the window) | puts the client into the game layer's `mods` folder and starts the layer (`cli/src/main.rs`) |
-| `vimp.exe mods-guard` | `vimp play`, only when another mod's file had to be set aside | no | waits until the game closes, then takes the client back out of `mods` and puts back any file it replaced; then exits. `vimp play` prints its pid and log path; it writes `mods-guard.log` beside `config.ini` (`cli/src/modguard.rs`) |
+| `vimp.exe mods-guard` | `vimp play`, only when there was something else in `mods` to set aside | no | waits until the game closes, then puts `mods` back as it was; then exits. `vimp play` prints its pid and log path; it writes `mods-guard.log` beside `config.ini` (`cli/src/modguard.rs`) |
 | the game layer (`larp.exe`, `vodka.exe`, `victory.exe`...) | `vimp play` | its own | the program that runs the game; VI:MP starts it the way its own launcher would (`cli/src/runtime.rs`) |
 | `vimp.exe servers --public --tsv` | `vimp.asi`, inside the game (F2 > Servers) | no | reads the public list and asks each server for players and ping, prints them and exits (`cli/src/main.rs`, `client/lobby.h`) |
 | `vimp.exe play <server> --after-pid <game>` | `vimp.asi`, when you pick a server in F2 | no | waits for that game to close, then starts it again on the server, as Connect does |
@@ -38,10 +38,12 @@ Every program VI:MP starts is one of these, started with ordinary user rights.
   inside its own folder.
 - **The game layer's folder**: `vimp.asi` in its `mods` folder. It stays there after the game
   (install once), so the layer opened from its own launcher loads VI:MP too: offline, it opens no connection and
-  changes nothing in the game until you pick a server in F2 (`client/lobby.h`). `vimp remove` takes it out. When
-  another mod's file is in the way (a `ViceHook.dll`, another multiplayer's client such as
-  AmericasM's `americasm.asi`), it is there only while a game started by VI:MP runs: the file already there is
-  kept as `<name>.vimp-saved` and put back afterwards,
+  changes nothing in the game until you pick a server in F2 (`client/lobby.h`). `vimp remove` takes it out. While a
+  game started by VI:MP runs, everything else in `mods` (other mods, trainers, another multiplayer's client, folders)
+  waits in `mods.vimp-saved` beside it: renamed, never copied, and put back afterwards. With other mods
+  there, `vimp.asi` too is there only while that game runs. In a custom layer's folder that is not called `mods` only
+  known multiplayer clients are set aside, as `<name>.vimp-saved`. This is not an anti-cheat: a game opened from the
+  layer's own launcher loads whatever is in `mods`, and code can get into a game in other ways,
   `vimp.ini` there once (your in-game settings; never replaced; `nui_host` in it says where `vimp.exe` is), and for a layer with no mods loader of its own,
   VI:MP's loader as `xinput1_4.dll` beside the layer's program. A foreign `xinput1_4.dll` is never overwritten:
   VI:MP refuses to start instead. `vimp-play-<name>.log` (the layer's output) goes in the layer's folder;
