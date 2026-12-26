@@ -67,12 +67,11 @@ pages loaded. This is read from the logs; the picture, the keyboard and the mous
 - **The story's prologue, on the server.** That session had a copy of the player's autosave, made in the prologue. The
   launcher now leaves save games out. In a second session, without them, VI:MP ended the prologue at once, and the
   player walked, jumped, used the chat and the pause menu.
-- **Resource pages were not visible.** Their window shows only while Wine is the program in front, and WinMac's Wine
-  runs the game under the name `winmac.exe`, which the page host did not take for Wine. Changed in
-  `launcher/macos/nui/host/Host.swift`, not seen in the game yet.
 - **Enter once after joining.** `menu:Enter` was still pressing 2.7 s after the server's welcome, before the world showed.
-- **VI:MP's own chat and status bar are not drawn** (`overlay: no Direct2D DC target`), as in
-  [the list below](#seen-in-play-and-what-is-still-open).
+- **Nothing VI:MP draws itself was visible**: names over players, the status bar, the player list, notifications. WinMac's
+  `dxgi` makes no Direct3D 10 device, and Wine's Direct2D needs one (`overlay: no Direct2D DC target`). Later clients
+  then paint the same things in memory (`paintSoft` in `client/host/overlay.cpp`). Such a window does show under WinMac's
+  Wine, checked with a small program; the change itself has not been seen in the game yet.
 
 For an offline beta.8 compatibility package, supply the official beta.8 Windows ZIP:
 
@@ -179,7 +178,8 @@ with MetalSharp Wine, client 0.3.5-beta.9 against a loopback server:
 - Resource pages are drawn over the game and take the mouse and the keyboard (the Derby HUD and a
   test page with a text box).
 - VI:MP's own chat and status bar are not drawn: under Wine the plugin logs
-  `overlay: no Direct2D DC target`. That needs a change in the client's overlay (`client/host/overlay.cpp`), not in the launcher.
+  `overlay: no Direct2D DC target`. Later clients paint them without Direct2D (`paintSoft` in `client/host/overlay.cpp`);
+  not tried under VODKA yet.
 - Two faults were in VODKA, not here, and need changes there. Its own tags set as private data on
   D3D12 resources end the game about one launch in four (`signal 11` in a thread Wine did not
   create, when D3DMetal frees a resource on Metal's completion thread). And with `-skipToIIS` the
