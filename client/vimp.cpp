@@ -3751,13 +3751,28 @@ bool poseAt(const Remote& rm, uint32_t t, Pose& out) {
             std::memcpy(going, last.second.vel, sizeof going);
             interp::Fix fixes[24];
             size_t n = 0;
+            // Well tilted, its heading says little of how it turns: its Z angle does (interp::yawOf).
+            const bool leans = interp::tilted(last.second.rot);
+            const auto turnedTo = [&](const Pose& q) { return leans ? interp::yawOf(q.heading, q.rot[0], q.rot[1], q.vel) : q.heading; };
+            if (leans) {
+                out.yaw = turnedTo(last.second);
+                out.hasYaw = true;
+                rate = 0.0f;
+                for (size_t i = rm.samples.size() - 1; i-- > 0;) {
+                    const float back = static_cast<float>(tdiff(last.first, rm.samples[i].first)) / 1000.0f;
+                    if (back < 0.09f) continue;
+                    if (back < 0.5f) rate = std::remainder(out.yaw - turnedTo(rm.samples[i].second), interp::kTwoPi) / back;
+                    break;
+                }
+                if (!(std::fabs(rate) <= interp::kMaxTurnRate)) rate = 0.0f;
+            }
             for (size_t i = rm.samples.size(); i-- > 0 && n < 24;) {
                 const float ago = static_cast<float>(tdiff(last.first, rm.samples[i].first)) / 1000.0f;
                 if (ago > interp::kSteadyS) break;
                 if (!rm.teleports.empty() && tdiff(rm.samples[i].first, rm.teleports.back()) < 0) break;
                 interp::Fix& f = fixes[n++];
                 f.ago = ago;
-                f.heading = rm.samples[i].second.heading;
+                f.heading = turnedTo(rm.samples[i].second);
                 std::memcpy(f.pos, rm.samples[i].second.pos, sizeof f.pos);
                 std::memcpy(f.vel, rm.samples[i].second.vel, sizeof f.vel);
             }
@@ -3766,6 +3781,10 @@ bool poseAt(const Remote& rm, uint32_t t, Pose& out) {
             float turned = rate * std::min(dt, h);
             if (std::fabs(turned) > interp::kMaxTurn) turned = turned > 0.0f ? interp::kMaxTurn : -interp::kMaxTurn;
             out.heading += turned;
+            if (leans) {
+                out.yaw += turned;
+                out.heading = interp::headingOf(out.yaw, out.rot[0], out.rot[1]);
+            }
             return true;
         }
         // NPC and other timelines keep their existing prediction. The player
@@ -3820,6 +3839,13 @@ bool poseAt(const Remote& rm, uint32_t t, Pose& out) {
                 out.rot[0] = angleLerp(a.second.rot[0], b.second.rot[0], f);
                 out.rot[1] = angleLerp(a.second.rot[1], b.second.rot[1], f);
                 for (int k = 0; k < 3 && spun; ++k) out.spin[k] = a.second.spin[k] + (b.second.spin[k] - a.second.spin[k]) * f;
+            }
+            if (rm.kind == ENTITY_VEHICLE && (interp::tilted(a.second.rot) || interp::tilted(b.second.rot))) {
+                const Pose &pa = a.second, &pb = b.second;
+                out.yaw = angleLerp(interp::yawOf(pa.heading, pa.rot[0], pa.rot[1], pa.vel),
+                                    interp::yawOf(pb.heading, pb.rot[0], pb.rot[1], pb.vel), f);
+                out.hasYaw = true;
+                out.heading = interp::headingOf(out.yaw, out.rot[0], out.rot[1]);
             }
             out.hasSpin = spun;
             out.flags = rm.kind == ENTITY_PLAYER
@@ -5074,7 +5100,9 @@ void driveVehicle(uint16_t id, Remote& rm, uint64_t now, const Vector3& observer
     // Compare the heading at the copy's current tilt while its lean catches up.
     const bool localTilt = flat || resting || riding || coast;
     float yaw = bike ? interp::bikeYaw(p.heading, localTilt ? rRot.x : p.rot[0], localTilt ? rRot.y : p.rot[1])
-                     : p.heading;
+                     : localTilt ? interp::yawOf(p.heading, rRot.x, rRot.y, nullptr)
+                     : p.hasYaw  ? p.yaw
+                                 : interp::yawOf(p.heading, p.rot[0], p.rot[1], p.vel);
     std::optional<float> impulse;
     if ((onRoad || steerBike) && rm.carHaveYaw) {
         if (!rm.carContact) rm.carContact = now;
