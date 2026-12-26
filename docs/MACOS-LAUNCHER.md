@@ -57,11 +57,10 @@ settings are for VODKA and are hidden with WinMac; what is chosen in WinMac.app'
 Its shader cache is shared, not copied.
 
 **Not playable yet.** Tried on 2026-12-26 on an Apple M5 Pro (macOS 27.0.1, WinMac 0.1.18). With these settings and
-no VI:MP the game was in the world 42 s after the start. With VI:MP the world never finished loading: client 0.3.9
-stopped before its script began, and 0.3.10-beta.2 joined the server but its models never streamed in. Suspected, not
-proven: each hook stopped every thread of the process, WinMac's too, which WinMac itself avoids because it can leave
-a lock of Wine's held for good. Under WinMac the client now stops only the game's own threads
-(`client/host/hold_threads.h`). Expect also the open points of [the list below](#seen-in-play-and-what-is-still-open)
+no VI:MP the game was in the world 42 s after the start. With client 0.3.9 or 0.3.10-beta.2 it stayed on the loading
+screen: the host's scripts never gave their turn back to the game, because `GetCurrentFiber()` does not read the right
+value under that Wine. The client's host no longer uses it (`currentFiber` in `client/host/core.cpp`); a game with that
+change has not been tried yet. Expect also the open points of [the list below](#seen-in-play-and-what-is-still-open)
 about VI:MP's own chat and status bar under Wine.
 
 For an offline beta.8 compatibility package, supply the official beta.8 Windows ZIP:

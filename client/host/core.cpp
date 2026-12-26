@@ -17,7 +17,6 @@
 #include <xinput.h>
 
 #include "MinHook.h"
-#include "hold_threads.h"
 #include "internal.h"
 #include "native_lock.h"
 #include "host.h"
@@ -107,8 +106,7 @@ IMAGE_NT_HEADERS64* ntOf(uint8_t* base) {
 // <layer>-image-<hash>[-p<hash>].dll, relocated; the game is by far the largest. VIctory and its forks
 // (foxhound, ...) name them victory-image-*, darner darner-image-*, larp (CNF) larp-image-*, WinMac winmac-image-*. Layers rename
 // them, so the game is also known by content: its CodeView record names game_scarlett_master.pdb.
-const wchar_t kWinMacImage[] = L"winmac-image-";
-const wchar_t* const kImagePrefixes[] = {L"victory-image-", L"darner-image-", L"larp-image-", kWinMacImage};
+const wchar_t* const kImagePrefixes[] = {L"victory-image-", L"darner-image-", L"larp-image-", L"winmac-image-"};
 wchar_t g_imageName[MAX_PATH] = L"";  // the module the game image was found as, for the log
 
 bool namesGamePdb(uint8_t* base) {
@@ -249,6 +247,12 @@ Script* g_current;
 void* g_tickFiber;
 DWORD g_tickThread;
 
+// The fiber this thread runs, by way of the thread block's address in gs:[30h]. GetCurrentFiber() reads gs:[20h]
+// directly, and on a Mac Wine may put only gs:[30h] and gs:[58h] in place (Wine 10, dlls/ntdll/unix/signal_x86_64.c,
+// call_init_thunk): the rest of gs is macOS's own. waitScript then took every fiber for another one and returned at
+// once, so under WinMac a script never gave its turn back to the game, which stayed on its loading screen.
+void* currentFiber() { return reinterpret_cast<const NT_TIB*>(__readgsqword(0x30))->FiberData; }
+
 void WINAPI scriptEntry(void* p) {
     auto s = static_cast<Script*>(p);
     __try {
@@ -343,7 +347,7 @@ void runScripts() {
         for (auto s : g_pending) g_scripts.push_back(s);
         g_pending.clear();
     }
-    g_tickFiber = IsThreadAFiber() ? GetCurrentFiber() : ConvertThreadToFiber(nullptr);
+    g_tickFiber = IsThreadAFiber() ? currentFiber() : ConvertThreadToFiber(nullptr);
     if (!g_tickFiber) return;
     ULONGLONG now = GetTickCount64();
     for (auto s : g_scripts) {
@@ -523,10 +527,6 @@ DWORD WINAPI startThread(void*) {
     g_frameCount = reinterpret_cast<Handler>(frames->second);
     g_thisThread = reinterpret_cast<Handler>(thread->second);
     void* target = ped->second;
-    if (_wcsnicmp(g_imageName, kWinMacImage, wcslen(kWinMacImage)) == 0) {
-        vimpHoldOnly(g_base, ntOf(g_base)->OptionalHeader.SizeOfImage);
-        hostLog("WinMac: a hook stops only the game's own threads");
-    }
     MH_STATUS st = MH_Initialize();
     if (st != MH_OK) { hostLog("MinHook did not start (%s): VI:MP stays off", MH_StatusToString(st)); return 0; }
     st = MH_CreateHook(target, reinterpret_cast<void*>(&hkPlayerPedId), reinterpret_cast<void**>(&g_origPlayerPedId));
@@ -584,7 +584,7 @@ void unregisterScripts(HMODULE module) {
 
 void waitScript(DWORD ms) {
     Script* s = g_current;
-    if (!s || GetCurrentFiber() != s->fiber) return;  // not inside a script fiber
+    if (!s || currentFiber() != s->fiber) return;  // not inside a script fiber
     s->wakeAt = GetTickCount64() + ms;
     SwitchToFiber(g_tickFiber);
 }
