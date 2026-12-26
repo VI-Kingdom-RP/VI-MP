@@ -137,8 +137,8 @@ final class Launcher: NSObject, NSApplicationDelegate, WKScriptMessageHandler, W
     private let links = [
         "discord": "https://discord.gg/PAAVfqVw6M",
         "fluxer": "https://fluxer.gg/d1mOVKb1",
-        "github": "https://github.com/VI-MP/VI-MP",
-        "releases": "https://github.com/VI-MP/VI-MP/releases",
+        "github": "https://github.com/VI-Kingdom-RP/VI-MP",
+        "releases": "https://github.com/VI-Kingdom-RP/VI-MP/releases",
     ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
