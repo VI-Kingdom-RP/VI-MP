@@ -2406,7 +2406,7 @@ int main(int argc, char** argv) {
             Writer w(HELLO);
             w.put<uint16_t>(kVersion);
             w.str("scripts_test");
-            // As vimp.asi sends it: an empty install key, an empty password, a session number, then our version.
+            // As vimp.dll sends it: an empty install key, an empty password, a session number, then our version.
             // A server with vimp_min_client_version (its own version by default) turns a HELLO without one away.
             w.put<uint8_t>(0);
             w.put<uint8_t>(0);

@@ -17,6 +17,7 @@
 #include <xinput.h>
 
 #include "MinHook.h"
+#include "../datadir.h"
 #include "internal.h"
 #include "native_lock.h"
 #include "host.h"
@@ -28,7 +29,7 @@ namespace {
 constexpr uint32_t kKnownBuild = 1794606036; // Xbox Series 1.0.2.1
 
 HMODULE g_self;
-std::wstring g_dir;  // folder of vimp.asi: logs, vimp-natives.run
+std::wstring g_dir;  // the client's data folder (datadir.h): logs, vimp-natives.run
 FILE* g_log;
 std::mutex g_logLock;
 
@@ -483,7 +484,7 @@ void hkThreadExit(NativeContext* ctx) {
 // ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
-// One host per game: a second copy of vimp.asi in the same process (another mod's plugin loader loads plugins from
+// One host per game: a second copy of the client in the same process (another mod's plugin loader loads plugins from
 // copies of their files) would hook the same native and play as a second client.
 bool onlyOne() {
     wchar_t name[64];
@@ -495,8 +496,13 @@ bool onlyOne() {
     return false;
 }
 
+// vimp-host.log, readable while the game runs; a second game open at the same time writes vimp-host-2.log.
+void openLog() {
+    for (const wchar_t* name : {L"vimp-host.log", L"vimp-host-2.log", L"vimp-host-3.log"})
+        if ((g_log = _wfsopen((g_dir + L"\\" + name).c_str(), L"w", _SH_DENYWR)) != nullptr) return;
+}
+
 DWORD WINAPI startThread(void*) {
-    if (!onlyOne()) return 0;
     for (int i = 0; (g_base = findGameImage()) == nullptr; i++) {
         if (i == 6000) {
             hostLog("no game image (a module naming game_scarlett_master.pdb, or victory-image-* / darner-image-* / larp-image-*) "
@@ -667,20 +673,21 @@ void removeKeyboardHandler(KeyboardHandler handler) {
 }
 
 uint32_t gameBuild() { return g_build; }
-void start(HMODULE self) {
-    if (g_self) return;
+bool start(HMODULE self) {
+    if (g_self) return false;
     g_self = self;
-    wchar_t path[MAX_PATH];
-    GetModuleFileNameW(self, path, MAX_PATH);
-    g_dir = path;
-    g_dir.resize(g_dir.find_last_of(L"\\/"));
+    if (datadir::olderClientBeside(self)) return false;  // it plays, and writes the log
+    g_dir = datadir::of(self);
+    g_dir.pop_back();
+    openLog();
+    if (!onlyOne()) return false;
     // The game calls into this module from now on: it stays loaded until the game ends.
     HMODULE pinned = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                        reinterpret_cast<LPCWSTR>(&startThread), &pinned);
-    g_log = _wfsopen((g_dir + L"\\vimp-host.log").c_str(), L"w", _SH_DENYNO);  // readable while the game runs
     // Not from DllMain itself (the loader lock is held): the thread runs once this DLL is loaded.
     if (HANDLE t = CreateThread(nullptr, 0, startThread, nullptr, 0, nullptr)) CloseHandle(t);
+    return true;
 }
 
 }  // namespace vimp::host

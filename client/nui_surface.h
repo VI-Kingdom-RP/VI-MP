@@ -6,7 +6,7 @@
 //
 // - `vimp nui --surface` (cli/src/nui_surface.rs) keeps its WebView2 window off every monitor, captures its
 //   picture (Windows.Graphics.Capture) into a shared section of three slots and announces it with FROM_SURFACE.
-//   vimp.asi draws the newest slot INTO the game's own frame (nui_frame.h / nui_frame.cpp: a Present hook on the
+//   vimp.dll draws the newest slot INTO the game's own frame (nui_frame.h / nui_frame.cpp: a Present hook on the
 //   game's Direct3D 12 swap chain, uploading only the rectangle that changed), so exclusive fullscreen and Game
 //   Capture see it. If that cannot work (any failure), nui_surface.cpp shows the slot
 //   in a layered, never-activated, click-through window placed on the game's client area instead, as before.
@@ -402,7 +402,7 @@ void takeLog(void (*log)(const char*));
 // Something the in-game mode needs failed (a section, the window, the bitmaps, the hook, the thread): the thread
 // has ended (hook removed, windows gone) and `why` says what. nui.cpp then goes back to the window mode.
 bool failed(std::string& why);
-// vimp.asi is being unloaded (DllMain): the hook goes and the thread ends. No lock, no allocation.
+// vimp.dll is being unloaded (DllMain): the hook goes and the thread ends. No lock, no allocation.
 void stop();
 
 // ---- for nui_frame.cpp (the game's render thread) ------------------------------------------------------------
