@@ -112,7 +112,7 @@ inline void draw(Panel& v, uint64_t now) {
     using namespace kit;
     const Place p = place();
     const float x = p.x, y = p.y, w = p.w, rowH = p.rowH, barH = p.barH, barY = p.barY;
-    const float px = std::round(u(16)), small = std::round(u(14));
+    const float px = std::round(u(16)), smallPx = std::round(u(14));
     rect(x, y + p.menuH, w, p.h - p.menuH, kBack, kBackA);
     rect(x, y, w, p.menuH, kBar, 0.97f);
     rect(x, y, w, std::max(1.0f, u(1)), kEdge);
@@ -133,7 +133,7 @@ inline void draw(Panel& v, uint64_t now) {
                                                        : "";
     if (!v.flash.empty()) note = v.flash;
     else if (*keys) note += (note.empty() ? "" : "   ") + std::string(keys);
-    if (!note.empty()) mono(note, x + w - u(12) - monoMeasure(note, small), y + (p.menuH - small * 1.17f) / 2, small, v.flash.empty() ? kDim : kInk);
+    if (!note.empty()) mono(note, x + w - u(12) - monoMeasure(note, smallPx), y + (p.menuH - smallPx * 1.17f) / 2, smallPx, v.flash.empty() ? kDim : kInk);
 
     // The lines, newest at the bottom.
     const std::vector<concore::View::Shown> rows = v.view->shown(p.rows);
@@ -163,17 +163,17 @@ inline void draw(Panel& v, uint64_t now) {
             }
         }
         if (picked && !s.row) {  // the time of the line picked: FiveM's console has no column of them
-            const float sw = monoMeasure(s.entry->stamp, small) + u(16);
+            const float sw = monoMeasure(s.entry->stamp, smallPx) + u(16);
             rect(x + w - sw, ly, sw, rowH, kBar);
-            mono(s.entry->stamp, x + w - sw + u(8), ly + u(2), small, kInk);
+            mono(s.entry->stamp, x + w - sw + u(8), ly + u(2), smallPx, kInk);
         }
         ly += rowH;
     }
     if (v.view->scrolled() > 0) {
         const std::string below = std::to_string(v.view->scrolled()) + (v.view->scrolled() == 1 ? " row below (PgDn)" : " rows below (PgDn)");
-        const float bw = monoMeasure(below, small) + u(16);
+        const float bw = monoMeasure(below, smallPx) + u(16);
         rect(x + w - bw - u(12), barY - u(24), bw, u(20), kBar, 0.95f);
-        mono(below, x + w - bw - u(4), barY - u(22), small, kInk);
+        mono(below, x + w - bw - u(4), barY - u(22), smallPx, kInk);
     }
 
     // The entry line.
@@ -188,8 +188,8 @@ inline void draw(Panel& v, uint64_t now) {
         std::string hint;
         for (size_t i = 0; i < v.fit.size() && i < 8; ++i) hint += (i ? "  " : "") + v.fit[i];
         if (v.fit.size() > 8) hint += "  +" + std::to_string(v.fit.size() - 8);
-        const float hw = monoMeasure(hint, small);
-        mono(hint, x + w - u(12) - hw, barY + (barH - small * 1.17f) / 2, small, kDim);
+        const float hw = monoMeasure(hint, smallPx);
+        mono(hint, x + w - u(12) - hw, barY + (barH - smallPx * 1.17f) / 2, smallPx, kDim);
         room -= hw + u(16);
     }
     // The text, its end in view when it is longer than the bar.
