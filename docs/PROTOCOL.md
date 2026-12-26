@@ -186,6 +186,10 @@ copy wears is read back and the copy is dressed again while items are missing an
 The next copy starts as soon as one is read back, not when its outfit is released (at most 6 kept at once): copies
 never dressed before those that change clothes, the nearest first, and a longer wait counts as being nearer.
 
+Shared traffic and parked cars (HELLO_TRAFFIC) send it too, from the game that shares them: read a few at a time, each
+car within 2 s, and sent when it changed. Their locks are never said. Their owner also takes the VEH_HITs and VEH_DOORS
+others send for them. An older client sends no VEHSTATE for them, and its cars look as they did.
+
 VEHSTATE flags: bit 0 burnout, bit 1 headlights on, bit 2 high beams, bit 3 siren, bits 4 and 5 left and
 right indicators (both: the hazard lights; a client before HELLO_VEH_DOORS existed never sends them), bit 6 the sender could read the lights, bit 7 paint items follow (u32 PAINT1 item, u32 PAINT2 item; 0: not said, the copy keeps its own).
 Without bit 6 bits 1 and 2 say nothing and a copy's lights are left alone. A copy compares them with its own reading and sets what differs (`veh_lights`).
@@ -370,7 +374,7 @@ u16 length and UTF-8. A blob over 4 MB is dropped. Kinds:
 | 65 | HELLO_DEFORMATION | empty | Client after HELLO_VEHICLES, then server reply. |
 | 66 | DEFORMATION | u16 vehicle net, u16 owner epoch, u32 revision, VDF1 bytes | Both ways after HELLO_DEFORMATION. See [Vehicle deformation](#vehicle-deformation). |
 | 68 | HELLO_VEH_HITS | empty | Client after HELLO_VEHICLES ("I tell a car's owner what I break on my copy of it, and break on mine what I am told"), then server reply ("I pass VEH_HIT on"). See [Windows and tyres others break](#windows-and-tyres-others-break). |
-| 69 | VEH_HIT | u16 vehicle net, u8 windows broken, u8 tyres burst (bit = index 0..5, as in VEHSTATE) | Client to a server that answered HELLO_VEH_HITS: these broke on my copy of this vehicle and its owner's state did not say so. Server to the vehicle's owner, as it came, when that owner said HELLO_VEH_HITS: break them on yours. |
+| 69 | VEH_HIT | u16 vehicle net, u8 windows broken, u8 tyres burst (bit = index 0..5, as in VEHSTATE); then, when the shots took any, u8 health the engine lost, u8 health the petrol tank lost (250: all of it) | Client to a server that answered HELLO_VEH_HITS: these broke on my copy of this vehicle and its owner's state did not say so. Server to the vehicle's owner, as it came, when that owner said HELLO_VEH_HITS: break them on yours. |
 | 70 | HELLO_TUNING | empty | Client after HELLO_VEHICLES, then server reply. |
 | 71 | TUNING | u16 net, u16 epoch, u32 revision, u64 model, u32 kit, u32 preset, u16 count, count u32 fitted hashes | Both ways after HELLO_TUNING. See [Vehicle tuning](#vehicle-tuning). |
 | 72 | HELLO_PROPS | client: u8 what it knows (bit 0: held props; 0.3.7-beta.2 sends nothing); server: u8 how many props one player may share, u8 what it knows (as the client's; missing in 0.3.7-beta.2) | client after WELCOME, then server reply. See [Props of scripts](#props-of-scripts). |
@@ -497,6 +501,14 @@ made) smashes it (`SMASH_VEHICLE_WINDOW`, the glass falls); a window already gon
 before. When neither side says HELLO_VEH_HITS (an older client or server), nothing is sent and a window shot on a copy
 stays broken in the shooter's game only, as before.
 
+The engine and the petrol tank go the same way, in two more bytes at the end of the VEH_HIT (left out when neither lost
+anything; an older server or owner does not read them, and a VEH_HIT with nothing else in it does nothing there). The
+shooter's game reads both on the copies within 150 m: a drop counts within 3 s of a shot of its own, while the game says
+the player damaged that copy, and is told 300 ms later. One within 1.5 s of an explosion of the player's is not told: the
+explosion is shown in the owner's game, which hurts the car itself. The server takes the two bytes out when the PvP rule
+does not let the sender hurt the owner. The owner's game lowers the health of its own car's engine and tank by as much,
+and its VEHSTATE takes the engine's to everyone.
+
 ## Doors others open
 
 A door, the hood or the trunk a player opens or shuts on their copy of someone else's car moved in that player's game
@@ -557,8 +569,9 @@ moves in one game only, as before.
 A client looks at the objects within 40 m. One that stood for 1 s and then moves 25 cm, or 5 cm while it turns 0.35 rad,
 is told by the game of the player who may have moved it: within 3 m of it on foot or 8 m at the wheel, with no other
 player nearer. It says where it is ten times a second, 20 messages a second for all, and once more when it has been still
-for half a second. Not told: what a script made, what someone holds, what the game's own people and cars move, and what a
-shot or an explosion throws from farther off.
+for half a second. What an explosion (within 10 m of it, for 1.5 s) or a shot (1.5 m, 0.6 s) of a player's moves is told by
+that player's game, up to 80 m away, and not by who stands near it. Not told: what a script made, what someone holds, and
+what the game's own people and cars move.
 
 The server takes 40 messages a second from one player (burst 200), no farther than 150 m from them and 500 m from its
 home. While one player moves an object, and for 1.5 s after their last word, another who says something of it is told where
@@ -658,6 +671,10 @@ blobs: shots stay shown, nothing is hurt. Health and damage are in the game's ow
   game sees.
 - SHOOT events of a player's own ped are relayed only within 20 a second (burst 30), with a finite target no
   farther than 1500 m from the shooter.
+
+A shared person's SHOOT (ENTITY_PED, from the game that shares it) is relayed within the same limits, counted for each
+person, and not once its HEALTH says it died. The point is whom the person fights, or 40 m the way they face. A SHOOT of
+any other entity is dropped.
 
 The rule is the convar `vimp_pvp` in server.cfg: `on` (the default: everyone can hurt everyone), `opt-in` (players
 start passive), `teams` (as on, and `/team N`, 1 to 8, 0 for none, protects teammates) or `off`. Chat commands
@@ -997,15 +1014,16 @@ Optional `SNAPSHOT` tail `SNAP_ACK` (`u8 2`, `u32 upto`, `u32 mask`) rides after
 
 | Node | Name | Data | Feature |
 |---|---|---|---|
-| 14 | `ACTIVITY` | `u8 kind` (0 none, 1 scenario, 2 phone, 3 converse), `u32 scenario_hash`, `u16 target_net`, `u8 flags` | S5. A player sends kind 1 while its ped is in a scenario, with the hash of the one a resource asked for (`TaskStartScenarioInPlaceHash`, `TaskStartScenarioAtPosition`), else, since #326, the type of one the game started (a bench, a wall to lean on) when its game confirms it, else 0; a receiver plays a non-zero hash on the copy while it lasts and leaves 0 alone. Kind 2 on a player is the held phone on foot: flags = state + 1 (0 calling, 4 in call, 5/14 closing, 9 home, 13 camera). The scenario and target fields are zero for phones. Malformed phone nodes and legacy zero flags are ignored; a later non-phone activity replaces the phone state. Old clients ignore phone rendering; new builds keep it off unless explicitly built with the experiment |
+| 14 | `ACTIVITY` | `u8 kind` (0 none, 1 scenario, 2 phone, 3 converse, 4 hands up), `u32 scenario_hash`, `u16 target_net`, `u8 flags` | S5. A player sends kind 1 while its ped is in a scenario, with the hash of the one a resource asked for (`TaskStartScenarioInPlaceHash`, `TaskStartScenarioAtPosition`), else, since #326, the type of one the game started (a bench, a wall to lean on) when its game confirms it, else 0; a receiver plays a non-zero hash on the copy while it lasts and leaves 0 alone. Kind 4 is a player with its hands up (`TASK_HANDS_UP`, the other fields zero): the copy stands with its hands up until another kind comes; an older client knows no such kind and leaves the copy standing. Kind 2 on a player is the held phone on foot: flags = state + 1 (0 calling, 4 in call, 5/14 closing, 9 home, 13 camera). The scenario and target fields are zero for phones. Malformed phone nodes and legacy zero flags are ignored; a later non-phone activity replaces the phone state. Old clients ignore phone rendering; new builds keep it off unless explicitly built with the experiment |
 | 15 | `NPC_REACT` | `u8 reaction` (0..5 flinch/knockdown/hands_up/flee/cower), `u16 actor_net`, `u32 t` | S9 |
 | 16 | `TRAFFIC` | `u8 kind` (0 player, 1 driven, 2 parked), `u16 driver_npc_net` | S13–S16 (`traffic_sync`, `parked_sync`) |
-| 17 | `WANTED` | `u8 stars`, `u32 score`, `f32 x, y, z`, `u8 flags` | S17 |
+| 17 | `WANTED` | `u8 stars`, `u32 score`, `f32 x, y, z`, `u8 flags` (bit 0, after 0.3.9: the stars are the game's own, `GET_PLAYER_WANTED_LEVEL`; without it they were worked out from the score, and are not shown) | S17. A player, about itself: at once when its stars change (0 too), and at most every 5 s when only the score does. The others see the stars on its name tag |
 | 18 | `AIRCRAFT` | `u8 rotor_pct`, `u8 gear_state`, `u8 flags` | S26 |
 | 19 | `VEH_DAMAGE` | `u32 detached_mask`, `u8 deform_count`, `deform_count × (i8 x, y, z, u8 mag)` | S27 |
 | 20 | `PED_PROPS` | `u32 prop_model`, `u16 bone`, `u8 flags`, `u32 hair_hash` | S28 |
 
-- `VEHSTATE` (`flags2` trailing byte) adds bits 1 `kHorn`, 2 `kEngineOn`, 3 `kSirenAudio`, 4 `kDoorsLocked`, 5 `kRadioKnown` (followed by `u32 radioStation`).
+- `VEHSTATE` (`flags2` trailing byte) adds bits 1 `kHorn`, 2 `kEngineOn`, 3 `kSirenAudio`, 4 `kDoorsLocked`, 5 `kRadioKnown` (followed by `u32 radioStation`:
+  its place in the game's list of stations, plus 1; without the bit the radio is off or nobody drives). A copy plays it.
   Bit 1 is set while the driver presses the horn (`_IS_PED_PRESSING_HORN`), and a copy sounds its horn until the bit
   clears. After 0.3.5-beta.1, bit 6 `kBodyKnown`: two more bytes follow, after the radio station when there is one:
   `u8 dirt` (0..15, the vehicle's dirt level 0..1 in 16 steps) and `u8 flags3` (bit 0: the convertible roof is down or
@@ -1013,7 +1031,10 @@ Optional `SNAPSHOT` tail `SNAP_ACK` (`u8 2`, `u32 upto`, `u32 mask`) rides after
   the sender's game says of the engine, GET_IS_VEHICLE_ENGINE_RUNNING, and so its absence means a stopped engine.
   Without bit 2, `kEngineOn` only says that the sender sits in a vehicle whose engine is not wrecked; also
   after 0.3.9, bit 3: the landing gear is up or going up, GET_LANDING_GEAR_STATE 1 or 3; bit 4: the searchlight is on,
-  IS_VEHICLE_SEARCHLIGHT_ON). A copy takes its driver's dirt, lowers or raises its
+  IS_VEHICLE_SEARCHLIGHT_ON; also after 0.3.9, bit 5: parts have come off, and `u16 parts` follows, one bit for each of
+  the bones bumper_f, bumper_r, wing_lf, wing_rf, wing_lr, wing_rr, mirror_l, mirror_r, spoiler, exhaust, misc_a, misc_b
+  and misc_c, in that order, whose piece is off). The same parts come off a copy; they are put back by the game's repair
+  once its driver's has them again and is whole. A copy takes its driver's dirt, lowers or raises its
   roof, and is set on fire (START_ENTITY_FIRE) while its driver's burns; a fire lit that way is put out when its
   driver's is. An older reader stops before them; a
   copy whose driver never sets bit 6 keeps its own.
@@ -1045,3 +1066,9 @@ Optional `SNAPSHOT` tail `SNAP_ACK` (`u8 2`, `u32 upto`, `u32 mask`) rides after
   at the moment of its pose that moved more than 8 m from the one before faster than 60 m/s, or after a pause of a
   second, on foot. A receiver draws no way between the two poses (the one before until that moment, then the one
   after) and places the copy there once its timeline reaches it. A side that does not know it plays it as nothing.
+- `EVENT_SPEECH` (11, after 0.3.9): `u32` the joaat of the context of a line (`JUMP`, `JACK_CAR`...) a player's ped, or
+  a shared person, begins to say by itself (ambient speech; a mission's lines are not told). The owner tells at most 5 a
+  second of its player's and 4 of all its people's; the server passes on 10 a second from one client (20 at once) and
+  drops one with no context. The receiver has the copy say a line of that context in its own voice
+  (`PLAY_PED_AMBIENT_SPEECH_NATIVE`), if it is within 60 m, not saying something already and at most 0.7 s late. Which
+  recording is picked may differ between games. A side that does not know it plays it as nothing.

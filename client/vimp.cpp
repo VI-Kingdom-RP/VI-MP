@@ -31,6 +31,7 @@
 #include <atomic>
 #include <map>
 #include <optional>
+#include <tuple>
 #include <set>
 #include <string>
 #include <thread>
@@ -84,6 +85,7 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "chatedit.h"
 #include "chatcmd.h"
 #include "anim.h"
+#include "speech.h"
 #include "activity_choice.h"
 #include "handheld.h"
 #include "jitter.h"
@@ -136,6 +138,7 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "stun.h"
 #include "emote.h"
 #include "blast.h"
+#include "moved.h"
 #include "aim.h"
 #include "reloadsync.h"
 #include <io.h>
@@ -624,9 +627,12 @@ void onNode(uint16_t net, uint16_t version, const std::vector<uint8_t>& data);
 void forget(uint16_t net);
 void reset();
 }
+namespace trafficsync {  // trafficsync.h
+void shared(std::vector<std::pair<uint16_t, Vehicle>>& out);
+}
 namespace vsync {  // vehsync.h
 void onNode(uint16_t net, uint16_t version, const std::vector<uint8_t>& d);
-void onHit(uint16_t net, uint8_t windows, uint8_t tyres);
+void onHit(uint16_t net, uint8_t windows, uint8_t tyres, uint8_t engine, uint8_t tank);
 void onDoors(uint16_t net, uint8_t moved, uint8_t open);
 bool engineWanted(uint16_t net);
 void forget(uint16_t net);
@@ -1750,7 +1756,7 @@ struct Remote : anim::CopyFight {
     anim::BoardState board;            // getting in and out with the animation
     bool guardBlocked = false;         // ped guard: it cannot take orders now
     int guardBlocks = 0;
-    uint8_t stance = 0;                // 0 none, 1 down (knocked out), 2 ducking, 3 climbing, 4 parachute, 5 scenario, 6 ladder, 7 diving, 10 emote
+    uint8_t stance = 0;                // 0 none, 1 down (knocked out), 2 ducking, 3 climbing, 4 parachute, 5 scenario, 6 ladder, 7 diving, 10 emote, 11 hands up
     uint64_t emoteOutUntil = 0;        // its animation is over, its body still easing out of it (emote.h kOutMs)
     uint32_t diveState = 0;            // stance 7: the diving motion state last given
     uint64_t diveAt = 0, diveCheckAt = 0;
@@ -1759,6 +1765,7 @@ struct Remote : anim::CopyFight {
     anim::ChuteOpen chuteOpening;      // ... and whether the game opened it
     Entity chuteCanopy{};              // ... and what the copy hangs from (0: nothing)
     uint32_t scenario = 0;             // stance 5: the scenario it plays
+    activity_choice::HandsUp hands;    // stance 11
     uint64_t stanceAt = 0, fallSince = 0, duckRenew = 0;
     int8_t climbTook = -1;  // climb_follow=anim: -1 not checked yet, 1 the copy plays the climb, 0 it does not (followed)
     bool climbGiven = false;  // its TASK_CLIMB went out (40 ms after it is placed at the wall)
@@ -2705,6 +2712,9 @@ void releasePhone(Remote& rm, uint64_t now = 0);
 void suspendPhone(uint16_t id, Remote& rm, uint64_t now);
 uint32_t scenarioFor(uint16_t net);
 bool start(Ped copy, uint32_t hash);
+bool handsUp(Ped ped);
+bool handsUpFor(uint16_t net);
+bool orderHandsUp(Ped copy, bool start);
 }  // namespace pedactivity
 namespace trafficsync {
 void hello();
@@ -2721,7 +2731,15 @@ void hello();
 void reset();
 bool onBlob(uint8_t kind, const std::vector<uint8_t>& b);
 void onWantedNode(uint16_t net, const std::vector<uint8_t>& d);
+void forget(uint16_t net);
+int starsOf(uint16_t net);  // a player's wanted stars to show, 0 for none
 }  // namespace crimesync
+namespace speechsync {  // speechsync.h
+void said(uint32_t context, bool ambient, uint64_t now);
+void person(uint16_t net, Ped p, speech::Watch& w, uint64_t now);
+void play(uint16_t net, Remote& rm, const std::vector<uint8_t>& data, uint32_t lateMs);
+void step(uint64_t now);
+}  // namespace speechsync
 namespace propsync {  // propsync.h
 void hello();
 void reset();
@@ -2811,7 +2829,7 @@ bool vehicleBlob(uint8_t kind, const std::vector<uint8_t>& b, uint64_t now) {
         return true;
     }
     if (kind == KIND_VEH_HIT) {
-        if (b.size() >= 4) vsync::onHit(rd16(b, 0), b[2], b[3]);
+        if (b.size() >= 4) vsync::onHit(rd16(b, 0), b[2], b[3], b.size() > 4 ? b[4] : 0, b.size() > 5 ? b[5] : 0);
         return true;
     }
     if (kind == 11) {
@@ -3067,6 +3085,7 @@ void onItem(const Item& it, uint64_t now) {
         emotesync::forget(it.net);
         trafficsync::forget(it.net);
         polishsync::forget(it.net);
+        crimesync::forget(it.net);
         g_controlsVersion.erase(it.net);  // its nodes follow
         fuelsync::onEntity(it.net);
         if (it.owner == g_myId && it.local) {
@@ -3137,6 +3156,7 @@ void onItem(const Item& it, uint64_t now) {
         emotesync::forget(it.net);
         trafficsync::forget(it.net);
         polishsync::forget(it.net);
+        crimesync::forget(it.net);
         auto f = g_remotes.find(it.net);
         if (f != g_remotes.end() && !f->second.left) {
             f->second.left = true;
@@ -6416,6 +6436,7 @@ void playSeatedEvents(uint16_t id, Remote& rm, uint64_t now) {
         if (ev.kind == EVENT_SHOOT) playShot(id, rm, ev, now);
         if (ev.kind == polishsync::EVENT_RELOAD)
             polishsync::playReload(id, rm, ev.data, tdiff(rt, ev.t));
+        if (ev.kind == speech::EVENT_SPEECH) speechsync::play(id, rm, ev.data, static_cast<uint32_t>(tdiff(rt, ev.t)));
         if (ev.kind == EVENT_ENTER_VEHICLE || ev.kind == EVENT_LEAVE_VEHICLE)
             logf("player %u (%s) %s a vehicle", id, rm.name.c_str(), ev.kind == EVENT_ENTER_VEHICLE ? "gets into" : "gets out of");
     }
@@ -6633,6 +6654,7 @@ void drive(uint16_t id, Remote& rm, uint64_t now, const Vector3& observer) {
             rm.reloadAt = now;
             rm.reloadTook = -1;
         }
+        if (ev.kind == speech::EVENT_SPEECH) speechsync::play(id, rm, ev.data, late);
         if (ev.kind == EVENT_ENTER_VEHICLE || ev.kind == EVENT_LEAVE_VEHICLE)
             logf("player %u (%s) %s a vehicle", id, rm.name.c_str(), ev.kind == EVENT_ENTER_VEHICLE ? "gets into" : "gets out of");
     }
@@ -9304,6 +9326,7 @@ void sendStage2(Ped me, uint64_t now) {
     if (shotCount.ready(now - g_lastShotSent)) {
         float at[3];
         aimPoint(at);
+        boom::g_causes.add(at, moved::kShotM, moved::kShotMs, true, now);
         std::vector<uint8_t> d(13);
         std::memcpy(d.data(), at, 12);
         d[12] = shotCount.take();
@@ -10364,6 +10387,7 @@ uint16_t sharedVehicleNet(Vehicle v, bool& shared);
 #include "moved.h"
 #include "objsync.h"
 #include "pedactivity.h"
+#include "speechsync.h"
 #include "speechlog.h"
 #include "trafficsync.h"
 #include "movedsync.h"
@@ -11446,6 +11470,7 @@ void tickBody() {
     pedactivity::step(me, now);
     g_step = "speechlog";
     speechlog::step(me, now);
+    speechsync::step(now);
     g_step = "trafficsync";
     trafficsync::step(me, now);
     g_step = "crimesync";
