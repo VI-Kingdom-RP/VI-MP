@@ -151,6 +151,7 @@ void tag(uint16_t id, const Remote& rm, Vector3 mePos, const Cam& cam, uint64_t 
     v.fade = std::clamp((s.tagRange - dist) / (s.tagRange * 0.4f), 0.0f, 1.0f);
     v.talking = g_voiceOn && g_voice.talking(id, now);
     v.typing = typingsync::typingNow(id, now);
+    v.stars = crimesync::starsOf(id);
     kit::tag(v);
 }
 

@@ -74,6 +74,7 @@ struct Mine {
     int8_t sentSeat = -2;
     uint64_t sentWeapon = 0;     // S18/S19: last NODE_WEAPON sent for armed/police NPCs
     uint64_t lastShotAt = 0;     // S18/S19: rate-limit EVENT_SHOOT per NPC
+    speech::Watch speech;        // N11: the line it says
 };
 
 struct State {
@@ -332,6 +333,26 @@ inline bool guardedPedShooting(Ped ref, bool& shooting) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
+// Where one of our people shoots: at whom the game says they fight.
+void shotGoes(Ped p, const float from[3], float heading, float at[3]) {
+    static bool broken = false;
+    float target[3];
+    bool named = false;
+    if (!broken) {
+        __try {
+            const auto t = vimp::gamehost::ped::current_target({p.a, p.b});
+            const Entity e{t.first, t.second};
+            if (e.valid() && ENTITY::DOES_ENTITY_EXIST(e)) {
+                const Vector3 c = ENTITY::GET_ENTITY_COORDS(e, FALSE);
+                target[0] = c.x, target[1] = c.y, target[2] = c.z;
+                named = true;
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) { broken = true; }
+        if (broken) logf("npcs: GET_CURRENT_TARGET_FOR_PED faulted (guarded): people's shots go the way they face");
+    }
+    combat::personShotAt(from, heading, named ? target : nullptr, at);
+}
+
 // S11: Before spawning a new NPC copy, look for an unshared ambient ped of the same model within 2.5 m to adopt.
 bool adoptAmbient(const Remote& rm, Ped& out) {
     if (rm.kind != ENTITY_PED || !rm.model || population::g.posAt < 0 || rm.samples.empty()) return false;
@@ -402,9 +423,13 @@ void sendPose(const Mine& m, const Pose& p, uint64_t at) {
     Writer w(MOVE);
     w.put<uint16_t>(m.net);
     w.put<uint32_t>(++g_seq);
-    w.put<uint32_t>(sharedNow(at));
+    const uint32_t sentT = sharedNow(at);
+    w.put<uint32_t>(sentT);
     w.pose(p);
     sendMsg(w);
+    standin::Kept k{p, sentT, at};
+    k.fresh = standin::kCrowdFreshMs;
+    g_standIn.sent(m.net, k);  // said again while our game stands, or everyone here goes from the others' streets
 }
 
 // A person standing or sitting still is said once a second, not kShareRate times: much of a street does. When it moves
@@ -698,8 +723,8 @@ void step(Ped me, uint64_t now) {
             bool shooting = false;
             if (w && now - m.lastShotAt >= 100 && guardedPedShooting(m.ref, shooting) && shooting) {
                 m.lastShotAt = now;
-                float hr = p.heading;  // radians in this build
-                float aim[3] = {p.pos[0] - std::sin(hr) * 40.0f, p.pos[1] + std::cos(hr) * 40.0f, p.pos[2] + 0.5f};
+                float aim[3];
+                shotGoes(m.ref, p.pos, p.heading, aim);
                 Item ev;
                 ev.kind = ITEM_EVENT;
                 ev.net = m.net;
@@ -710,6 +735,7 @@ void step(Ped me, uint64_t now) {
                 g_relSend.push(ev);
                 ++g.shotsSent;
             }
+            speechsync::person(m.net, m.ref, m.speech, now);
         }
         poseGoes(m, p, now);
     }

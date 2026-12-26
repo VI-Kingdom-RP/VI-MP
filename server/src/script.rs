@@ -1359,6 +1359,8 @@ impl Runtime {
         let h = host.clone();
         t.set("entity_model", lua.create_function(move |_, Net(net): Net| Ok(h.lock().unwrap().entities.get(net).map(|e| e.model as i64)))?)?;
         let h = host.clone();
+        t.set("entity_stars", lua.create_function(move |_, Net(net): Net| Ok(h.lock().unwrap().entities.get(net).map(|e| e.stars)))?)?;
+        let h = host.clone();
         t.set("entity_health", lua.create_function(move |_, Net(net): Net| Ok(h.lock().unwrap().entities.get(net).map(|e| e.health)))?)?;
         let h = host.clone();
         t.set(
@@ -2432,10 +2434,16 @@ impl Runtime {
         self.judged("explosionEvent", from, &f)
     }
 
-    /// Windows and tyres a player broke on someone else's vehicle (a bit each): vehicleDamageEvent, as `explosion_event`.
-    pub fn vehicle_damage_event(&mut self, from: u16, vehicle: &EntityView, windows: u8, tyres: u8) -> bool {
+    /// Windows and tyres a player broke on someone else's vehicle (a bit each), and the health (0 to 1) its engine and
+    /// petrol tank lost: vehicleDamageEvent, as `explosion_event`.
+    pub fn vehicle_damage_event(&mut self, from: u16, vehicle: &EntityView, hit: &vimp_proto::blob::VehHit) -> bool {
         let mut f = entity_fields(vehicle);
-        f.extend([("windows", Packed::Uint(windows.into())), ("tyres", Packed::Uint(tyres.into()))]);
+        f.extend([
+            ("windows", Packed::Uint(hit.windows.into())),
+            ("tyres", Packed::Uint(hit.tyres.into())),
+            ("engineDamage", Packed::Num(f64::from(hit.engine) / 250.0)),
+            ("tankDamage", Packed::Num(f64::from(hit.tank) / 250.0)),
+        ]);
         self.judged("vehicleDamageEvent", from, &f)
     }
 
@@ -3631,6 +3639,21 @@ mod tests {
     }
 
     #[test]
+    fn a_resource_reads_a_players_wanted_stars() {
+        let root = tmp("wanted-stars");
+        let resource = res(&root, "stars", &[
+            ("fxmanifest.lua", "fx_version 'cerulean'\nserver_script 's.lua'\n"),
+            ("s.lua", "RegisterCommand('stars', function() SetConvar('test_stars', GetPlayerWantedLevel('7') .. ':' .. GetPlayerWantedLevel(9)) end, false)"),
+        ]);
+        let mut rt = Runtime::new(HashMap::new());
+        rt.start(&resource).unwrap();
+        rt.sync_entities(vec![EntityView { net: 7, owner: 7, kind: vimp_proto::ENTITY_PLAYER, stars: 3, ..EntityView::default() }]);
+        assert!(rt.command("stars", 0));
+        assert_eq!(rt.convar("test_stars").as_deref(), Some("3:0"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn movement_event_and_teleport_api_are_resource_visible() {
         let root = tmp("movement-api");
         let resource = res(&root, "movement", &[
@@ -4183,11 +4206,12 @@ mod tests {
                     if ev.explosionType == 4 then CancelEvent() end
                 end)
                 AddEventHandler('vehicleDamageEvent', function(sender, ev)
-                    print(('vehicle %s %d of %d %s windows %d tyres %d, posX %s'):format(sender, ev.hitGlobalId, ev.owner, ev.model, ev.windows, ev.tyres, tostring(ev.posX)))
+                    print(('vehicle %s %d of %d %s windows %d tyres %d engine %.1f tank %.1f, posX %s'):format(sender, ev.hitGlobalId, ev.owner, ev.model, ev.windows, ev.tyres, ev.engineDamage, ev.tankDamage, tostring(ev.posX)))
                     if ev.tyres ~= 0 then CancelEvent() end
                 end)
             "#),
         ]);
+        use vimp_proto::blob::VehHit;
         let mut rt = Runtime::new(HashMap::new());
         rt.start(&r).unwrap();
         prints(&mut rt);
@@ -4199,9 +4223,9 @@ mod tests {
         said(&mut rt, "boom 3 3 type -1 at 1.5 -2.0 30.0 vehicle true");
         assert!(rt.explosion_event(3, &vimp_proto::explosion([0.0; 3], 4, 0)));
         let car = EntityView { net: 41, owner: 5, kind: vimp_proto::ENTITY_VEHICLE, model: 0xAB, ..EntityView::default() };
-        assert!(!rt.vehicle_damage_event(3, &car, 2, 0));
-        said(&mut rt, "vehicle 3 41 of 5 0x00000000000000AB windows 2 tyres 0, posX nil");
-        assert!(rt.vehicle_damage_event(3, &car, 0, 1));
+        assert!(!rt.vehicle_damage_event(3, &car, &VehHit { windows: 2, engine: 125, ..VehHit::default() }));
+        said(&mut rt, "vehicle 3 41 of 5 0x00000000000000AB windows 2 tyres 0 engine 0.5 tank 0.0, posX nil");
+        assert!(rt.vehicle_damage_event(3, &car, &VehHit { tyres: 1, ..VehHit::default() }));
         std::fs::remove_dir_all(root).unwrap();
     }
 

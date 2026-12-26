@@ -33,6 +33,7 @@ namespace CitizenFX.Core.Native
         public static int GetPlayerLastMsg(string playerSrc) => Get<int>("GetPlayerLastMsg", P(playerSrc));
         public static string GetPlayerGuid(string playerSrc) => Get<string>("GetPlayerGuid", P(playerSrc));
         public static int GetPlayerPed(string playerSrc) => Get<int>("GetPlayerPed", P(playerSrc));
+        public static int GetPlayerWantedLevel(string playerSrc) => Get<int>("GetPlayerWantedLevel", P(playerSrc));
         public static int GetPlayerRoutingBucket(string playerSrc) => Get<int>("GetPlayerRoutingBucket", P(playerSrc));
         public static void SetPlayerRoutingBucket(string playerSrc, int bucket) => Run("SetPlayerRoutingBucket", P(playerSrc), bucket);
         public static string GetPlayerFromStateBagName(string bagName) => Get<string>("GetPlayerFromStateBagName", bagName);

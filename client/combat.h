@@ -100,6 +100,8 @@ inline void muzzle(const float pos[3], const float to[3], float out[3]) {
     for (int i = 0; i < 3; ++i) out[i] = from[i] + d[i] * k;
 }
 
+constexpr float kPersonShotM = 300.0f;
+
 // Where another player's shot starts on their copy here (ReVIved-MP's A78, client/src/game/dedicated.rs): the gun hand,
 // 0.5 m ahead toward the target, 0.2 m to the right, 0.45 m up from the copy's root; and the heading that faces it
 // (0 to 2 pi, as SET_ENTITY_HEADING takes it in this build).
@@ -112,6 +114,18 @@ inline void gunHand(const float copy[3], const float at[3], float from[3], float
     from[2] = copy[2] + 0.45f;
     heading = std::atan2(-fx, fy);
     if (heading < 0) heading += 6.2831853f;
+}
+
+// Where a shot of one of the game's own people goes (npcsync.h): at whom they fight, chest high (`target` null: the game
+// names nobody, or someone out of a shot's reach), else 40 m the way they face.
+inline void personShotAt(const float from[3], float heading, const float* target, float at[3]) {
+    if (target && dist2(from, target) <= kPersonShotM * kPersonShotM) {
+        at[0] = target[0], at[1] = target[1], at[2] = target[2] + 0.3f;
+        return;
+    }
+    at[0] = from[0] - std::sin(heading) * 40.0f;
+    at[1] = from[1] + std::cos(heading) * 40.0f;
+    at[2] = from[2] + 0.5f;
 }
 
 // Whether the line from `from` through `to` (on to kShotRangeM) passes within `within` of `at`.
