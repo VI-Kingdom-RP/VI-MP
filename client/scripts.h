@@ -225,8 +225,6 @@ struct Env {
     void (*blockPause)() = nullptr;
     void (*openFrontend)(bool settings) = nullptr;
     float (*measureResourceText)(const std::string& text, float size) = nullptr;
-    // scripts=0 in vimp.ini: onBlob takes nothing.
-    bool enabled = true;
     bool js = false;
     std::string jsDir;
     bool cs = false;

@@ -95,8 +95,6 @@ for them, as untrusted.
   `\`, `:`, control characters or device names; such a file is left out, and so is a `ui_page` that is not such a
   path. The client writes `SetResourceKvp` data separately per server and resource (`vimp-kvp-v2-<scope>.txt`).
   The resolved file path must stay in the data folder. `vimp nui` checks names and paths again.
-- **`scripts=0`** in `vimp.ini`: the client does not ask for scripts, and any script blob the server sends anyway
-  (files, start, stop, events, state, convars) is ignored, both in `vimp.cpp` and in the script host.
 - **Natives.** `Citizen.InvokeNative` calls only natives in the client's table (`natives_fivem.inc`), with the
   table's argument types; an unknown id is an error. The table types an argument as int, hash, float, bool,
   entity, vector3 or *any*, and *any* may be a value, a string or a pointer: the table cannot say which. So for
