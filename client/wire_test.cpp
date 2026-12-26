@@ -772,6 +772,10 @@ void vehStateChecks() {
     check(hurtBy.tell(false) == 0 && hurtBy.tell(false) == 0, "C12: its owner's state put on the copy is not a hit, nor is a repair");
     hurtBy.look(100, true);
     check(hurtBy.tell(false) == 0 && hurtBy.tell(true) == 0 && hurtBy.tell(false) == 0, "C12: what our explosion did is its owner's game's");
+    uint16_t last = 0;
+    check(vehstate::turns({30, 10, 20}, last, 2) == std::vector<uint16_t>({10, 20}) && last == 20, "the street: a few at a time");
+    check(vehstate::turns({30, 10, 20}, last, 2) == std::vector<uint16_t>({30, 10}), "the street: round and round");
+    check(vehstate::turns({40}, last, 2) == std::vector<uint16_t>({40}) && vehstate::turns({}, last, 2).empty(), "the street: few cars, or none");
     check(!vehstate::smashLive(1500) && vehstate::smashLive(vehstate::kSmashAfterMs),
           "C12: a copy just made has its windows removed, a live one smashed");
     vehstate::State lit, back;

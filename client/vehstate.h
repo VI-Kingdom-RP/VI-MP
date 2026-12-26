@@ -6,6 +6,7 @@
 // veh_status_tick), GPL-3.0-or-later, Copyright (c) the ReVIvedMP contributors. Changed: written in C++, with the
 // flags and the preset beside them, and the test for a repair.
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -241,6 +242,15 @@ struct HurtWatch {
         return t;
     }
 };
+// Which of the street's cars are read now: `n` of them after the one read last, round and round, so each has its turn.
+inline std::vector<uint16_t> turns(std::vector<uint16_t> nets, uint16_t& last, size_t n) {
+    std::sort(nets.begin(), nets.end());
+    auto at = std::upper_bound(nets.begin(), nets.end(), last);
+    std::rotate(nets.begin(), at, nets.end());
+    if (nets.size() > n) nets.resize(n);
+    if (!nets.empty()) last = nets.back();
+    return nets;
+}
 
 // D2: a door's bit from how far it is open (0 shut, 1 fully open). The game's own "fully open" is over 0.99: a trunk or
 // a door left ajar was sent as shut. Two thresholds, so a door that swings does not send at every swing.

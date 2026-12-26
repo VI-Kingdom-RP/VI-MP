@@ -596,7 +596,7 @@ bool engineWanted(uint16_t net) {
 }
 
 // S6/S7/S8 guarded native helpers (hashes verified against client/host/natives.h).
-bool readPolish(Vehicle v, Ped me, vehstate::State& st) {
+bool readPolish(Vehicle v, Ped me, vehstate::State& st, bool say = true) {
     if (g_polishBroken) return false;
     __try {
         if (pedInSeat(v, -1) == me && gta::invoke<BOOL>(kPressingHorn, me)) {
@@ -607,7 +607,7 @@ bool readPolish(Vehicle v, Ped me, vehstate::State& st) {
         float dirt = 0.f;
         if (readDirt(v, dirt)) st.dirt = static_cast<uint8_t>(dirt * vehstate::kDirtSteps + 0.5f);
         int roof = gta::invoke<int>(kRoofState, v);
-        if (roof != g_roofSeen) {
+        if (say && roof != g_roofSeen) {
             if (g_roofSeen >= 0 || roof) logf("veh polish: ours: convertible roof state %d (was %d)", roof, g_roofSeen);
             g_roofSeen = roof;
         }
@@ -878,6 +878,18 @@ void send(uint16_t net, Known& k, const vehstate::State& st) {
 // goes to its owner (KIND_VEH_HIT, through the server), whose game breaks it on the car itself (SMASH_VEHICLE_WINDOW,
 // SET_VEHICLE_TYRE_BURST) and tells everyone in its VEHSTATE, as a window it broke itself.
 
+// A vehicle our game moves: ours, or a car of the street we share (trafficsync.h).
+struct Held { Vehicle veh; };
+std::optional<Held> held(uint16_t net) {
+    for (auto& [l, mv] : g_myVehicles)
+        if (mv.net == net && ENTITY::DOES_ENTITY_EXIST(mv.veh)) return Held{mv.veh};
+    std::vector<std::pair<uint16_t, Vehicle>> street;
+    trafficsync::shared(street);
+    for (const auto& [n, v] : street)
+        if (n == net && ENTITY::DOES_ENTITY_EXIST(v)) return Held{v};
+    return std::nullopt;
+}
+
 // A KIND_VEH_HIT for one of our vehicles (from the network, broken at the next step). At most 64 waiting.
 void onHit(uint16_t net, uint8_t windows, uint8_t tyres, uint8_t engine, uint8_t tank) {
     if (g_hitsIn.size() < 64) g_hitsIn.push_back({net, windows, tyres, engine, tank});
@@ -892,9 +904,7 @@ void takeHits(uint64_t now) {
             g_hitsIn.push_back(h);
             continue;
         }
-        const MyVehicle* mine = nullptr;
-        for (auto& [l, mv] : g_myVehicles)
-            if (mv.net == h.net && ENTITY::DOES_ENTITY_EXIST(mv.veh)) mine = &mv;
+        const std::optional<Held> mine = held(h.net);
         if (!mine) {
             logf("veh hits: vehicle %u: windows 0x%02X tyres 0x%02X broken by another player, but it is not one of ours here",
                  h.net, h.windows, h.tyres);
@@ -924,9 +934,7 @@ void takeDoors(uint64_t now) {
     std::vector<DoorsIn> in;
     in.swap(g_doorsIn);
     for (const DoorsIn& d : in) {
-        const MyVehicle* mine = nullptr;
-        for (auto& [l, mv] : g_myVehicles)
-            if (mv.net == d.net && ENTITY::DOES_ENTITY_EXIST(mv.veh)) mine = &mv;
+        const std::optional<Held> mine = held(d.net);
         if (!mine) continue;
         const int calls = moveDoors(mine->veh, d.moved & vehstate::kHitMask, d.open);
         g_known[d.net].hitAt = now;  // read and sent wherever we are, as a hit
@@ -1079,6 +1087,75 @@ void ours(Ped me, uint64_t now) {
             logf("veh state: ours (vehicle %u) sent: %s", mv.net, partsText(st).c_str());
         }
         send(mv.net, k, changed ? st : k.st);
+    }
+}
+
+// The cars of the street our game shares (trafficsync.h). Only their model and poses went out: in the others' games each
+// had a colour of its own and stayed dark and whole, whatever hit it. Now they are read as our vehicles are, a few at
+// each step, and what changed is sent in the same node, which the copies already take.
+constexpr size_t kStreetALook = 4;  // four times a second: 28 cars, the most one game shares, in under 2 s
+bool g_streetOff = false;
+uint16_t g_streetLast = 0;
+uint32_t g_streetSent = 0;
+
+void readStreet(Vehicle v, Ped me, vehstate::State& st) {
+    uint32_t preset = 0;
+    if (g_look == 1 && readPreset(v, preset) && preset) st.preset = preset;
+    uint8_t parts[vehstate::kParts];
+    if (readParts(v, parts, st.parts[vehstate::kDoorsOpen])) std::memcpy(st.parts, parts, sizeof st.parts);
+    st.flags = 0;
+    bool lit = false, high = false;
+    if (readLights(v, lit, high))
+        st.flags |= vehstate::kLightsKnown | (lit ? vehstate::kLights : 0) | (high ? vehstate::kHighBeams : 0);
+    uint8_t indicators = 0;
+    if (readIndicators(v, indicators)) st.flags |= indicators;
+    uint32_t pri = 0, sec = 0;
+    if (g_paint == 1 && readPaint(v, pri, sec)) {
+        st.paintPri = pri;
+        st.paintSec = sec;
+    }
+    st.flags2 = 0;
+    st.radioStation = 0;
+    bool dead = false;
+    if (g_cfg.vehWreck && !g_wreckBroken && isWreck(v, dead) && dead) st.flags2 |= vehstate::kWrecked;
+    readPolish(v, me, st, false);
+    // The game locks some of its cars its own way: said, no one could take their copies.
+    st.flags2 &= static_cast<uint8_t>(~vehstate::kDoorsLocked);
+}
+
+void street(Ped me, uint64_t now) {
+    if (g_streetOff) return;
+    std::vector<std::pair<uint16_t, Vehicle>> cars;
+    trafficsync::shared(cars);
+    if (cars.empty()) return;
+    std::vector<uint16_t> nets;
+    for (const auto& c : cars) nets.push_back(c.first);
+    nets = vehstate::turns(std::move(nets), g_streetLast, kStreetALook);
+    // One that others just hit is looked at each time: they wait to see it.
+    for (const auto& c : cars) {
+        auto k = g_known.find(c.first);
+        if (k != g_known.end() && k->second.hitAt && now - k->second.hitAt < 3000 &&
+            std::find(nets.begin(), nets.end(), c.first) == nets.end())
+            nets.push_back(c.first);
+    }
+    for (const auto& [net, v] : cars) {
+        if (std::find(nets.begin(), nets.end(), net) == nets.end() || !ENTITY::DOES_ENTITY_EXIST(v)) continue;
+        if (tuningsync::blocked(net, now) || deformationsync::restoring(net)) continue;
+        Known& k = g_known[net];
+        vehstate::State st = k.st;
+        // What fails on a car of the street turns this off, never the same for the players' cars.
+        const auto was = std::make_tuple(g_look, g_lights, g_paint, g_partsBroken, g_polishBroken, g_wreckBroken);
+        readStreet(v, me, st);
+        if (was != std::make_tuple(g_look, g_lights, g_paint, g_partsBroken, g_polishBroken, g_wreckBroken)) {
+            std::tie(g_look, g_lights, g_paint, g_partsBroken, g_polishBroken, g_wreckBroken) = was;
+            g_streetOff = true;
+            logf("veh state: the street's cars off: reading vehicle %u failed (guarded)", net);
+            return;
+        }
+        if (k.any && !vehstate::differs(st, k.st)) continue;
+        if (g_streetSent++ < 5 || g_streetSent % 100 == 0)
+            logf("veh state: the street's vehicle %u sent: %s, preset 0x%08X (%u so far)", net, partsText(st).c_str(), st.preset, g_streetSent);
+        send(net, k, st);
     }
 }
 
@@ -1422,6 +1499,7 @@ void step(Ped me, uint64_t now) {
     if (now - g_lastStep < 250) return;
     g_lastStep = now;
     ours(me, now);
+    street(me, now);
     copies(me, now);
 }
 

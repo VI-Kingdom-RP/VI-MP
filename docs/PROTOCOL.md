@@ -186,6 +186,10 @@ copy wears is read back and the copy is dressed again while items are missing an
 The next copy starts as soon as one is read back, not when its outfit is released (at most 6 kept at once): copies
 never dressed before those that change clothes, the nearest first, and a longer wait counts as being nearer.
 
+Shared traffic and parked cars (HELLO_TRAFFIC) send it too, from the game that shares them: read a few at a time, each
+car within 2 s, and sent when it changed. Their locks are never said. Their owner also takes the VEH_HITs and VEH_DOORS
+others send for them. An older client sends no VEHSTATE for them, and its cars look as they did.
+
 VEHSTATE flags: bit 0 burnout, bit 1 headlights on, bit 2 high beams, bit 3 siren, bits 4 and 5 left and
 right indicators (both: the hazard lights; a client before HELLO_VEH_DOORS existed never sends them), bit 6 the sender could read the lights, bit 7 paint items follow (u32 PAINT1 item, u32 PAINT2 item; 0: not said, the copy keeps its own).
 Without bit 6 bits 1 and 2 say nothing and a copy's lights are left alone. A copy compares them with its own reading and sets what differs (`veh_lights`).
