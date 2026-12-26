@@ -131,6 +131,8 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
     let pid: u32 = arg("--pid").and_then(|p| p.parse().ok()).ok_or("ingame: --pid is needed")?;
     let mut game: isize = arg("--hwnd").and_then(|h| h.parse::<u64>().ok()).unwrap_or(0) as isize;
     let server = arg("--server").unwrap_or_default();
+    // Meant for the resources' pages: a debugging port set there must not open this page too.
+    std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let window = WindowBuilder::new()

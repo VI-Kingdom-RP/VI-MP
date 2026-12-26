@@ -44,7 +44,7 @@ UI, and images, so `ui_kit.h` draws each string in Barlow Condensed into a textu
 - **The launcher in the game** (`menu_key`, F2; Esc, F2 or ✕ closes it): the launcher's own page over the game, with the
   servers, the resources, the news and the settings. It is the same page, run by `vimp.exe` with the launcher's code
   (`cli/src/ingame.rs`) and drawn in the game's frame as the resources' pages are (`client/launcherpage.h`). While it is
-  open the game and the resources get no keyboard or mouse. What cannot be done with the game open is different:
+  open the game and the resources get no keyboard or mouse, and the HUD (chat, player list, name tags, badge) is hidden. What cannot be done with the game open is different:
   - *Connect* (Quick join and Direct connect too) asks for a second press, downloads the server's resources with the game
     still open, and then the game closes and opens again on that server. If it cannot, you stay where you are and the page says why.
   - VI:MP's version is not changed from here: the footer says there is an update, and the launcher's window installs it

@@ -10984,7 +10984,7 @@ void tickBody() {
         console::step(now);
         mouseblock::step(nui::cursorTaken(), scripts::gameMouseBlockedBy(), now);  // under the launcher's page
         syscursor::step(now);
-        lobby::draw(pausekeep::menuUp());
+        lobby::draw(pausekeep::menuUp() || nuisurf::launcherShown());
         pausemenu_rows::step(pausekeep::menuUp());
         pausemenu_rows::frame(now);
         settings::frame(now);
@@ -11492,7 +11492,7 @@ void tickBody() {
 
     // Name tags, the player list and the connection badge (ui.h).
     g_step = "ui";
-    ui::g_pauseHud = g_cfg.pauseHideHud && pausekeep::menuUp();
+    ui::g_pauseHud = (g_cfg.pauseHideHud && pausekeep::menuUp()) || nuisurf::launcherShown();  // drawn over the pages: not on the launcher's
     cardStep(now);
     // The server's loading screen (loadscreen.h): it closes once we are in (VI:MP's join screen would close), or at
     // once when we are refused or the connection drops, so our join screen says why. While it shows nothing of ours is
