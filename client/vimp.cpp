@@ -6327,6 +6327,10 @@ void drive(uint16_t id, Remote& rm, uint64_t now, const Vector3& observer) {
         rm.follow.lastTask = now;
         rm.follow.standing = false;
     }
+    // A copy some 9 m or more away gets its AI and animation worked out only every few frames: the walk motion state and
+    // the order a frame later were one and the same to it, and the jump never played (25 of 27, 26-12). Every frame for it
+    // while it takes off and jumps.
+    if (rm.jumpJudged && rm.jumpSpeed < 0.5f && !rm.jumpLanded && !rm.jumpFollowing && pedOrdersOk(rm.ped)) forcePedUpdate(rm.ped);
     if (rm.jumpForceAt && now >= rm.jumpForceAt) {
         rm.jumpForceAt = 0;
         gta::invoke<BOOL>(0xB0A8F2350D769A2Full, rm.ped, 0xD827C3DBu, FALSE, 0, FALSE);  // FORCE_PED_MOTION_STATE walk
