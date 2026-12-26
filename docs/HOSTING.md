@@ -295,32 +295,32 @@ that much: see [SERVER-API.md](SERVER-API.md#networking-transport-rate-limits--l
 **Modified games.** The server checks the program files of every player's game: VI:MP's own files must be the ones of
 the release the player has, no other `.asi`, `.dll` or `.exe` may be in the game's mods folder, no other `.asi` may
 be loaded from the folders of its game layer (larp, VODKA...), and no unsigned DLL may be loaded into the game from
-outside those folders. You decide what happens to a player who fails:
+outside those folders. A player who fails is put out, with a text that names
+the files. That is the default; to change it:
 
 ```
-# log (default): the player stays, and the server's log says why it would be refused.
-# refuse: the player is put out, with a text that names the files.
-set vimp_game_files "refuse"
+# true: mods and trainers are allowed. The player stays, and the server's log names the files. Default: false.
+set vimp_allow_mods true
 # Files this server takes besides VI:MP's own: SHA-256 hashes (64 hex digits) or file names.
 set vimp_allowed_files "mymenu.asi 3f5a...e1"
 # Files this server never takes, wherever they are loaded from.
 set vimp_blocked_files "trainer.asi"
 ```
 
-Every player gets an `integrity:` line in the server's log, in both cases. Before you set `refuse`, leave the server
-on `log` for a day or two and look for `would be refused`: a player's overlay or graphics mod that is not signed is
-named there too, and `vimp_allowed_files` is where you let it in. A name is easy to fake by renaming a file; a hash is
+Every player gets an `integrity:` line in the server's log, in both cases (`refused`, or `would be refused` where
+mods are allowed). A player's overlay or graphics mod that is not signed is refused too: `vimp_allowed_files` is where
+you let that one file in and keep the rest out. A name is easy to fake by renaming a file; a hash is
 not (the log shows its first 12 digits; `Get-FileHash <file>` in PowerShell gives all of it). The `ok` lines also name
 the unsigned files of the game layer's own folders, which are not judged, in case you want to block one.
 
-With `refuse`:
+While mods are not allowed:
 
 - A game that sends no report within 2 minutes is put out, whatever version it says it is. So are test bots
   (`vimp-bot`) that join from another machine.
 - A trainer put in mods or loaded in the middle of a session is found within a few seconds (about 30 with clients up
   to 0.3.10-beta.2).
 - Players on the server's own machine are never put out (the log says what would have been refused). Behind a tunnel
-  that hands every player over from the server's own machine, that is everyone: `refuse` does nothing there.
+  that hands every player over from the server's own machine, that is everyone: nobody is put out there.
 
 VI:MP's own files are known from the `SHA256SUMS.txt` of the player's release, asked once of GitHub (or of
 updates.vimp.app when GitHub does not have it). A server without a way out can have that file as
@@ -332,8 +332,8 @@ The client of 0.3.3 cannot tell its layer's own DLLs (larp and VODKA load the ga
 from one loaded from elsewhere, so that client's unsigned DLLs are only written to the log (`not judged`). It only
 gets in when `vimp_min_client_version` was lowered.
 
-Keep `vimp_min_client_version` at its default (`server`): a game older than this check cannot report its files. On
-`log` it is let in without a line; on `refuse` it is put out after 2 minutes.
+Keep `vimp_min_client_version` at its default (`server`): a game older than this check cannot report its files. It
+is put out after 2 minutes; where mods are allowed it stays, without a line in the log.
 
 This catches players who drop a trainer into the game or run a changed client without more effort. It cannot
 catch someone who changes the client to lie about its files, so keep the rules that matter on the server: ACE for

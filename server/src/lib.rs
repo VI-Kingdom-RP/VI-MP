@@ -256,7 +256,7 @@ pub struct Config {
     pub min_client: Option<String>,
     /// vimp_allowed_files / vimp_blocked_files: the game files this server takes besides VI:MP's own, and the ones it
     /// never takes (integrity.rs). Both empty by default: only VI:MP's files in mods, nothing unsigned from elsewhere.
-    /// vimp_game_files: whether a player whose game is not taken is put out, or only named in the log (the default).
+    /// vimp_allow_mods: a player whose game is not taken stays, named in the log; off (the default), it is put out.
     pub integrity: integrity::Lists,
     /// vimp_server_keys (on by default): a HELLO that ends with a per-server key is known by it, and a license
     /// linked to one comes in only with it (keys.rs, docs/SERVER-KEYS.md). Off: the key at the end is not read.
@@ -1517,15 +1517,15 @@ impl Core {
         }
     }
 
-    /// A game this server does not take: with vimp_game_files "refuse" the player is put out, unless it plays on the
-    /// server's own machine (its owner, testing). Else the log says it, once for each different list.
+    /// A game this server does not take: the player is put out, unless the server allows mods (vimp_allow_mods) or the
+    /// player is on its own machine (its owner, testing). Then the log says it, once for each different list.
     fn integrity_refuse(&mut self, id: u16, name: &str, problems: &[String]) {
         let Some(p) = self.players.get_mut(&id) else { return };
-        if !self.cfg.integrity.refuse || p.addr.ip().is_loopback() {
+        if self.cfg.integrity.allow_mods || p.addr.ip().is_loopback() {
             p.integrity_spared = true;
             if p.integrity_said != problems {
                 p.integrity_said = problems.to_vec();
-                let why = if self.cfg.integrity.refuse { "a player on the server's own machine is not put out" } else { "vimp_game_files is log: the player stays" };
+                let why = if self.cfg.integrity.allow_mods { "vimp_allow_mods: the player stays" } else { "a player on the server's own machine is not put out" };
                 self.log.push(format!("integrity: {name} (id {id}) would be refused: {} ({why})", problems.join("; ")));
             }
             return;
@@ -1557,7 +1557,7 @@ impl Core {
             }
             self.integrity_judge(id);
         }
-        let refuse = self.cfg.integrity.refuse;
+        let refuse = !self.cfg.integrity.allow_mods;
         let late: Vec<(u16, String)> = self
             .players
             .iter()

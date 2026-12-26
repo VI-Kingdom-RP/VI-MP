@@ -821,12 +821,11 @@ It is always on; an older client or server takes no part.
   client itself loaded (`vimp.asi` or `vimp.dll`), a report it cannot read, and whatever `vimp_blocked_files` names.
   When the release cannot be looked up (no network), the client's own files go unchecked, the rest is still checked,
   and the player is judged again once it can.
-- What follows is the owner's choice, `vimp_game_files` in server.cfg. `log` (the default): the server writes
-  `integrity: <player> would be refused: ...` to its log, once for each different list, and the player stays.
-  `refuse`: the player is put out.
-- A refused player is put out with REFUSE (see "Putting players out"); the text names the files. With
-  `refuse`, a client that has sent no report 120 s after it joined is put out too, whatever version it says. With
-  `log`, such a client is named in the log only when it says this server's version or a newer one: an older one,
+- Such a player is put out with REFUSE (see "Putting players out"); the text names the files. A client that has sent
+  no report 120 s after it joined is put out too, whatever version it says.
+- With `vimp_allow_mods true` in server.cfg (default: false) the player stays, and the server writes
+  `integrity: <player> would be refused: ...` to its log, once for each different list. A client that sent no report
+  is then named only when it says this server's version or a newer one: an older one,
   let in only when `vimp_min_client_version` was lowered, may be from before the check.
 - A player whose address is the server's own machine (loopback) is never put out for its files: the log says what
   would have been refused.

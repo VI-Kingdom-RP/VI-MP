@@ -303,11 +303,12 @@ fn config(mut a: impl Iterator<Item = String>, check: bool, log: &dyn Fn(&str)) 
                         }
                     }
                 }
-                // vimp_game_files: what happens to a player whose game files are not taken (integrity.rs).
-                if let Some(v) = cfg.var("vimp_game_files").filter(|s| !s.trim().is_empty()) {
-                    match vimp_server::integrity::parse_action(&v) {
-                        Some(refuse) => c.integrity.refuse = refuse,
-                        None => log(&format!("server.cfg: vimp_game_files {v} is not log or refuse: keeping log")),
+                // vimp_allow_mods: players whose game files are not taken stay (integrity.rs). Off: they are put out.
+                if let Some(v) = cfg.var("vimp_allow_mods").filter(|s| !s.trim().is_empty()) {
+                    match v.trim().to_ascii_lowercase().as_str() {
+                        "on" | "1" | "true" | "yes" => c.integrity.allow_mods = true,
+                        "off" | "0" | "false" | "no" => c.integrity.allow_mods = false,
+                        _ => log(&format!("server.cfg: vimp_allow_mods {v} is not true or false: keeping false (players with mods are put out)")),
                     }
                 }
                 // vimp_allowed_files / vimp_blocked_files: game files by SHA-256 or name (integrity.rs).
@@ -1222,7 +1223,7 @@ fn main() {
         "integrity: players' games report their program files; only VI:MP's own in mods, nothing unsigned from outside the game's folder ({} allowed, {} blocked by server.cfg); {}",
         cfg.integrity.allowed.len(),
         cfg.integrity.blocked.len(),
-        if cfg.integrity.refuse { "a player whose game has others is put out" } else { "others are only written here (vimp_game_files log)" }
+        if cfg.integrity.allow_mods { "others are only written here (vimp_allow_mods true)" } else { "a player whose game has others is put out (vimp_allow_mods true lets them stay)" }
     ));
     // vimp_client_logs: the players' log files, beside server.cfg unless the path is absolute.
     let mut client_logs = cfg.client_logs.then(|| {

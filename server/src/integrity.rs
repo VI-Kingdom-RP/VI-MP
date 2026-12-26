@@ -19,8 +19,8 @@
 //! with an unchanged client) and nothing more; what players may do is still decided by the server's own checks
 //! (docs/SECURITY.md, "Modified clients").
 //!
-//! What happens to a player whose game is not taken is the owner's choice (`vimp_game_files`): only a line in the
-//! server's log (the default), or being put out (`Lists::refuse`).
+//! A player whose game is not taken is put out, unless the owner allows mods (`vimp_allow_mods`,
+//! `Lists::allow_mods`): then it is only a line in the server's log.
 //!
 //! This file has no clock and no network of its own but `fetch`, which `vimp-server` runs on a thread.
 
@@ -61,8 +61,9 @@ impl Rule {
 /// server.cfg's lists.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Lists {
-    /// vimp_game_files "refuse": a player whose game is not taken is put out. False (the default): the log says so.
-    pub refuse: bool,
+    /// vimp_allow_mods: a player whose game is not taken stays, and the log names the files. False (the default): it
+    /// is put out.
+    pub allow_mods: bool,
     pub allowed: Vec<Rule>,
     pub blocked: Vec<Rule>,
 }
@@ -96,15 +97,6 @@ pub fn parse_rules(text: &str) -> (Vec<Rule>, Vec<String>) {
         }
     }
     (rules, bad)
-}
-
-/// Reads vimp_game_files: whether players are put out for their game files. None: neither word.
-pub fn parse_action(text: &str) -> Option<bool> {
-    match text.trim().to_ascii_lowercase().as_str() {
-        "log" => Some(false),
-        "refuse" => Some(true),
-        _ => None,
-    }
 }
 
 /// The program files of a release.
@@ -664,12 +656,6 @@ mod tests {
     }
 
     #[test]
-    fn the_owner_says_log_or_refuse() {
-        assert_eq!((parse_action("log"), parse_action(" Refuse "), parse_action("1")), (Some(false), Some(true), None));
-        assert!(!Lists::default().refuse, "nobody is put out unless the owner says so");
-    }
-
-    #[test]
     fn every_build_is_still_checked() {
         for b in BUILDS {
             for now in [false, true] {
@@ -709,7 +695,7 @@ mod tests {
 
         // Blocked wins over allowed, and reaches the game's folder too.
         let (blocked, _) = parse_rules(&format!("vodka.exe {}", hex(&[50; 32])));
-        let v = judge(&f, "1.0.0", &release(), &Lists { allowed: lists.allowed.clone(), blocked, refuse: false }, true);
+        let v = judge(&f, "1.0.0", &release(), &Lists { allowed: lists.allowed.clone(), blocked, allow_mods: false }, true);
         assert_eq!(v.problems.len(), 2, "{:?}", v.problems);
     }
 

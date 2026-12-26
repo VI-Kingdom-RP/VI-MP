@@ -331,9 +331,9 @@ This is not anti-cheat: someone with full control of the PC can edit or replace 
 
 ### Modified clients (what a server checks)
 
-Servers check the program files of their players' games (`docs/PROTOCOL.md`, "Game files"). What happens to a
-player whose game fails is the owner's choice (`vimp_game_files`): a line in the server's log (the default), or being
-put out. When a server asks,
+Servers check the program files of their players' games (`docs/PROTOCOL.md`, "Game files"). A player whose
+game fails is put out, unless the server's owner allows mods (`vimp_allow_mods true`): then it is a line in the
+server's log. When a server asks,
 the game sends the names (without folders) and SHA-256 of the `.asi`, `.dll` and `.exe` files in its mods folder
 and of the modules loaded into the game from outside Windows' own folder, and whether Windows finds a valid
 signature on each. Nothing is sent to a server that does not ask, and nothing else is read: no other folders, no
@@ -350,7 +350,7 @@ to the server's log; `vimp_min_client_version` keeps older clients out of a serv
 
 What this stops, and what it does not:
 
-- **Stops** (on a server with `vimp_game_files "refuse"`): a trainer or another `.asi` / `.dll` left in mods, a `vimp.asi` or loader that is not
+- **Stops** (on a server that does not allow mods, the default): a trainer or another `.asi` / `.dll` left in mods, a `vimp.asi` or loader that is not
   the release's, an unsigned DLL injected into the game while the client is the release's own, also when it is
   loaded in the middle of a session (the list is read again when a file comes into mods or a
   DLL is loaded, and every 30 s).
