@@ -23,6 +23,8 @@ mod diag;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod discord;
 mod gamelink;
+#[cfg(windows)]
+mod goodbye;
 mod hostcfg;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod hub;

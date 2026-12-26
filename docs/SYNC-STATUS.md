@@ -232,7 +232,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | R4 | Kill feed | Done | | 100 |
 | R5 | A player joins near me | Done | | 100 |
 | R6 | A player comes into range (300 m) or leaves it (350 m) | Done | Default distances. Server Lua can override the range per observer or entity. | 100 |
-| R7 | A player leaves or loses the connection | Done | | 90 |
+| R7 | A player leaves or loses the connection | Done | Whoever closes the game any way, or whose game crashes, is gone for the others within a second or two on a server with resource pages, not yet checked in the game; before, the copy mostly stood still for 20 s | 90 |
 | R8 | A player alt-tabs or pauses | Partial | The menu does not stop the world. When the game itself stops (loading, the window lost, a stall; 5 to 125 s in players' logs), the ping's thread goes on saying the last pose, standing still, so the copy and its car stay where they were; before, they went after 5 s. Checked in the game (24-12): a game held still for 12 s, twice; another client never went over 2.5 s without a pose from it. The people and traffic a stopped game shares still go after 5 s | 60 |
 
 ## Network conditions (everything above, under them)

@@ -96,6 +96,8 @@ const TO_SURFACE_OFF: u8 = 16;
 const FROM_GAME_VIEW: u8 = 18;
 const TO_ZINDEX: u8 = 19;
 const TO_RAW_ROUTE: u8 = 20;
+/// What to tell the server once the game's process is gone (goodbye.rs). Empty fields: nothing.
+const TO_GOODBYE: u8 = 21;
 // CreateDui (cli/src/dui.rs), numbers apart from the pages'.
 const TO_DUI_OPEN: u8 = 50;
 const TO_DUI_CLOSE: u8 = 51;
@@ -806,11 +808,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
         });
     }
+    // The game's process, to know when it ends.
+    let proc = if pid != 0 { (unsafe { OpenProcess(0x0010_0000, 0, pid) }) as usize } else { 0 };
+    let mut goodbye: Option<crate::goodbye::Goodbye> = None;
     // ~30 Hz: follow the game's window smoothly (only acts when rect/order changes); end with the game.
     {
         let proxy = event_loop.create_proxy();
         std::thread::spawn(move || {
-            let proc = if pid != 0 { (unsafe { OpenProcess(0x0010_0000, 0, pid) }) as usize } else { 0 };
             loop {
                 std::thread::sleep(Duration::from_millis(33));
                 if proc != 0 && unsafe { WaitForSingleObject(proc as *mut core::ffi::c_void, 0) } == 0 {
@@ -1064,6 +1068,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
         match ev {
             Ev::Quit(why) => {
                 eprintln!("vimp nui: {why}");
+                window.set_visible(false);
+                // The socket goes a moment before the process does. A game that only closed its pages goes on: no goodbye.
+                if let Some(g) = goodbye.take() {
+                    if proc != 0 && unsafe { WaitForSingleObject(proc as *mut core::ffi::c_void, 3000) } == 0 {
+                        if let Err(e) = g.send() {
+                            eprintln!("vimp nui: could not tell the server: {e}");
+                        }
+                    }
+                }
                 *flow = ControlFlow::Exit;
             }
             Ev::Input(events) => {
@@ -1272,6 +1285,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     }
                 };
                 match kind {
+                    TO_GOODBYE => goodbye = crate::goodbye::Goodbye::read(&f),
                     TO_FILE => {
                         if let (Some(res), Some(path), Some(bytes)) = (f.first(), f.get(1), f.get(2)) {
                             let res = String::from_utf8_lossy(res);
