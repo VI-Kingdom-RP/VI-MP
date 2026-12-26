@@ -313,6 +313,10 @@ you let that one file in and keep the rest out. A name is easy to fake by renami
 not (the log shows its first 12 digits; `Get-FileHash <file>` in PowerShell gives all of it). The `ok` lines also name
 the unsigned files of the game layer's own folders, which are not judged, in case you want to block one.
 
+The launcher sets every other mod aside while VI:MP plays, allowed here or not (`vimp_allow_mods` and
+`vimp_allowed_files` do not change that): an allowed mod in `mods` is only there in a game opened from the layer's
+own launcher.
+
 While mods are not allowed:
 
 - A game that sends no report within 2 minutes is put out, whatever version it says it is. So are test bots
