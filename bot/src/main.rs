@@ -276,7 +276,7 @@ fn parse_cfg(mut a: impl Iterator<Item = String>) -> Cfg {
                     usage();
                 }
                 lanes_given = true;
-                c.lanes = synctest::select_lanes(&v).unwrap_or_else(|e| {
+                c.lanes = synctest::select_lanes_for(&v, std::env::args().any(|a| a == "--fights")).unwrap_or_else(|e| {
                     eprintln!("{e}; use --list-lanes to see the names");
                     usage()
                 });
