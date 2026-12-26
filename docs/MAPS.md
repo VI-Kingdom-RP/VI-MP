@@ -207,7 +207,7 @@ a server manifest entry confirms a bank loaded. Vehicle textures still need an i
 - **Server:** `GetStreamRevision()`, `GetStreamedFiles([resource])`, `GetStreamedVehicles()`,
   `GetResourceDataFiles(resource, [fileType])`.
 - **Client:** `GetStreamState()`, `GetStreamRevision()`, `GetStreamFileStatus(filename)`, `GetStreamSummary()`.
-  All client helpers return safe empty/missing results when `vimp_stream.dll` is not loaded.
+  All client helpers return safe empty/missing results when streaming is inactive.
 
 What is taken is every file type GTA VI has a store for, by the extension its own tables give (`proto/src/streamfile.rs`):
 
@@ -241,12 +241,13 @@ New models are only read while the game starts, so the files go before it opens:
    each by its SHA-256 at `/vimp/stream/<sha256>`. Files that are not models (`.md`, `.txt`, `.ini`) are left out.
 2. The launcher downloads what it does not have into `%LOCALAPPDATA%\ViMP\cache\stream`, checks every hash, lays out
    the server's set flat (one folder, each file under its own name; `addon/` is kept), and starts the game with `VIMP_STREAM_DIR` (that set) and `VIMP_STREAM_REV` (its revision).
-3. `vimp_stream.dll`, which the launcher puts in the game layer's `mods` folder, hooks the game's streaming file
+3. The client (`client/vimp_stream.cpp`), which the game layer loads from its `mods` folder before the game reads its
+   first file, hooks the game's streaming file
    registration (game build 1.0.2.1 only; it checks the code before it changes it) and adds the files. Its log is
    `vimp_stream.log` in the cache folder.
 4. The game tells the server which revision it has (`HELLO_STREAM`). A game without the server's revision is
    refused with a message to join again from the launcher: its world would be missing the server's models. So is a
-   game whose `vimp_stream.dll` could not hook (another game build, or a game layer that loads no DLL from `mods`).
+   game whose client could not hook (another game build, or a game layer that loads no DLL from `mods`).
 
 The launcher refuses to join, saying why, when the list holds a file it will not take (a type it does not know, a
 name that is not allowed, two files of one name): it never starts a game with part of a server's files.
@@ -255,7 +256,7 @@ name that is not allowed, two files of one name): it never starts a game with pa
 
 The game keeps the textures of clothes, vehicles and the world in banks (`data/ttdb/*.ttpf`), found by a 64-bit key, and
 not in its streaming archives. A `ttpf` in `stream/` is one more bank: once the game has opened its own,
-`vimp_stream.dll` gives it to the game's own bank loader (`client/texture_pools.h`), and `vimp_stream.log` says
+`vimp.dll` gives it to the game's own bank loader (`client/texture_pools.h`), and `vimp_stream.log` says
 `textures: <file> added: 2 of 2 textures`, or why it was left out.
 
 - **Keys of its own.** A bank with a key of one of the game's banks is left out: no texture of the game is replaced.

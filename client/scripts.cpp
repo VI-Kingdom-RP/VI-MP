@@ -26,6 +26,7 @@
 #include "script_watch.h"
 #include "scripterror.h"
 #include "scripts.h"
+#include "vimp_stream.h"
 #include "gamehost/natives.h"
 #include "plate.h"
 #include "native_prompts.h"
@@ -200,7 +201,6 @@ void charge(Vm* vm, int64_t t0) {
 
 Env g_env;
 std::string g_dataDir;
-bool g_enabled = true;
 // Latent events (latent.h): in pieces once the server said it puts them together.
 bool g_latent = false;
 latent::Outbox g_latentOut;
@@ -1849,6 +1849,35 @@ int l_remove_npc_piece(lua_State* L) {
     return 2;
 }
 
+// Bad arguments raise with longjmp. A function that raises keeps no object with a destructor: MSVC may run that
+// destructor on one not built yet, and the game closed on a colour out of range (12-26, scripts_test --draw-test). So
+// what is drawn is built apart, once every argument is known to be good.
+__declspec(noinline) void addText(lua_State* L, const char* text, size_t n, double x, double y, double size,
+                                  lua_Integer colour, double alpha, lua_Integer align) {
+    resource_draw::Command c;
+    c.kind = resource_draw::Command::Text;
+    c.resource = vmOf(L)->name;
+    c.text.assign(text, n);
+    c.x = static_cast<float>(x); c.y = static_cast<float>(y); c.size = static_cast<float>(size);
+    c.colour = static_cast<uint32_t>(colour); c.alpha = static_cast<float>(alpha); c.align = static_cast<int>(align);
+    g_drawFrame.add(std::move(c));
+}
+
+__declspec(noinline) void addBox(lua_State* L, resource_draw::Command::Kind kind, double x, double y, double w, double h,
+                                 lua_Integer colour, double alpha) {
+    resource_draw::Command c;
+    c.kind = kind;
+    c.resource = vmOf(L)->name;
+    c.x = static_cast<float>(x); c.y = static_cast<float>(y);
+    c.width = static_cast<float>(w); c.height = static_cast<float>(h);
+    c.colour = static_cast<uint32_t>(colour); c.alpha = static_cast<float>(alpha);
+    g_drawFrame.add(std::move(c));
+}
+
+__declspec(noinline) float measureText(const char* text, size_t n, double size) {
+    return g_env.measureResourceText(std::string(text, n), static_cast<float>(size));
+}
+
 int l_draw_text(lua_State* L) {
     size_t n;
     const char* text = drawTextArg(L, n);
@@ -1861,13 +1890,7 @@ int l_draw_text(lua_State* L) {
     const lua_Integer align = luaL_checkinteger(L, 8);
     if (align < 0 || align > 2) return luaL_argerror(L, 8, "alignment must be 0, 1 or 2");
     drawReserve(L);
-    resource_draw::Command c;
-    c.kind = resource_draw::Command::Text;
-    c.resource = vmOf(L)->name;
-    c.text.assign(text, n);
-    c.x = static_cast<float>(x); c.y = static_cast<float>(y); c.size = static_cast<float>(size);
-    c.colour = static_cast<uint32_t>(colour); c.alpha = static_cast<float>(alpha); c.align = static_cast<int>(align);
-    g_drawFrame.add(std::move(c));
+    addText(L, text, n, x, y, size, colour, alpha, align);
     return 0;
 }
 
@@ -1878,8 +1901,18 @@ int l_measure_text(lua_State* L) {
     drawFont(L, 3);
     if (!g_env.measureResourceText) return luaL_error(L, "resource text measurement is unavailable");
     drawReserve(L);
-    lua_pushnumber(L, g_env.measureResourceText(std::string(text, n), static_cast<float>(size)));
+    lua_pushnumber(L, measureText(text, n, size));
     return 1;
+}
+
+// GetVimpDrawSize(): where the right and bottom edges are for the calls below. 1920x1080 only on a 16:9 window at
+// ui_scale 1.
+int l_draw_size(lua_State* L) {
+    float w = 1920, h = 1080;
+    if (g_env.resourceDrawSize) g_env.resourceDrawSize(w, h);
+    lua_pushnumber(L, w);
+    lua_pushnumber(L, h);
+    return 2;
 }
 
 int draw_box(lua_State* L, resource_draw::Command::Kind kind) {
@@ -1889,13 +1922,7 @@ int draw_box(lua_State* L, resource_draw::Command::Kind kind) {
     if (colour < 0 || colour > 0xFFFFFF) return luaL_argerror(L, 5, "colour must be 0x000000..0xFFFFFF");
     const double alpha = drawNumber(L, 6, 0, 1);
     drawReserve(L);
-    resource_draw::Command c;
-    c.kind = kind;
-    c.resource = vmOf(L)->name;
-    c.x = static_cast<float>(x); c.y = static_cast<float>(y);
-    c.width = static_cast<float>(w); c.height = static_cast<float>(h);
-    c.colour = static_cast<uint32_t>(colour); c.alpha = static_cast<float>(alpha);
-    g_drawFrame.add(std::move(c));
+    addBox(L, kind, x, y, w, h, colour, alpha);
     return 0;
 }
 
@@ -3094,16 +3121,10 @@ int l_is_idle_cam_enabled(lua_State* L) {
     return 1;
 }
 
-// ---- vimp_stream.dll introspection (safe when DLL is absent) -----------------------------------------
+// ---- Stream diagnostics ------------------------------------------------------------
 int l_get_stream_state(lua_State* L) {
-    HMODULE m = GetModuleHandleA("vimp_stream.dll");
-    using StateFn = int (*)();
-    using StatusFn = const char* (*)();
-    StateFn stateFn = m ? reinterpret_cast<StateFn>(GetProcAddress(m, "vimp_stream_state")) : nullptr;
-    StatusFn statusFn = m ? reinterpret_cast<StatusFn>(GetProcAddress(m, "vimp_stream_status")) : nullptr;
-    lua_pushinteger(L, stateFn ? stateFn() : 0);
-    const char* status = statusFn ? statusFn() : nullptr;
-    lua_pushstring(L, status ? status : "");
+    lua_pushinteger(L, streamfiles::state());
+    lua_pushstring(L, streamfiles::status().c_str());
     return 2;
 }
 
@@ -3117,11 +3138,8 @@ int l_get_stream_revision(lua_State* L) {
 int l_get_stream_file_status(lua_State* L) {
     const char* name = luaL_checkstring(L, 1);
     lua_newtable(L);
-    HMODULE m = GetModuleHandleA("vimp_stream.dll");
-    using QueryFn = int (*)(const char*, char*, int);
-    QueryFn queryFn = m ? reinterpret_cast<QueryFn>(GetProcAddress(m, "vimp_stream_query")) : nullptr;
     char buf[512] = {};
-    const int rc = queryFn ? queryFn(name, buf, sizeof buf) : -1;
+    const int rc = streamfiles::query(name, buf, sizeof buf);
     if (rc != 1) {
         lua_pushboolean(L, 0); lua_setfield(L, -2, "found");
         lua_pushstring(L, "missing"); lua_setfield(L, -2, "state");
@@ -3154,11 +3172,8 @@ int l_get_stream_summary(lua_State* L) {
     int hookState = 0;
     unsigned long long total = 0, pending = 0, bound = 0, intercepted = 0;
     unsigned long long added = 0, replacedLate = 0, skipped = 0, failed = 0;
-    HMODULE m = GetModuleHandleA("vimp_stream.dll");
-    using SummaryFn = int (*)(char*, int);
-    SummaryFn sumFn = m ? reinterpret_cast<SummaryFn>(GetProcAddress(m, "vimp_stream_summary")) : nullptr;
     char buf[512] = {};
-    if (sumFn && sumFn(buf, sizeof buf) == 1) {
+    if (streamfiles::summary(buf, sizeof buf) == 1) {
         sscanf_s(buf, "%d\t%llu\t%llu\t%llu\t%llu\t%llu\t%llu\t%llu\t%llu",
                  &hookState, &total, &pending, &bound, &intercepted,
                  &added, &replacedLate, &skipped, &failed);
@@ -3930,7 +3945,16 @@ bool gameFocused();
 // FiveM's IsRawKey* functions (rawkeys.h): read once a frame by the tick, from a script's first ask on.
 rawkeys::State g_raw;
 bool g_rawFocused = false;  // whether keys counted at the latest tick
-bool asyncHeld(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+// From win32u: user32's GetAsyncKeyState answers "up" for every key, to us too, while the host keeps the keyboard from
+// the game (host/input.cpp), and SetGameKeyboardBlocked takes the keys from the game only.
+bool asyncHeld(int vk) {
+    using KeyFn = SHORT(WINAPI*)(int);
+    static const KeyFn direct = [] {
+        const HMODULE m = GetModuleHandleW(L"win32u.dll");
+        return m ? reinterpret_cast<KeyFn>(GetProcAddress(m, "NtUserGetAsyncKeyState")) : nullptr;
+    }();
+    return ((direct ? direct(vk) : GetAsyncKeyState(vk)) & 0x8000) != 0;
+}
 
 // raw_key(vk, ask, evenDisabled): ask 0 down, 1 pressed, 2 released, 3 up.
 int h_raw_key(lua_State* L) {
@@ -4387,7 +4411,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         {"GetSharedNpcs", l_shared_npcs}, {"GetSharedNpcOutfit", l_npc_outfit},
         {"RemoveSharedNpcOutfitPiece", l_remove_npc_piece},
         {"DrawVimpText", l_draw_text}, {"MeasureVimpText", l_measure_text}, {"DrawVimpRect", l_draw_rect},
-        {"DrawVimpPlate", l_draw_plate},
+        {"DrawVimpPlate", l_draw_plate}, {"GetVimpDrawSize", l_draw_size},
         {"RegisterVimpSetting", l_register_setting}, {"GetVimpSetting", l_get_setting},
         {"VimpBuildingDoor", l_building_door},
         {"GetVehicleTuning", l_get_vehicle_tuning},
@@ -4671,7 +4695,6 @@ void arrived(const std::string& res, const std::string& path) {
 void init(const Env& env, const std::string& dataDir) {
     g_env = env;
     g_dataDir = dataDir;
-    g_enabled = env.enabled;
     nui::init(env.nuiHost, env.log, env.nuiIngame, env.nuiCursor, env.nuiFrame, env.devtoolsOff);
     nui::mediaInit(dataDir + "vimp-nui-media.txt", env.serverAddress);  // no resource's data folder: the dot is in no name
     nui::onConsole([](const std::string& res, int level, const std::string& text) {
@@ -4679,7 +4702,7 @@ void init(const Env& env, const std::string& dataDir) {
         if (g_env.say) g_env.say(line, level == 2 ? concore::ERR : level == 1 ? concore::WARN : concore::INFO);
         else if (g_env.log) g_env.log(line.c_str());
     });
-    if (g_enabled && env.js) {
+    if (env.js) {
         js::Env je;
         je.lua = runtimeLua;
         je.print = [](const std::string& res, const std::string& line) { logLine("[" + res + "] " + line); };
@@ -4689,7 +4712,7 @@ void init(const Env& env, const std::string& dataDir) {
         if (js::init(env.jsDir, je, why)) logLine("scripts: JavaScript ready (V8 " + js::version() + ")");
         else logLine("scripts: no JavaScript: " + why);
     }
-    if (g_enabled && env.cs) {
+    if (env.cs) {
         cs::Env ce;
         ce.lua = runtimeLua;
         ce.file = csFile;
@@ -4706,7 +4729,7 @@ void init(const Env& env, const std::string& dataDir) {
     g_cacheDir = got > 0 && got < sizeof buf / sizeof buf[0] ? std::filesystem::path(std::wstring(buf, got)) : std::filesystem::path();
     // The server's loading screen, which the launcher downloaded (cli/src/loadscreen.rs): shown now, before we are let in.
     got = GetEnvironmentVariableW(L"VIMP_LOADSCREEN_DIR", buf, sizeof buf / sizeof buf[0]);
-    if (g_enabled && got > 0 && got < sizeof buf / sizeof buf[0]) {
+    if (got > 0 && got < sizeof buf / sizeof buf[0]) {
         loadscreen::Folder f;
         std::string why;
         if (loadscreen::readFolder(std::filesystem::path(std::wstring(buf, got)), f, why))
@@ -4720,7 +4743,7 @@ void onOwnPage(const std::string& page, void (*called)(const std::string&, const
     g_ownPageCalled = called;
 }
 
-bool caching() { return g_enabled && !g_cacheDir.empty(); }
+bool caching() { return !g_cacheDir.empty(); }
 
 std::vector<uint8_t> sealHello() {
     g_sealAsked = g_hasSession = false;
@@ -4730,12 +4753,12 @@ std::vector<uint8_t> sealHello() {
     return std::vector<uint8_t>(g_sealPub.begin(), g_sealPub.end());
 }
 
-bool javascript() { return g_enabled && js::ready(); }
+bool javascript() { return js::ready(); }
 
-bool csharp() { return g_enabled && cs::ready(); }
+bool csharp() { return cs::ready(); }
 
 void onBlob(uint8_t kind, const std::vector<uint8_t>& body) {
-    if (!script_guard::acceptBlob(kind, g_enabled)) return;
+    if (!script_guard::isScriptBlob(kind)) return;
     forgetLists();
     const uint8_t* p = body.data();
     size_t n = body.size();
@@ -4997,7 +5020,7 @@ void tick() {
     rawkeys::frame(g_raw, focused, asyncHeld);
     for (size_t i = 0; i < g_keys.size(); ++i) {
         KeyMap k = g_keys[i];
-        const bool held = (GetAsyncKeyState(k.vk) & 0x8000) != 0;
+        const bool held = asyncHeld(k.vk);
         bool down = keyheld::down(held, focused, g_keys[i].stale);
         const int index = k.raw ? keyheld::movementIndex(k.vk) : -1;
         if (index >= 0) {
@@ -5265,7 +5288,6 @@ void loadscreenClose(const char* why) {
 }
 
 bool joinBusy() {
-    if (!g_enabled) return false;
     const uint64_t now = GetTickCount64();
     const size_t resN = g_files.size();
     if (g_scriptsHelloAt && now - g_scriptsHelloAt < 60000) {
