@@ -401,6 +401,7 @@ u16 length and UTF-8. A blob over 4 MB is dropped. Kinds:
 | 85 | DAMAGE | u16 victim (a player or a shared person), u16 attacker (0: nobody known), u16 damage, u8 flags (1: it died), u64 weapon (as in HIT) | Server to a client that said HELLO_DAMAGE. See [PvP](#pvp). |
 | 86 | HELLO_TRAINS | (none) | Both ways, after WELCOME. Client: I tell where my game's trains are and put them where I am told. Server: I pass TRAINS on. Answered only with `vimp_worldsync` on, as HELLO_NPCS; with no answer the game runs no trains, unless it has a traffic of its own (`vimp_traffic_dense`); an older client gets none. |
 | 87 | TRAINS | u32 when (server's clock, ms), u8 how many (at most 8), then for each: u8 slot, u64 the first car's model, u8 cars, 3 f32 its position, f32 heading (radians), f32 speed the way it faces (m/s) | Client to a server that answered HELLO_TRAINS, 4 times a second (once a second with no train), also with no other player in sight: followers can be further than the players it is shown. The server passes it on, with u16 the sender's id before it, to the players who follow the sender: each follows the lowest id of those in its routing bucket who said HELLO_TRAINS and are within 1500 m of it (1700 m to stop), so the lowest id near has its trains shown and follows nobody. More than 8 a second from one player are dropped. A game that follows moves its own trains there (client/trains.h); one not heard for 3 s is no longer followed |
+| 88 | DOOR | u64 the door's id, f32 x, y, z, u8 1 at rest / 0 moving, f32 how far open (-1 to 1, 0 shut) | Both ways, between sides that both said `OBJECTS_DOORS` in HELLO_OBJECTS: a door of the map that a player moved. Empty, from the server: shut them all. See [Doors of the map](#doors-of-the-map). |
 
 Chat: the server cleans each line (control characters and new lines become spaces, runs of spaces fold, at most
 150 characters), lets a player send at most 5 lines in 5 s (past that it answers that player alone with a server
@@ -593,6 +594,25 @@ player was moving when they left rests where it was.
 
 The others put the object of that model within 1 m of that home there, gliding as a prop does, again whenever the game
 makes it anew, and leave it to their own game once it rests or nothing was said of it for 2 s.
+
+## Doors of the map
+
+The doors of houses, shops and gates (W7; `client/doors.h`, `server/src/doors.rs`). The game names each by 64 bits, a
+hash of the door's own id in the map data (`GET_DOOR_FROM_ENTITY`, game+0x3CE29F0), so it is the same in every game.
+HELLO_OBJECTS carries `OBJECTS_DOORS` (4) both ways; without it from either side nothing is sent.
+
+A client looks at the doors within 25 m. One that swings by 0.05 or more is told by the game of the player who may have
+moved it: within 3 m on foot or 10 m at the wheel, with no other player nearer; or the last who moved it, while it falls
+shut behind them. It is told at most every 150 ms while it moves, and once more when it has stood for 0.7 s. The others
+swing theirs as far (`SET_DOOR_OPEN_RATIO`, `CLOSE_DOOR`), and again when the game makes the door anew. One that is
+locked in a game stays shut there: whether a door is locked is not shared, each game's scripts say so
+(`VimpBuildingDoor`).
+
+The server takes 20 messages a second from one player (burst 100), for doors no farther than 60 m from them. While one
+player moves a door, and for 1.5 s after their last word, another who says something of it is told how it is instead. A
+moving door goes to the players in range in the same routing bucket, one at rest to all of the bucket. The last 1024
+doors left open are kept for who joins or comes into the bucket (who is first sent an empty one); a shut one is as the
+map has it.
 
 ## The game's own people (NPCs)
 
@@ -1011,7 +1031,7 @@ Optional `SNAPSHOT` tail `SNAP_ACK` (`u8 2`, `u32 upto`, `u32 mask`) rides after
 | Kind | Name | Body | Direction |
 |---|---|---|---|
 | 41 | `HELLO_NET` | `u8 flags` (`NET_BATCH`, `NET_QUANT`, `NET_DELTA` (reserved: never answered), `NET_TOKEN`, `NET_PLAYER_BASELINE`, `NET_PACKED`), optional `u32 token` (server -> client) | both ways |
-| 42 | `HELLO_OBJECTS` | client: optional `u8 flags` (`OBJECTS_TRUE_BROKEN` = 1: it reports an object as broken only when `HAS_OBJECT_BEEN_BROKEN` says so); server: `u8 flags`, empty in an older one | both ways (S4). A client that sends no flags (before this) read `GET_OBJECT_FRAGMENT_DAMAGE_HEALTH`, which is 0 for every object that does not break, and reported those as broken: the server sends it the broken objects as before but ignores its `OBJ_STATE`. `OBJECTS_MOVES` = 2, from the client and in the server's answer: `OBJ_MOVED` is known |
+| 42 | `HELLO_OBJECTS` | client: optional `u8 flags` (`OBJECTS_TRUE_BROKEN` = 1: it reports an object as broken only when `HAS_OBJECT_BEEN_BROKEN` says so); server: `u8 flags`, empty in an older one | both ways (S4). A client that sends no flags (before this) read `GET_OBJECT_FRAGMENT_DAMAGE_HEALTH`, which is 0 for every object that does not break, and reported those as broken: the server sends it the broken objects as before but ignores its `OBJ_STATE`. `OBJECTS_MOVES` = 2, from the client and in the server's answer: `OBJ_MOVED` is known. `OBJECTS_DOORS` = 4, the same for `DOOR` |
 | 43 | `OBJ_STATE` | `u32 model`, `f32 x, y, z`, `u8 state` (`OBJ_BROKEN`, `OBJ_LOOTED`, `OBJ_FRAG`), `u8 frag_idx`, `u16 flags` | both ways (S4) |
 | 44 | `NPC_RELEASE` | `u16 net` | client -> server (`vimp_npc_handover`, S10) |
 | 45 | `HELLO_TRAFFIC` | client: empty; server: `u8 max_traffic`, `u8 max_parked`, `u8 flags` (bit 0 handover, bit 1 parked) | both ways (S13–S16). Answered only with `vimp_worldsync` on, together with `HELLO_NPCS`; with no answer the client shares no traffic. Bit 1 is always set in the answer. Clients from 0.3.6 to 0.3.8 never send it and servers of those versions never answer it (servers from 0.3.5-beta.1 to 0.3.6-beta.5 answered it always). Where two players meet, one game makes the cars, as for people ("The game's own people"), with `vimp_traffic_radius` + 25 m as the keep range; the others drop theirs (GONE) and remove them with the people in them who are not players. A traffic or parked car a player drives is that player's car from then on: the server forgets its traffic kind (handed over and kept like any player's car), clients forget it on its KIND_OWNER, and a game that gets into a car it shares as traffic sends GONE for it before claiming it as its own. The other traffic and parked cars of a player who leaves go with it (GONE), as its people do; servers up to 0.3.9-beta.2 handed them over as player's cars |

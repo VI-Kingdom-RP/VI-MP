@@ -203,7 +203,7 @@ set(FRAME_CAPTURE_SOURCES frame_capture.cpp shot_jpeg.cpp)
 add_library(vimp SHARED vimp.cpp trace.cpp scripts.cpp script_sandbox.cpp script_watch.cpp nui.cpp launcherpage.cpp nui_surface.cpp nui_frame.cpp page_texture.cpp dui_surface.cpp ${FRAME_CAPTURE_SOURCES} sysperf.cpp mouseblock.cpp syscursor.cpp native_prompts.cpp native_blip_names.cpp native_interactions.cpp voice.cpp pausemenu.cpp ${MODSDK_MENU} ui_fonts.rc
             "${CMAKE_CURRENT_BINARY_DIR}/gen/version.rc")
 target_sources(vimp PRIVATE gamehost/host.cpp gamehost/lifecycle.cpp gamehost/natives.cpp gamehost/renderer.cpp
-  gamehost/runtime.cpp gamehost/spawn.cpp gamehost/script_cells.cpp gamehost/vehicle.cpp gamehost/entities.cpp gamehost/effects.cpp
+  gamehost/runtime.cpp gamehost/spawn.cpp gamehost/script_cells.cpp gamehost/vehicle.cpp gamehost/entities.cpp gamehost/effects.cpp gamehost/doors.cpp
   gamehost/ped.cpp gamehost/camera.cpp)
 target_include_directories(vimp PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen")
 add_executable(bonepreview_test bonepreview_test.cpp)
@@ -436,6 +436,10 @@ target_compile_options(indoors_test PRIVATE /W4 /EHsc /utf-8)
 # moved_test: loose objects a player moves (moved.h), no game.
 add_executable(moved_test moved_test.cpp)
 target_compile_options(moved_test PRIVATE /W4 /EHsc /utf-8)
+
+# doors_test: the doors players open and shut (doors.h), no game.
+add_executable(doors_test doors_test.cpp)
+target_compile_options(doors_test PRIVATE /W4 /EHsc /utf-8)
 
 # tow_test: towing a trailer (tow.h), no game.
 add_executable(tow_test tow_test.cpp)
