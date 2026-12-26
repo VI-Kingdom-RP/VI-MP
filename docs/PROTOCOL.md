@@ -887,7 +887,8 @@ choice of key was made before HELLO.
   `vimp_error_blend_ms` like a person's; a step past `car_snap` (15 m) puts it there. Until then a car aimed 80 ms
   past the time people are shown at, at most 60 ms past its newest pose. Nothing changes on the wire.
 - Range: players, vehicles and NPCs enter your view within 300 m by default (`--range`) and leave 50 m
-  beyond the entry radius. The server uses `SetEntityDistanceCullingRadius` first, then the observer's
+  beyond the entry radius. A plane or a helicopter with a pilot (`AIRCRAFT`), and the players in it, enter within
+  `vimp_aircraft_range` (1500 m), and its poses come 10 times a second past 150 m. The server uses `SetEntityDistanceCullingRadius` first, then the observer's
   `SetPlayerCullingRadius`, then the server default. A player with no pose yet sees every entity that
   has one in the same bucket. Entering sends ENTITY and then every node; leaving
   sends GONE.
@@ -1001,7 +1002,7 @@ Optional `SNAPSHOT` tail `SNAP_ACK` (`u8 2`, `u32 upto`, `u32 mask`) rides after
 | 15 | `NPC_REACT` | `u8 reaction` (0..5 flinch/knockdown/hands_up/flee/cower), `u16 actor_net`, `u32 t` | S9 |
 | 16 | `TRAFFIC` | `u8 kind` (0 player, 1 driven, 2 parked), `u16 driver_npc_net` | S13–S16 (`traffic_sync`, `parked_sync`) |
 | 17 | `WANTED` | `u8 stars`, `u32 score`, `f32 x, y, z`, `u8 flags` | S17 |
-| 18 | `AIRCRAFT` | `u8 rotor_pct`, `u8 gear_state`, `u8 flags` | S26 |
+| 18 | `AIRCRAFT` | `u8 rotor_pct`, `u8 gear_state`, `u8 flags` | S26. After 0.3.10, the owner of a plane or a helicopter sends it once, with `flags` bit 0 set and the other two 0 (no one reads them): the server shows it from `vimp_aircraft_range` |
 | 19 | `VEH_DAMAGE` | `u32 detached_mask`, `u8 deform_count`, `deform_count × (i8 x, y, z, u8 mag)` | S27 |
 | 20 | `PED_PROPS` | `u32 prop_model`, `u16 bone`, `u8 flags`, `u32 hair_hash` | S28 |
 

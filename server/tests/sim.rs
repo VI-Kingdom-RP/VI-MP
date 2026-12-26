@@ -691,6 +691,53 @@ fn range_decides_who_is_known() {
     assert!(!w.cl[b].remotes.contains_key(&ida), "4 km apart");
 }
 
+/// A jet that its pilot's game says flies is seen, with its pilot, from farther than a car; once no one flies it, from
+/// as far as a car. An older pilot's game says nothing: as before.
+#[test]
+fn an_aircraft_with_a_pilot_is_seen_from_farther() {
+    for grid_min in [1, usize::MAX] {
+        for says in [true, false] {
+            let mut w = World::with(Config::default(), Conditions::PERFECT, 91);
+            w.core.grid_min = grid_min;
+            let (a, b) = (w.add("Ana"), w.add("Beto"));
+            w.run(1000, |w| w.walk(a, at(0.0)));
+            w.cl[a].claim(1, ENTITY_VEHICLE);
+            w.run(1000, |w| w.walk(a, at(0.0)));
+            let (ana, beto, jet) = (w.id(a), w.id(b), w.cl[a].mine[&1]);
+            if says {
+                w.cl[a].set_node(jet, vimp_proto::NODE_AIRCRAFT, vec![0, 0, vimp_proto::AIRCRAFT_FLIES]);
+            }
+            w.cl[a].set_node(ana, vimp_proto::NODE_VEHICLE, vimp_proto::vehicle(jet, -1));
+            let fly = |w: &mut World, x: f32, seen: bool| {
+                w.run(800, |w| {
+                    w.walk(a, at(x));
+                    w.walk(b, at(0.0));
+                    if w.now % 50 == 0 {
+                        let l = w.local(a);
+                        w.cl[a].send_vehicle_move(jet, at(x), l);
+                    }
+                });
+                let r = &w.cl[b].remotes;
+                assert_eq!((r.contains_key(&ana), r.contains_key(&jet)), (seen, seen), "{x} m, says {says}, grid {grid_min}");
+                assert!(seen || x < 400.0 || !w.cl[a].remotes.contains_key(&beto));
+            };
+            fly(&mut w, 100.0, true);
+            fly(&mut w, 400.0, says);
+            fly(&mut w, 1450.0, says);
+            fly(&mut w, 1600.0, false);
+            fly(&mut w, 1200.0, says);
+            // Its missile goes off 900 m ahead of it, by Beto.
+            let l = w.local(a);
+            w.cl[a].event(ana, vimp_proto::EVENT_EXPLOSION, vimp_proto::explosion([300.0, 0.0, 0.0], 38, 0), l);
+            fly(&mut w, 1200.0, says);
+            assert_eq!(w.cl[b].events.iter().any(|e| e.2 == vimp_proto::EVENT_EXPLOSION), says);
+            w.cl[a].set_node(ana, vimp_proto::NODE_VEHICLE, vimp_proto::vehicle(0, -1));
+            fly(&mut w, 1200.0, false);
+            fly(&mut w, 200.0, true);
+        }
+    }
+}
+
 #[test]
 fn culling_radius_is_directional_and_the_entity_wins_over_the_observer() {
     for grid_min in [1, usize::MAX] {

@@ -594,6 +594,7 @@ Directives: `ensure <res>`, `start <res>`, `stop <res>`, `set <k> <v>` (server o
 | Convar | Default | Units / values | Description |
 |---|---|---|---|
 | `vimp_range` | `300` | **meters** (`50..1000`) | Default radius within which players see each other. |
+| `vimp_aircraft_range` | `1500` | **meters** (`50..2400`) | Radius within which a plane or a helicopter with a pilot is seen, with everyone in it. Never less than `vimp_range`; `SetEntityDistanceCullingRadius` and `SetPlayerCullingRadius` go first. |
 | `vimp_stream_max_file_mb` | `64` | MB | Largest single file a resource's `stream/` folder may publish (docs/MAPS.md). |
 | `vimp_stream_max_total_mb` | `2048` | MB | Largest total of streamed files the server publishes. |
 | `vimp_spawn` | *(game default)* | `x,y,z[,heading]` (**m**, **deg**) | Freeroam initial spawn coordinates. |

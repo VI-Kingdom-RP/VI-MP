@@ -195,6 +195,8 @@ pub const NODE_TRAFFIC: u8 = 16;
 pub const NODE_WANTED: u8 = 17;
 /// S26: Aircraft state: u8 rotor_pct (0..255), u8 gear_state, u8 flags.
 pub const NODE_AIRCRAFT: u8 = 18;
+/// AIRCRAFT flags: a plane or a helicopter.
+pub const AIRCRAFT_FLIES: u8 = 1;
 /// S27: Vehicle deformation / detached panels: u32 detached_mask, u8 deform_count, deform_count × (i8 x, i8 y, i8 z, u8 mag).
 pub const NODE_VEH_DAMAGE: u8 = 19;
 /// S28: Ped held prop & hair/overlay: u32 prop_model, u16 bone, u8 flags, u32 hair_hash.

@@ -367,6 +367,12 @@ fn config(mut a: impl Iterator<Item = String>, check: bool, log: &dyn Fn(&str)) 
                         Err(_) => log(&format!("server.cfg: vimp_range {r} is not a number of metres")),
                     }
                 }
+                if let Some(r) = cfg.var("vimp_aircraft_range").filter(|s| !s.trim().is_empty()) {
+                    match r.trim().parse::<f32>() {
+                        Ok(r) if (MIN_RANGE..=vimp_server::MAX_AIRCRAFT_RANGE).contains(&r) => c.aircraft_range = r,
+                        _ => log(&format!("server.cfg: vimp_aircraft_range {r} is not {MIN_RANGE} to {} metres: keeping {}", vimp_server::MAX_AIRCRAFT_RANGE, c.aircraft_range)),
+                    }
+                }
                 if let Some(h) = cfg.var("vimp_tick_hz").filter(|s| !s.trim().is_empty()) {
                     match h.trim().parse::<u16>() {
                         Ok(h) if hz.is_none() => hz = Some(h),
