@@ -750,7 +750,7 @@ struct BadgeView {
 };
 
 // How far the badge and the chat above it are lifted (pixels): the game's minimap, shown for a while with the down
-// arrow, sits bottom left under them (ui.h, map_lift).
+// arrow, sits bottom left under them (ui.h, liftOverMap).
 inline float g_bottomLift = 0;
 
 inline void badge(const BadgeView& v) {

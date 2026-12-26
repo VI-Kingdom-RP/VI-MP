@@ -266,9 +266,6 @@ kit::MenuRow mediaRow(const nui_media::Row& m) {
 // The debug and tests page. Each row's key is read by vimp.cpp once at start into g_cfg, and used where it counts:
 // changing g_cfg here is enough, unless `apply` says what else to do.
 void debugRows(std::vector<Opt>& o) {
-    const char* P = "Players and world";
-    o.push_back(dtoggle("adaptive_delay", P, "Adaptive delay", "Each player shown as far behind as their poses need.", &g_cfg.adaptiveDelay));
-
     const char* W = "Weapons";
     o.push_back(keyRow("weapon_drop_key", W, "Drop key", "Lets the weapon in hand go.", &g_cfg.weaponDropKey));
     o.push_back(keyRow("weapon_pickup_key", W, "Pick up key", "Picks up a weapon on the ground near you.", &g_cfg.weaponPickupKey));
@@ -278,28 +275,6 @@ void debugRows(std::vector<Opt>& o) {
     o.push_back(keyRow("passenger_key", V, "Passenger key", "Gets you into the nearest car's free passenger seat.", &g_cfg.passengerKey));
     o.push_back(modes("car_copies_max", V, "Car copies at most", "The most cars of other players made at once; the farthest wait.", &g_cfg.carCopiesMax,
                       {{"16", "16"}, {"32", "32"}, {"64", "64"}, {"96", "96"}, {"128", "128"}, {"256", "256"}}));
-
-    const char* O = "Outfits";
-    o.push_back(modes("outfit_mode", O, "Outfit mode", "How copies are dressed; changing it dresses them again.", &g_cfg.outfitMode,
-                      {{"0", "0: pool"}, {"1", "1: MetaPed"}, {"2", "2: pool, then MetaPed"}}, [] { osync::modeChanged(); }));
-    o.push_back(restartRow("outfit_body", O, "Outfit body", "A copy's own body goes in first.", "1",
-                           {{"0", "0"}, {"1", "1"}, {"2", "2"}}));
-
-    const char* N = "Connection";
-    {
-        Opt a = number("conn_lost_after", N, "Connection lost after", "Silence from the server before the box shows.",
-                       nullptr, numbers({0, 2, 3, 5, 10, 20, 30}, secondsLabel));
-        a.get = [] { return num(static_cast<float>(g_cfg.connLostAfterMs / 1000)); };
-        a.set = [](const std::string& v) { g_cfg.connLostAfterMs = std::clamp(std::atoi(v.c_str()), 0, 60) * 1000; };
-        a.page = 1;
-        o.push_back(a);
-        Opt c = number("conn_lost_countdown", N, "Countdown", "How long the box counts down before we disconnect.",
-                       nullptr, numbers({5, 10, 15, 30, 60, 120}, secondsLabel));
-        c.get = [] { return num(static_cast<float>(g_cfg.connLostSeconds)); };
-        c.set = [](const std::string& v) { g_cfg.connLostSeconds = std::clamp(std::atoi(v.c_str()), 1, 300); };
-        c.page = 1;
-        o.push_back(c);
-    }
 
     const char* L = "Logs";
     o.push_back(restartRow("prompt_debug", L, "Prompt log", "In vimp.log, why each resource prompt is drawn or not.", "0",

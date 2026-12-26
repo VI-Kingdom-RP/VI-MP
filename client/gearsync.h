@@ -296,10 +296,7 @@ void loadoutTheirs(uint16_t id, Remote& rm, Theirs& t, uint64_t now) {
         }
         if (!g_bodyOk) break;
         int made = 0, calls = 0;
-        if (g_cfg.bodyPointsAll)
-            for (int p = 0; p < gear::kAttachPoints; ++p, ++calls) made += showAttachPoint(rm.ped, p) ? 1 : 0;
-        else
-            for (int p : gear::kBodyPoints) made += (++calls, showAttachPoint(rm.ped, p) ? 1 : 0);
+        for (int p = 0; p < gear::kAttachPoints; ++p, ++calls) made += showAttachPoint(rm.ped, p) ? 1 : 0;
         uint32_t a = 0, b = 0;
         bool read = attachMask(rm.ped, a, b);
         logf("gear: player %u (%s): its copy's body attach points shown (%d of %d calls made); points holding a weapon: %s / %s", id,

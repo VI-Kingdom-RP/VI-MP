@@ -87,7 +87,7 @@ the weapon, passenger and point keys). A key set by hand that the launcher does 
 | `phone_action` | INPUT_PHONE | The control action disabled: VI's controls are the joaat of V's names (INPUT_PHONE = 0x4CF871D0, seen by `controls`). A name, `0x<hash>`, a number, or -1 for none |
 | `menu_key` | F2 | the key that opens the settings menu |
 | `debug` | 0 | the debug panel (`debug_key`, F11, shows and hides it) |
-| `dev` | 0 | 1: the test bench (`mirror`, `probe`, `record`, `autotest`, `observe`, `vista`, `top_cam`, `jump_mode=test`); without it those keys are ignored |
+| `dev` | 0 | 1: the test bench (`mirror`, `probe`, `record`, `autotest`, `observe`, `vista`, `top_cam`); without it those keys are ignored |
 
 ## Trying it without the game
 

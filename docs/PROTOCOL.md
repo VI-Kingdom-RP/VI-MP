@@ -20,7 +20,7 @@ A v1 client (HELLO with version 1) is answered REFUSE "protocol 1, server speaks
   estimates it from PING/PONG. Of the last 8 answers it keeps the one with the quickest round trip,
   and assumes the way there took half of it. Every pose and event carries the moment it happened on
   this clock. A receiver plays them all on one timeline, `delay_ms` (120) behind; the game client goes further
-  behind for a sender whose poses come later than that (`adaptive_delay`, below).
+  behind for a sender whose poses come later than that (the adaptive delay, below).
 - **Pose**: 37 bytes. Position x, y, z (f32, game metres); heading (f32, radians, as the game gives it: 0 to 2 pi; vimp-bot up to 0.3.7-beta.1 also sent negative ones); velocity x, y, z
   (f32, m/s); flags (u8); pitch and roll (f32, radians: a vehicle on a slope, 0 for a ped). Flags bits 0-1 are the gait: 0 still, 1 walk, 2 run, 3 sprint. The other
   bits: 2 jumping, 3 falling or ragdoll, 4 ducking, 5 in a vehicle, 6 swimming, 7 climbing.
@@ -104,7 +104,7 @@ Nodes:
 | 21 | LOADOUT | u8 format (1), u8 n (0 to 48), u16 0, then n × u32 item hash (sorted, no repeats) | a player, about itself, when the weapons it carries change (below) |
 | 22 | GADGET | u32 the item in hand, u8 flags (bit 0 flashlight lit), u32 item interaction state (0: none) | a player, about itself, when what it does with a gadget changes (below) |
 | 23 | POINT | u8 1 pointing / 0 not; while pointing f32 x, y, z (where) | a player, about itself, at a start and a stop, and while pointing at most 5 times a second when the spot moves 0.5 m (below) |
-| 24 | LOOK | u8 1 looking / 0 not; while looking f32 x, y, z (a spot 60 m along its camera) | a player, about itself, on foot and not aiming, while the spot is within 100 degrees of where it faces: at a start and a stop, and at most 5 times a second when the spot moves 2.5 m, and every 3 s (the server's `vimp_look_sync`; the copy's head turns to it with `SET_IK_TARGET`, client/look.h). An older client ignores it |
+| 24 | LOOK | u8 1 looking / 0 not; while looking f32 x, y, z (a spot 60 m along its camera) | a player, about itself, on foot and not aiming, while the spot is within 100 degrees of where it faces: at a start and a stop, and at most 5 times a second when the spot moves 2.5 m, and every 3 s (the copy's head turns to it with `SET_IK_TARGET`, client/look.h). An older client ignores it |
 | 25 | GRIME | u8 wet (0 dry to 15 soaked), u8 flags (bit 0 bloody, bit 1 on fire, bit 2 its game tells whether it burns) | a player, about itself, while alive: when either changes, at most twice a second, and every 10 s (client/grime.h). The copy is wetted to match (`SET_PED_WETNESS_HEIGHT` 1.0, `_SET_PED_WETNESS_AMOUNT`) or dried (`CLEAR_PED_WETNESS`); it gets the game's blood damage pack when its player turns bloody and is washed (`CLEAR_PED_BLOOD_DAMAGE`) when its player is. An older client ignores it With bit 2, the copy is set on fire while its player burns (`START_ENTITY_FIRE`) and put out when it does not (`STOP_ENTITY_FIRE`; after 1.5 s when the fire is one seen only there); without it (clients up to 0.3.7-beta.2) its fire is left alone. |
 | 26 | PLATE | u8 source (0 owner, 1 server), then 1–8 ASCII bytes, uppercase A–Z, 0–9 or internal spaces; no bytes for a blank plate, after HELLO_BLANK_PLATES only | a shared vehicle after HELLO_PLATES, on first observation or change |
 | 27 | TYPING | u8 1 typing / 0 not | a player, about itself: when its chat opens or shuts (at most every 250 ms) and every 5 s while it stays open. A receiver shows three dots on that player's name tag, for 12 s after the last 1 it heard. The server passes it on as any node; an older client ignores it |
@@ -144,9 +144,8 @@ of the fight; its move only within 0.9 s of `t`.
 MOTION (animation sync, client/anim.h) is one state, beside the pose flags (which stay as they were): 0 idle,
 1 walk, 2 run, 3 sprint, 4 jump, 5 fall, 6 swim, 7 climb, 8 ragdoll, 9 cover (sent after 0.3.4: the game's
 cover task, 413, runs; this build has no "in cover" native), 10 in a vehicle, 11 dead. Bits: 0 ducking, 1 getting into vehicle `net` (0: one without an id),
-seat `seat`. A copy walks into that vehicle with the animation when it is near (`enter_anim`).
-Since 0.2.8 the node ends with `t`, the shared-clock time of the pose it was sent with. A receiver with
-`motion_timeline=1` (default) keeps each MOTION until its timeline reaches `t` and only then lets the stances act on it
+seat `seat`. A copy walks into that vehicle with the animation when it is near.
+Since 0.2.8 the node ends with `t`, the shared-clock time of the pose it was sent with. A game keeps each MOTION until its timeline reaches `t` and only then lets the stances act on it
 (down, ducking, climbing), so a copy goes down or ducks where its player did, not where it is drawn when the node comes
 (up to the whole playback delay before); getting into a vehicle still acts on the node as it comes. For a node with no
 `t` (an older sender) the newest pose's time when it came stands in; one that waited over 1.5 s is played anyway. An
@@ -180,7 +179,7 @@ apart. The server keeps each part as any node and gives them to whoever starts t
 gets the list; nothing on the server changed for it, and a 0.2.x server passes and keeps the parts the same way. A
 0.2.x client ignores the nodes. A copy is dressed in the list only if its model is its player's (a copy made as
 `fallback_model` is not), one copy at a time: an outfit is made, given the copy's own body and filled with the items
-that have a slot (`outfit_body`), their bodies added to the game's list of allowed bodies, requested,
+that have a slot, their bodies added to the game's list of allowed bodies, requested,
 applied once loaded (given up after 10 s, 3 attempts 2 s apart), kept 8 s and released; 1.5 s after the apply what the
 copy wears is read back and the copy is dressed again while items are missing and each pass helps (at most 4 passes).
 The next copy starts as soon as one is read back, not when its outfit is released (at most 6 kept at once): copies
@@ -703,9 +702,9 @@ A server's owner can keep its players' logs to find what went wrong in their gam
   `log_upload_previous=1` (the default), a joined server that requests logs may receive the end of a saved log
   only if the old session joined the same configured server address and the saved file matches its local marker.
   Unattributed, offline, legacy or other-server logs stay local: no previous log lines are copied into the
-  current log. An eligible excerpt (`log_previous_kb`, 256) goes first, between two `-----` lines, once a game.
-  The origin marker stays local. Nothing new on the wire: the excerpt is part of the same LOG stream. With `crash_log=1` and
-  `hang_log_ms` (`client/crashwatch.h`) that log ends with the `crash:` or `hang:` lines that say what happened.
+  current log. An eligible excerpt (256 KB at most) goes first, between two `-----` lines, once a game.
+  The origin marker stays local. Nothing new on the wire: the excerpt is part of the same LOG stream. That log
+  (`client/crashwatch.h`) ends with the `crash:` or `hang:` lines that say what happened.
 - The server's own console: `vimp_server_log on` (off by default) writes it to
   `<vimp_server_log_dir>/<UTC date>_<UTC time>.log` (default `server-logs`), one file per start, the lines before
   the cfg was read included; `vimp_server_log_total_mb` (500) for the folder.
@@ -865,17 +864,17 @@ choice of key was made before HELLO.
   150 m, every 100 ms to 300 m and every 200 ms past it (`entities::rate_interval_ms`, `rate_due`: on average, so 30
   a second thinned to 20 sends two of three), and every pose of what it aims at (its WEAPON node aims within 12 m of
   the entity). A pose held back goes at no tick either.
-  Nothing changes on the wire: a receiver measures each sender's interval itself (`adaptive_delay`). A game sends its
+  Nothing changes on the wire: a receiver measures each sender's interval itself (the adaptive delay). A game sends its
   pose 30 times a second, near or far, on foot or driving (fixed since 0.3.3; 0.3.3-beta.3 to beta.11 sent 30 near
   another player on foot and `vimp_pose_hz` otherwise).
 - Corrections (after 0.3.3-beta.6, client/blend.h): a person's copy is carried past its newest pose for at most
   `vimp_ped_run_on_ms` (150; 250 before). The on-foot player target starts braking halfway through that horizon and
   supplies zero velocity at the end. Between player samples, gait can follow the closer sample but discrete flags stay
   on the older sample until the new sample's time. A step of the point it follows that its own motion does not explain (a late pose, the end of a pause) is eased out over `vimp_error_blend_ms` (200; 0: followed at
-  once, as before) instead of followed at once. A step past `teleport_m` (8 m) is not eased. Nothing changes on the
+  once, as before) instead of followed at once. A step past 8 m is not eased. Nothing changes on the
   wire.
 - Cars in the present (after 0.3.4, client/vimp.cpp `carTime`, client/interp.h `carryOn`): a remote car is drawn
-  where its driver is now on the shared clock, not `delay_ms` behind as people on foot are. Past its newest pose it
+  where its driver is now on the shared clock, not behind as people on foot are. Past its newest pose it
   is carried on by its velocity, turning at its spin, for at most `vimp_car_predict_ms` (300; a line slower than that
   shows it that far past its newest pose), and by its driver's speeding up or braking over the last 100 ms, fading over
   0.4 s; the help in bends and under braking lasts as long; once even the time people are shown at passes that, its driver has gone
@@ -905,12 +904,12 @@ choice of key was made before HELLO.
   counter (GetTickCount64 moves in 15.6 ms steps), and with the shared clock's offset reached a little at a time
   (0.05 ms a ms; past 250 ms off at once), so a new PING/PONG estimate does not make every remote jump. Each sender's
   newest poses are measured as they come (the shared clock then minus their time); a remote is drawn behind by the
-  90th percentile of the last 60 of them plus one pose interval (50 ms) and 10 ms, never under `delay_ms` nor over
-  `delay_max_ms` (400), moving toward it at 0.15 ms a ms up and 0.03 down. A vehicle goes with its owner's.
+  90th percentile of the last 60 of them plus one pose interval (50 ms) and 10 ms, never under `vimp_delay_ms` (70) nor over
+  `vimp_delay_max_ms` (400), moving toward it at 0.15 ms a ms up and 0.03 down. A vehicle goes with its owner's.
   Replicas of one owner reuse the same lateness percentile until another observation arrives, not the final delay.
-  The interval in that target is each sender's own (the median gap of its last ~20 pose times, 20..100 ms). With
-  `adaptive_delay=0` a sender whose poses come further apart than ours (a person shared at 10 a second, every
-  100 ms) is drawn that much further behind than `delay_ms` (the median of its last 15 gaps, less ours, at most
+  The interval in that target is each sender's own (the median gap of its last ~20 pose times, 20..100 ms). Until
+  that is known, a sender whose poses come further apart than ours (a person shared at 10 a second, every
+  100 ms) is drawn that much further behind than `vimp_delay_ms` (the median of its last 15 gaps, less ours, at most
   200 ms), or its timeline runs past its newest pose between two of them (carried forward, then pulled back: it shook).
 - A remote with no pose for 5 s (the network stopped, then came back before the client joined again) loses its copy
   but not its record: the server still counts it in range and sends no ENTITY again, so its next pose makes it again.
@@ -1015,7 +1014,7 @@ Optional `SNAPSHOT` tail `SNAP_ACK` (`u8 2`, `u32 upto`, `u32 mask`) rides after
   copy whose driver never sets bit 6 keeps its own.
 - `MOTION` adds state 12 (`MOTION_PARACHUTE`, S31), bit 2 (`MB_INJURED`, S29) and, after 0.3.3-beta.6, bit 3 (`MB_CHUTE_OPEN`): with state 12, the chute is open; without it, free fall. A receiver that does not know the bit reads state 12 alone.
 - `MOTION` adds, after 0.3.3-beta.10, bit 4 (`MB_LADDER`): the player is on a ladder (`_IS_PED_CLIMBING_LADDER`). A
-  receiver that knows it (the server's `vimp_ladder_sync`, on by default) puts the copy on the ladder with `TASK_CLIMB_LADDER`; one that does
+  receiver that knows it puts the copy on the ladder with `TASK_CLIMB_LADDER`; one that does
   not plays the motion alone.
 - `MOTION` adds, after 0.3.4, bit 5 (`MB_UNDER`), with state 6 (swimming): the player is wholly under water
   (`IS_PED_SWIMMING_UNDER_WATER`). A receiver that knows it gives the copy the game's diving motion state and puts it

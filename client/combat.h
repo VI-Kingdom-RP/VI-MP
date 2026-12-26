@@ -261,7 +261,7 @@ struct Config {
     bool mirror = true;   // a copy's health follows its player's
     bool death = false;   // death_sync: dead there, killed here; dead here while its player lives, remade
     uint64_t respawnMs = 1500;
-    // respawn_ms: after its player was seen dead and is alive again (a respawn), the dead copy is made again this soon.
+    // After its player was seen dead and is alive again (a respawn), the dead copy is made again this soon.
     // It waited respawnMs too: the copy came back 1.5 s after its player, placed each frame meanwhile (12-12, 11:34).
     uint64_t respawnAfterDeathMs = 400;
     // copy_health_floor (with death_sync): while its player lives, a copy is kept at this much health at least. With

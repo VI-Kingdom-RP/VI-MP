@@ -69,11 +69,6 @@ uint32_t pedId(Ped p) {
 // Once, with our own ped (which has every part): the functions are the dump's, and the id is a ped's.
 void pedGuardInit(Ped me) {
     if (g_pedGuard >= 0) return;
-    if (!g_cfg.pedGuard) {
-        g_pedGuard = 0;
-        logf("ped guard: off (ped_guard=0)");
-        return;
-    }
     uintptr_t base = reinterpret_cast<uintptr_t>(vimp::host::gameBase());
     if (!base) { g_pedGuard = 0; logf("ped guard: off (no game image)"); return; }
     for (const GameFn& f : kPedParts)
@@ -180,7 +175,6 @@ bool boardRemote(uint16_t id, Remote& rm, uint64_t now) {
     if (haveNoHit && rm.bailedAt && now - rm.bailedAt < 1000 && rm.bailedFrom.valid() && ENTITY::DOES_ENTITY_EXIST(rm.bailedFrom))
         gta::invoke<void>(0x7DDC3C721FC840F9ull, rm.ped, rm.bailedFrom, TRUE);
     anim::BoardIn in;
-    in.enabled = g_cfg.enterAnim;
     in.seatedNet = rm.vehNet;
     in.seatedSeat = rm.seat;
     // A MOTION node older than 3 s says nothing about getting in now (its sender may have gone quiet).
@@ -375,7 +369,7 @@ anim::MotionNode g_motionSent;
 bool g_motionSentOnce = false;
 uint64_t g_motionSentAt = 0;
 
-// jump_vz_air: whether the ped is in the air (IS_ENTITY_IN_AIR) and ragdolling; both false when the native is missing.
+// Whether the ped is in the air (IS_ENTITY_IN_AIR) and ragdolling; both false when the native is missing.
 // Keep the typed availability query outside the SEH frame: MSVC rejects
 // aggregate temporaries in functions containing __try (C2712).
 bool haveAirNative() {
@@ -451,7 +445,7 @@ uint8_t ourMotion(Ped me, uint8_t flags, float vz, uint64_t now, bool& jumped) {
     g_jump.vzAir = g_cfg.jumpVzAir;
     const bool swimming = (flags & F_SWIM) != 0;
     bool inAir = false, ragdoll = false;
-    if (!swimming && g_jump.needsAirCheck(vz) && !inVeh && me.valid()) airRead(me, inAir, ragdoll);  // jump_vz_air: only in the air
+    if (!swimming && g_jump.needsAirCheck(vz) && !inVeh && me.valid()) airRead(me, inAir, ragdoll);  // only in the air
     // Ragdolling (and getting up from it) moves the ped up at once: not a jump until settleMs after (anim.h).
     const bool ragNow = pedread::read(me, pedread::State::ragdoll) != 0;
     if (ragNow) g_jump.unsettle(now);
@@ -503,7 +497,7 @@ uint8_t ourMotion(Ped me, uint8_t flags, float vz, uint64_t now, bool& jumped) {
         if (polishsync::chuteOpen()) m.bits |= anim::MB_CHUTE_OPEN;
     }
     if (flags & F_DUCK) m.bits |= anim::MB_DUCK;
-    if (g_cfg.ladderSync && !inVeh) {
+    if (!inVeh) {
         static bool broken = false;
         bool on = false;
         if (!broken && !guardedOnLadder(me, on)) {
@@ -585,9 +579,10 @@ uint8_t ourMotion(Ped me, uint8_t flags, float vz, uint64_t now, bool& jumped) {
     return flags;
 }
 
-// The new jump (jump_mode=15): the walk animation at its normal rate and TASK_JUMP(ped, 0), with no clearing first:
-// the copy keeps its run (the old ways jumped only while running). Then jump_hold_ms with no walk order or placing.
-void jumpWay15(uint16_t id, Remote& rm) {
+// A moving copy's jump: the walk animation at its normal rate and TASK_JUMP(ped, 0), with no clearing first, so it keeps its
+// run. Then kJumpHoldMs with no walk order or placing.
+constexpr uint64_t kJumpHoldMs = 800;
+void jumpMoving(uint16_t id, Remote& rm) {
     if (!pedOrdersOk(rm.ped)) {
         logf("jump: player %u (%s) cannot take orders now: no jump", id, rm.name.c_str());
         return;
@@ -598,7 +593,7 @@ void jumpWay15(uint16_t id, Remote& rm) {
 
 // ---- 4. stances: down (ragdoll, a long fall), ducking, climbing --------------------------------
 // true while a stance plays (no walk order, no placing).
-// The state they act on is the one the copy's timeline has reached (motion_timeline, motionStep): the copy goes down,
+// The state they act on is the one the copy's timeline has reached (motionStep): the copy goes down,
 // ducks or climbs where its player did, not where it is drawn when the node comes.
 // The crouched motion states (the joaat of V's names) and which pair crouches a copy in this build:
 // 0 MotionState_Crouch_*, 1 MotionState_Stealth_*, 2 neither (TASK_DUCK while still). Learned once a session.
@@ -792,13 +787,13 @@ bool stanceRemote(uint16_t id, Remote& rm, const Pose& p, uint64_t now) {
             rm.emoteOutUntil = 0;
         }
     }
-    // Ladders (vimp_ladder_sync, after 0.3.3-beta.10): its player is on a ladder (MB_LADDER). The copy is put where its
+    // Ladders (after 0.3.3-beta.10): its player is on a ladder (MB_LADDER). The copy is put where its
     // player got on, facing the same way, and given TASK_CLIMB_LADDER: the game's ladder task finds the ladder nearest
     // the ped (its own search, read from the exe: game+0x44EB3A0) and climbs it with the ladder animation. 300 ms on,
     // if the copy is on the ladder (_IS_PED_CLIMBING_LADDER) it is left to climb, placed only when 1.5 m off its pose;
     // if not, it is put at its pose every frame while its player is on the ladder. Once its player is off, placed at
     // its pose when more than 1 m off. "ladder:" lines say which.
-    bool onLadder = g_cfg.ladderSync && (rm.motionShown.bits & anim::MB_LADDER) != 0;
+    bool onLadder = (rm.motionShown.bits & anim::MB_LADDER) != 0;
     if (rm.stance == 6) {
         uint64_t held = now - rm.stanceAt;
         if (rm.ladderTook < 0 && held >= 300) {
@@ -1131,13 +1126,11 @@ bool stanceRemote(uint16_t id, Remote& rm, const Pose& p, uint64_t now) {
         return true;
     }
     // Climbing (a wall climbed or jumped over): TASK_CLIMB on its start, facing the way its player went.
-    // - climb_follow=anim (default): placed at its player's take-off spot (the drawn pose as the climb starts) first, so
+    // Placed at its player's take-off spot (the drawn pose as the climb starts) first, so
     //   the wall is in front of it. 250 ms on, if the copy climbs or vaults (IS_PED_CLIMBING / IS_PED_VAULTING) its
     //   animation is left to play (0.3.3-beta.8 put it at its pose every frame, which stopped the animation: players saw
     //   it slide up the wall); at the end it is placed at its pose only if more than 1 m off. If it does not climb, it
-    //   is put at its pose every frame while its player climbs, as climb_follow=pose.
-    // - climb_follow=pose: put at its pose every frame while its player climbs (0.6 to 3 s).
-    // - climb_follow=0: left alone 1.5 s.
+    //   is put at its pose every frame while its player climbs.
     if (rm.stance == 3) {
         uint64_t held = now - rm.stanceAt;
         bool climbing = (m == anim::M_CLIMB || held < 600) && held < 3000;
@@ -1147,7 +1140,7 @@ bool stanceRemote(uint16_t id, Remote& rm, const Pose& p, uint64_t now) {
             rm.climbGiven = true;
             TASK::TASK_CLIMB(rm.ped, FALSE);
         }
-        if (g_cfg.climbFollow == 2 && rm.climbTook < 0 && held >= 250) {
+        if (rm.climbTook < 0 && held >= 250) {
             bool c = pedread::read(rm.ped, pedread::State::climbing) || pedread::read(rm.ped, pedread::State::vaulting);
             rm.climbTook = c ? 1 : 0;
             static int lines = 0;
@@ -1158,13 +1151,12 @@ bool stanceRemote(uint16_t id, Remote& rm, const Pose& p, uint64_t now) {
                      lines == 40 ? " (last climb line)" : "");
             }
         }
-        bool follow = g_cfg.climbFollow == 1 || (g_cfg.climbFollow == 2 && rm.climbTook == 0);
-        if (follow && climbing) {
+        if (rm.climbTook == 0 && climbing) {
             ENTITY::SET_ENTITY_COORDS_NO_OFFSET(rm.ped, vec(p.pos[0], p.pos[1], p.pos[2]), FALSE, FALSE, FALSE, -1.0f);
             ENTITY::SET_ENTITY_HEADING(rm.ped, p.heading);
             return true;
         }
-        if (g_cfg.climbFollow == 2 && rm.climbTook != 0) {
+        if (rm.climbTook != 0) {
             // Its own animation: until its player is over and the copy no longer climbs (3 s at most).
             bool still = pedread::read(rm.ped, pedread::State::climbing) || pedread::read(rm.ped, pedread::State::vaulting);
             if ((climbing || still) && held < 3000) return true;
@@ -1176,8 +1168,6 @@ bool stanceRemote(uint16_t id, Remote& rm, const Pose& p, uint64_t now) {
             clearTo(0, why);
             return false;
         }
-        if (g_cfg.climbFollow == 0 && held < 1500) return true;
-        if (climbing && g_cfg.climbFollow == 2) return true;
         clearTo(0, "climb done");
         return false;
     }
@@ -1185,18 +1175,14 @@ bool stanceRemote(uint16_t id, Remote& rm, const Pose& p, uint64_t now) {
         rm.prevMotion = m;
         if (!pedOrdersOk(rm.ped)) return false;
         bb(id, "climb");
-        if (g_cfg.climbFollow == 2) {
-            // At its player's take-off spot, facing the wall.
-            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(rm.ped, vec(p.pos[0], p.pos[1], p.pos[2]), FALSE, FALSE, FALSE, -1.0f);
-            ENTITY::SET_ENTITY_VELOCITY(rm.ped, vec(0, 0, 0));
-        }
+        // At its player's take-off spot, facing the wall.
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(rm.ped, vec(p.pos[0], p.pos[1], p.pos[2]), FALSE, FALSE, FALSE, -1.0f);
+        ENTITY::SET_ENTITY_VELOCITY(rm.ped, vec(0, 0, 0));
         ENTITY::SET_ENTITY_HEADING(rm.ped, p.heading);
-        rm.climbGiven = g_cfg.climbFollow != 2;
-        if (rm.climbGiven) TASK::TASK_CLIMB(rm.ped, FALSE);
-        else TASK::TASK_STAND_STILL(rm.ped, 100);
+        rm.climbGiven = false;
+        TASK::TASK_STAND_STILL(rm.ped, 100);
         rm.climbTook = -1;
-        clearTo(3, g_cfg.climbFollow == 2 ? "climbs: placed at take-off, TASK_CLIMB next" :
-                   g_cfg.climbFollow == 1 ? "climbs: TASK_CLIMB, put at its pose while it climbs" : "climbs: TASK_CLIMB");
+        clearTo(3, "climbs: placed at take-off, TASK_CLIMB next");
         return true;
     }
     rm.prevMotion = m;

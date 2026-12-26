@@ -785,7 +785,7 @@ void step(Ped me, uint64_t now) {
     if (!g_deathSaid) {
         g_deathSaid = true;
         logf("death: a dead player's copy falls and stays down; a copy dead here while its player lives "
-             "is made again after %u ms, after its player's respawn %d ms (respawn_ms); a living player's copy is kept at "
+             "is made again after %u ms, after its player's respawn %d ms; a living player's copy is kept at "
              "%d health at least", static_cast<unsigned>(kRespawnMs), g_cfg.respawnMs, combat::Config{}.floor);
     }
     uint64_t weapon = 0;
@@ -1038,7 +1038,7 @@ void burstStart(uint16_t id, Remote& rm, int count, uint32_t gapMs, const float 
 
 void burstShot(uint16_t id, Remote& rm, const float shootAt[3], uint64_t now) {
     if (!bulletWeapon(static_cast<Hash>(rm.weapon & 0xFFFFFFFFull))) return;
-    // Where its player aims now, as the copy's aim and facing have it (aim_extrap_ms ahead), else the SHOOT's point.
+    // Where its player aims now, as the copy's aim and facing have it (aimExtrapMs ahead), else the SHOOT's point.
     aim::Input ain;
     aim::inputFrom(arm::normalize(rm.weapon) != 0, rm.aiming, rm.aimAt, rm.aimAtWhen, rm.shotAt, rm.shotAtWhen, ain);
     const Vector3 c = ENTITY::GET_ENTITY_COORDS(rm.ped, FALSE);
