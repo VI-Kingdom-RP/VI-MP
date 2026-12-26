@@ -11116,7 +11116,8 @@ void tickBody() {
     default:
         break;
     }
-    if (pausemenu_rows::takeLeave() && !g_lost.dropped && g_myId >= 0) {
+    // Also F8's `disconnect`, which works before the server lets us in too.
+    if (pausemenu_rows::takeLeave() && !g_lost.dropped) {
         g_leftByChoice = true;
         g_lost.dropped = true;  // and stay out, as at the end of the countdown
         g_lost.lostSince = 0;

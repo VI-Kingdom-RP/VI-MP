@@ -66,16 +66,49 @@ int main() {
         check(log.size() == 0 && log.size(true) == 0, "clear clears both histories");
         check(find("console_log"), "client log command can complete");
         contoolbar::State menu;
-        menu.select(1);
-        menu.nextRow(-1);
-        check(std::string(menu.activate()) == "console_log toggle", "Debug menu toggles the client log");
+        menu.select(3);
+        while (std::string(menu.item(menu.row).label) != "Show client log") menu.nextRow(1);
+        check(std::string(menu.activate()) == "console_log toggle", "Tools menu toggles the client log");
     }
     check(saidLevel("error: boom") == ERR && saidLevel("[ERROR] no money") == ERR && saidLevel("Error") == ERR, "a script's errors");
     check(saidLevel("warning: slow") == WARN && saidLevel("[Warn] slow") == WARN, "a script's warnings");
     check(saidLevel("no error here") == INFO && saidLevel("errors: 0") == INFO && saidLevel("") == INFO, "a script's plain lines");
     check(saidLevel("^1no money^7") == ERR && saidLevel("^3slow") == WARN && saidLevel("^2error: x") == ERR && saidLevel("^5hello") == INFO,
           "a script's colour codes");
-    check(withoutColours("^1no^7 money ^x 2^") == "no money ^x 2^", "colour codes out");
+    {
+        std::vector<Colour> c;
+        check(takeColours("^1no^7 money ^x 2^", c) == "no money ^x 2^" && c.size() == 2 && c[0].at == 0 && c[0].code == '1' && c[1].at == 2 &&
+                  c[1].code == '7', "colour codes out, and where they were");
+        check(takeColours("a^1^2b", c) == "ab" && c.size() == 1 && c[0].code == '2', "the last of two codes counts");
+        // What is drawn: each run of a row with its code (0: the line's own colour).
+        Log log;
+        View v;
+        v.layout(9, 9, 1, [](uint32_t) { return 1.0f; });
+        auto runs = [&](size_t n) {
+            std::string out;
+            for (const View::Shown& s : v.shown(n)) {
+                const std::string& t = s.entry->rows[s.row].text;
+                for (size_t i = 0, next = 0; i < t.size(); i = next) {
+                    const char code = View::colourAt(s, i, next);
+                    out += std::string(1, code ? code : '-') + "(" + t.substr(i, next - i) + ")";
+                }
+                out += "|";
+            }
+            return out;
+        };
+        log.push("[a] ^2Dep\t^3$2 ^7for you", INFO);
+        v.sync(log);
+        check(runs(9) == "-([a] )2(Dep  )|2( )3($2 )7(for)|7(you)|", "colours go on over the rows");
+        log.clear();
+        log.push("> say ^1hi", TYPED, true);
+        v.sync(log);
+        check(runs(9) == "-(> say)|-(^1hi)|", "what was typed is shown as typed");
+        log.clear();
+        v.layout(200, 200, 1, [](uint32_t) { return 1.0f; });
+        log.push("^4me {\"a\":\"^1x\"} end", INFO);
+        v.sync(log);
+        check(runs(9) == "4(me {\"a\":\"x\"} end)|", "an object keeps the colour before it");
+    }
     check(levelOf("nui: [hud] unhandled rejection: x") == ERR && levelOf("nui: [hud] Uncaught x") == ERR, "a page's uncaught errors");
     {
         auto one = [](uint32_t) { return 1.0f; };
@@ -280,41 +313,71 @@ int main() {
     {
         using contoolbar::State;
         using contoolbar::Layout;
-        const Layout l(10, 10, 300, 20, 80, 180);
-        check(l.header(3).x == 235 && l.entry(3, 0).x == 130, "toolbar clamps tabs and dropdown at narrow width");
+        using contoolbar::menuCount;
+        const Layout l(10, 10, 1000, 20, 10);
+        check(l.header(0).x == 10 && l.header(1).x == 110 && l.header(1).w == 80, "each name takes its letters");
+        check(l.entry(1, 0).x == l.header(1).x && l.entry(1, 1).y == 50, "a menu opens under its name");
+        const Layout tight(10, 10, 110, 20, 10);
+        bool inside = tight.header(menuCount - 1).x + tight.header(menuCount - 1).w <= 120.5f;
+        for (int m = 0; m < menuCount; ++m) inside = inside && tight.entry(m, 0).x >= 10 && tight.entry(m, 0).x + tight.entry(m, 0).w <= 120.5f;
+        check(inside, "the bar and its menus fit a narrow window");
+        std::string names;
+        bool known = true, marks = true;
+        const std::vector<std::string> elsewhere = {"cl_drawfps", "cl_drawperf", "perfgraph", "netgraph", "debug", "prompt_debug", "ping"};
+        for (const contoolbar::Menu& m : contoolbar::menus) {
+            names += std::string(names.empty() ? "" : " ") + m.label;
+            for (int i = 0; i < m.count; ++i) {
+                if (!m.items[i].command) continue;
+                const std::string first = words(m.items[i].command)[0];
+                known = known && (find(first) || std::find(elsewhere.begin(), elsewhere.end(), first) != elsewhere.end());
+                marks = marks && !(m.items[i].check && contoolbar::unfinished(m.items[i].command));
+            }
+        }
+        check(names == "Overlays Launch Quit Tools Game", "FiveM's menus, in its order");
+        check(known && marks, "every menu command is one the console has");
+        check(contoolbar::unfinished("connect ") && !contoolbar::unfinished("ping") && !contoolbar::unfinished(nullptr), "commands to finish by typing");
         State toolbar;
-        toolbar.nextMenu(1);
-        check(toolbar.menu == 0 && !toolbar.activate() && toolbar.confirming && toolbar.row == 0,
-              "Quit first opens confirmation with Cancel selected");
+        toolbar.select(contoolbar::quitMenu);
+        check(!toolbar.activate() && toolbar.confirming && toolbar.row == 0, "Quit first opens confirmation with Cancel selected");
         check(!toolbar.activate() && toolbar.menu == -1, "Enter on the default Cancel never quits");
-        toolbar.nextMenu(1);
+        toolbar.select(contoolbar::quitMenu);
         toolbar.activate();
         toolbar.nextRow(1);
         const char* exit = toolbar.activate();
         check(exit && std::string(exit) == "quit" && toolbar.menu == -1, "Quit requires confirmed second action");
         toolbar.nextMenu(-1);
-        check(toolbar.menu == 3, "left wraps to Overlays");
+        check(toolbar.menu == menuCount - 1, "left wraps to the last menu");
         toolbar.nextMenu(1);
-        toolbar.nextMenu(1);
-        const char* inspect = toolbar.activate();
-        check(inspect && std::string(inspect) == "nui_devtools" && find(inspect),
-              "debug toolbar reuses typed DevTools command");
+        check(toolbar.menu == 0, "and right to the first");
         toolbar.reset();
-        toolbar.pointer(l, 90, 20, true, true);
-        toolbar.pointer(l, 90, 20, false, true);
+        const float x = l.header(3).x + 5, row0 = 35, row1 = 55;  // Tools
+        toolbar.pointer(l, x, 20, true, true);
+        toolbar.pointer(l, x, 20, false, true);
         check(toolbar.menu == -1, "mouse held before opening cannot activate");
-        toolbar.pointer(l, 90, 20, true, true);
-        toolbar.pointer(l, 90, 20, false, true);
-        check(toolbar.menu == 1 && toolbar.hit(l, 90, 32) == contoolbar::menuCount, "mouse opens Debug menu");
-        toolbar.pointer(l, 90, 32, true, true);
-        toolbar.pointer(l, 90, 32, true, false);
-        check(!toolbar.pointer(l, 90, 32, false, true) && toolbar.menu == 1, "foreground loss cancels pending click");
-        toolbar.pointer(l, 90, 32, true, true);
-        check(!toolbar.pointer(l, 90, 55, false, true) && toolbar.menu == 1, "drag to another action does not execute");
-        toolbar.pointer(l, 90, 32, true, true);
-        const char* clicked = toolbar.pointer(l, 90, 32, false, true);
+        toolbar.pointer(l, x, 20, true, true);
+        toolbar.pointer(l, x, 20, false, true);
+        check(toolbar.menu == 3 && toolbar.hit(l, x, row0) == menuCount, "mouse opens the Tools menu");
+        toolbar.pointer(l, x, row0, true, true);
+        toolbar.pointer(l, x, row0, true, false);
+        check(!toolbar.pointer(l, x, row0, false, true) && toolbar.menu == 3, "foreground loss cancels pending click");
+        toolbar.pointer(l, x, row0, true, true);
+        check(!toolbar.pointer(l, x, row1, false, true) && toolbar.menu == 3, "drag to another action does not execute");
+        toolbar.pointer(l, x, row0, true, true);
+        const char* clicked = toolbar.pointer(l, x, row0, false, true);
         check(clicked && std::string(clicked) == "nui_devtools", "same-entry click uses existing DevTools command");
-        check(find("open_log") && find("resmon"), "toolbar log and resource monitor are typed commands");
+        toolbar.select(3);
+        toolbar.pointer(l, x, row1, false, true);
+        check(toolbar.row == 1, "the row pointed at lights");
+        toolbar.nextRow(1);
+        toolbar.pointer(l, x, row1, false, true);
+        check(toolbar.row == 2, "a still pointer leaves the arrows alone");
+        toolbar.pointer(l, l.header(0).x + 5, 20, false, true);
+        check(toolbar.menu == 0, "with a menu open, pointing at another opens it");
+        toolbar.pointer(l, 900, 400, true, true);
+        check(toolbar.menu == -1, "a click outside closes it");
+        toolbar.pointer(l, 900, 400, false, true);
+        toolbar.pointer(l, x, 20, false, true);
+        check(toolbar.menu == -1, "with none open, pointing opens nothing");
         contoolbar::Pointer p;
         p.step(400, 300, true, 50, 50, 800, 600);
         check(p.x == 400 && p.y == 300, "the pointer opens where Windows' cursor is, without motion from before");

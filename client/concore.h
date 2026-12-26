@@ -66,12 +66,24 @@ inline Level saidLevel(const std::string& s) {
     return colour == '1' ? ERR : colour == '3' ? WARN : INFO;
 }
 
-inline std::string withoutColours(const std::string& s) {
+// Where a colour starts in a line's shown text: `code` '0' to '9', FiveM's ^0 to ^9.
+struct Colour {
+    size_t at = 0;
+    char code = '7';
+};
+
+// The text without its ^0 to ^9, and where each one was.
+inline std::string takeColours(const std::string& s, std::vector<Colour>& colours) {
+    colours.clear();
     if (s.find('^') == std::string::npos) return s;
     std::string out;
     for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '^' && i + 1 < s.size() && s[i + 1] >= '0' && s[i + 1] <= '9') ++i;
-        else out += s[i];
+        if (s[i] == '^' && i + 1 < s.size() && s[i + 1] >= '0' && s[i + 1] <= '9') {
+            if (!colours.empty() && colours.back().at == out.size()) colours.pop_back();
+            colours.push_back({out.size(), s[++i]});
+        } else {
+            out += s[i];
+        }
     }
     return out;
 }
@@ -191,6 +203,7 @@ inline size_t charAt(const std::string& s, size_t i, uint32_t& code) {
 struct TextRow {
     std::string text;
     bool more = false;
+    size_t at = 0;  // where it starts in the text it was cut from
     int node = -1;
     uint32_t depth = 0;
     size_t label = 0;
@@ -203,7 +216,7 @@ inline std::vector<TextRow> wrap(const std::string& s, float first, float rest, 
     size_t from = 0, space = std::string::npos, i = 0;
     float at = 0, atSpace = 0;
     bool more = false;
-    auto row = [&](size_t to) { out.push_back({s.substr(from, to - from), more}); };
+    auto row = [&](size_t to) { out.push_back({s.substr(from, to - from), more, from}); };
     while (i < s.size()) {
         uint32_t c = 0;
         const size_t n = charAt(s, i, c);
@@ -243,6 +256,7 @@ public:
         std::string low, stamp;
         std::vector<TextRow> rows;
         std::vector<Node> tree;
+        std::vector<Colour> colours;
         bool fits = true, read = false, open = false;
     };
     struct Shown {
@@ -256,10 +270,10 @@ public:
         for (Line& l : log.since(seen_, all)) {
             seen_ = l.seq;
             Entry e;
-            l.text = withoutColours(l.text);
             for (size_t t = l.text.find('\t'); t != std::string::npos; t = l.text.find('\t', t)) l.text.replace(t, 1, "    ");
             l.text.erase(std::remove(l.text.begin(), l.text.end(), '\r'), l.text.end());
             while (!l.text.empty() && l.text.back() == '\n') l.text.pop_back();
+            if (l.level != TYPED) l.text = takeColours(l.text, e.colours);  // what was typed is shown as typed
             e.low = lower(l.text);
             char b[16] = "";
             std::tm t{};
@@ -302,6 +316,26 @@ public:
         size_t n = 0;
         for (const Entry& e : entries_) n += e.fits;
         return n;
+    }
+
+    // The colour code at a row's byte `i`, 0 for none, and in `next` the byte where it may change. An object is shown
+    // shortened, so what follows its start in the line keeps the colour it had there.
+    static char colourAt(const Shown& s, size_t i, size_t& next) {
+        const Entry& e = *s.entry;
+        const TextRow& r = e.rows[s.row];
+        next = r.text.size();
+        if (r.node >= 0) return 0;
+        const size_t limit = e.tree.empty() ? std::string::npos : e.tree[0].at;
+        char code = 0;
+        for (const Colour& c : e.colours) {
+            if (c.at > limit) break;
+            if (c.at > r.at + i) {
+                next = std::min(next, c.at - r.at);
+                break;
+            }
+            code = c.code;
+        }
+        return code;
     }
 
     void scroll(int by) { scroll_ = std::max(0, scroll_ + by); }
@@ -511,6 +545,11 @@ inline const std::vector<Spec>& specs() {
         {"nui_profile", "", "records or stops a 15-second native NUI timing trace", BUILTIN},
         {"settings", "", "the settings you can change here and their values", BUILTIN},
         {"cmdlist", "", "every command: the console's, the chat's, the resources' and the server's", BUILTIN},
+        {"connect", "<address[:port]>", "restarts the game on that server (port 7788 if none is given)", BUILTIN},
+        {"disconnect", "", "leaves the server and stays in the game", BUILTIN},
+        {"bind", "[<mapper> <key> <command>]", "runs a command with a key: bind keyboard F3 \"me waves\"; alone: the binds", BUILTIN},
+        {"unbind", "<mapper> <key>", "takes away what bind gave a key", BUILTIN},
+        {"exec", "<file.cfg>", "runs the commands of a file of the vimp-console folder", BUILTIN},
         {"say", "<text>", "a chat line, or a server command with /", BUILTIN},
         {"quit", "", "closes the game", BUILTIN},
         {"ents", "", "the remote players and cars, and marks over them", TEST},
