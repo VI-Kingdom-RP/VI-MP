@@ -558,7 +558,7 @@
   "mac.play_unavailable": "Non disponibile",
   "mac.play_busy": "È già in corso una sessione di gioco.",
   "mac.play_vodka": "Gioca con {runtime}",
-  "mac.arcade_preview": "Su Apple Silicon puoi provare in anteprima l’avvio con {runtime}. Premi «Gioca» su un server pubblico senza password.",
+  "mac.arcade_preview": "Su Apple Silicon puoi provare in anteprima l’avvio con {runtime}.",
   "mac.upscale_hint": "La modifica vale dal prossimo avvio. La generazione dei fotogrammi resta disattivata.",
   "mac.native_render": "Rendering del gioco (senza MetalFX)",
   "mac.upscale": "Upscaling",
