@@ -303,6 +303,13 @@ fn config(mut a: impl Iterator<Item = String>, check: bool, log: &dyn Fn(&str)) 
                         }
                     }
                 }
+                // vimp_game_files: what happens to a player whose game files are not taken (integrity.rs).
+                if let Some(v) = cfg.var("vimp_game_files").filter(|s| !s.trim().is_empty()) {
+                    match vimp_server::integrity::parse_action(&v) {
+                        Some(refuse) => c.integrity.refuse = refuse,
+                        None => log(&format!("server.cfg: vimp_game_files {v} is not log or refuse: keeping log")),
+                    }
+                }
                 // vimp_allowed_files / vimp_blocked_files: game files by SHA-256 or name (integrity.rs).
                 for (key, slot) in [("vimp_allowed_files", &mut c.integrity.allowed), ("vimp_blocked_files", &mut c.integrity.blocked)] {
                     if let Some(v) = cfg.var(key) {
@@ -1212,9 +1219,10 @@ fn main() {
         vimp_server::integrity::Lookups::new(&base)
     };
     log(&format!(
-        "integrity: players' games report their program files; only VI:MP's own in mods, nothing unsigned from outside the game's folder ({} allowed, {} blocked by server.cfg)",
+        "integrity: players' games report their program files; only VI:MP's own in mods, nothing unsigned from outside the game's folder ({} allowed, {} blocked by server.cfg); {}",
         cfg.integrity.allowed.len(),
-        cfg.integrity.blocked.len()
+        cfg.integrity.blocked.len(),
+        if cfg.integrity.refuse { "a player whose game has others is put out" } else { "others are only written here (vimp_game_files log)" }
     ));
     // vimp_client_logs: the players' log files, beside server.cfg unless the path is absolute.
     let mut client_logs = cfg.client_logs.then(|| {

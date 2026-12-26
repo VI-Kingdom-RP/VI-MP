@@ -5792,14 +5792,17 @@ impl Remote {
     }
 }
 
-/// What the server did about a game it does not take. For now it puts nobody out (`integrity::PUTS_OUT`): the
-/// player stays and the log says what would be refused. When it puts players out again, the text they read.
+/// A server with vimp_game_files "refuse".
+fn refusing() -> Config {
+    let mut cfg = Config::default();
+    cfg.integrity.refuse = true;
+    cfg
+}
+
+/// What a server that puts nobody out (the default) says of a game it does not take: the player stays and the log
+/// says what would be refused.
 fn not_taken(r: &Remote) -> Option<String> {
-    if vimp_server::integrity::PUTS_OUT {
-        assert!(r.cl.refused.is_none() || r.core.player_names().is_empty());
-        return r.cl.refused.clone();
-    }
-    assert!(r.cl.refused.is_none(), "nobody is put out for now: {:?}", r.cl.refused);
+    assert!(r.cl.refused.is_none(), "nobody is put out unless the owner says so: {:?}", r.cl.refused);
     assert_eq!(r.core.player_names().len(), 1, "the player stays");
     r.core.log.iter().rev().find(|l| l.contains("integrity: Ana") && l.contains("would be refused")).cloned()
 }
@@ -5817,7 +5820,7 @@ fn game_files(extra: &[(u8, u8, &str)]) -> Vec<vimp_proto::blob::IntegrityFile> 
 }
 
 #[test]
-fn a_clean_game_stays_and_one_with_a_trainer_is_put_out() {
+fn a_clean_game_is_ok_and_one_with_a_trainer_is_named_in_the_log() {
     use vimp_proto::blob::{FILE_LOADED, PLACE_MODS};
     let mut r = Remote::new(Config::default(), [203, 0, 113, 5]);
     r.report(&game_files(&[]));
@@ -5869,8 +5872,60 @@ fn a_game_on_larp_or_vodka_stays_with_the_client_of_0_3_3_and_with_one_that_know
     assert!(not_taken(&r).is_some_and(|s| s.contains("inject.dll")), "{:?}", r.core.log);
 }
 
+/// vimp_game_files "refuse": the owner's choice to put them out.
 #[test]
-fn a_changed_client_is_put_out_unless_server_cfg_allows_it() {
+fn a_server_that_refuses_puts_out_a_trainer_a_changed_client_and_a_silent_game() {
+    use vimp_proto::blob::{FILE_LOADED, PLACE_MODS};
+    let late = vimp_server::integrity::REPORT_MS;
+    let out = |r: &Remote, why: &str| {
+        assert!(r.cl.refused.as_ref().is_some_and(|t| t.contains(why)), "{why}: {:?} {:?}", r.cl.refused, r.core.log);
+        assert!(r.core.player_names().is_empty());
+    };
+    // A clean game stays, until a trainer is loaded in the middle of the session.
+    let mut r = Remote::new(refusing(), [203, 0, 113, 5]);
+    r.report(&game_files(&[]));
+    r.release(1);
+    r.run(late + 5_000);
+    assert!(r.cl.refused.is_none() && r.core.player_names().len() == 1, "{:?}", r.cl.refused);
+    r.cl.send_blob(vimp_proto::blob::KIND_INTEGRITY, &vimp_proto::blob::integrity(&game_files(&[(PLACE_MODS, FILE_LOADED, "trainer.asi")])));
+    r.run(300);
+    out(&r, "mods\\trainer.asi");
+    // A vimp.asi that is not the release's.
+    let mut r = Remote::new(refusing(), [203, 0, 113, 5]);
+    r.report(&game_files(&[]));
+    r.release(2);
+    out(&r, "vimp.asi");
+    // No report; the server's own machine is not put out for it.
+    let mut r = Remote::new(refusing(), [203, 0, 113, 5]);
+    r.run(late + 5_000);
+    out(&r, "no report");
+    let mut r = Remote::new(refusing(), [127, 0, 0, 1]);
+    r.run(late + 5_000);
+    assert!(r.cl.refused.is_none() && r.core.log.iter().any(|l| l.contains("own machine")), "{:?}", r.core.log);
+}
+
+/// While the release cannot be looked up the client's own files go unchecked, and they are checked once it can.
+#[test]
+fn a_game_let_in_while_its_release_was_unknown_is_judged_again() {
+    use vimp_server::integrity::{hex, parse_sums, Official, UNKNOWN_MS};
+    let mut r = Remote::new(refusing(), [203, 0, 113, 5]);
+    r.report(&game_files(&[]));
+    for _ in 0..2 {
+        let wants = r.core.take_integrity_wants();
+        assert_eq!(wants.len(), 1, "asked, and asked again later");
+        r.core.set_official(&wants[0], Official::Unknown("no network".into()));
+        r.run(UNKNOWN_MS + 1_000);
+        assert!(r.cl.refused.is_none(), "{:?}", r.cl.refused);
+    }
+    assert_eq!(r.core.log.iter().filter(|l| l.contains("could not be looked up: ")).count(), 1, "said once: {:?}", r.core.log);
+    let wants = r.core.take_integrity_wants();
+    r.core.set_official(&wants[0], parse_sums(&format!("{}  vimp.asi\n", hex(&[2; 32]))).unwrap());
+    r.run(300);
+    assert!(r.cl.refused.as_ref().is_some_and(|t| t.contains("vimp.asi")), "{:?}", r.core.log);
+}
+
+#[test]
+fn a_changed_client_is_not_taken_unless_server_cfg_allows_it() {
     let mut r = Remote::new(Config::default(), [203, 0, 113, 5]);
     r.report(&game_files(&[]));
     r.release(2); // the release's files have another hash than this game's
@@ -5886,7 +5941,7 @@ fn a_changed_client_is_put_out_unless_server_cfg_allows_it() {
 }
 
 #[test]
-fn a_game_that_never_reports_is_put_out_but_not_on_the_server_s_own_machine() {
+fn a_game_that_never_reports_is_named_in_the_log() {
     let mut r = Remote::new(Config::default(), [203, 0, 113, 5]);
     r.run(vimp_server::integrity::REPORT_MS - 5_000);
     assert!(r.cl.refused.is_none());

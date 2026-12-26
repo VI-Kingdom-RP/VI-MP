@@ -31,6 +31,7 @@ constexpr uint8_t kSigned = 1 << 0, kUnread = 1 << 1, kLoaded = 1 << 2;  // FILE
 constexpr uint8_t kCapLayer = 1 << 0;                                    // INTEGRITY_LAYER, in our HELLO_INTEGRITY
 constexpr size_t kMaxFiles = 512, kMaxName = 64;                         // MAX_INTEGRITY_*
 constexpr uint64_t kEveryMs = 30000;
+constexpr uint32_t kGameImageBytes = 64u << 20;                          // the game is far bigger (host/core.cpp, findGameImage)
 
 struct File {
     uint8_t place = 0;
@@ -77,12 +78,15 @@ private:
     uint64_t total_ = 0;
 };
 
-// ASCII lower case and backslashes: enough to compare Windows paths (other letters are compared as they are).
+// ASCII lower case, backslashes, and no `\\?\` in front (a layer that loads a DLL by its canonical path gets it so):
+// enough to compare Windows paths (other letters are compared as they are).
 inline std::string normPath(std::string s) {
     for (char& c : s) {
         if (c == '/') c = '\\';
         else if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     }
+    if (s.compare(0, 8, "\\\\?\\unc\\") == 0) s.erase(2, 6);  // \\?\unc\server\share -> \\server\share
+    else if (s.compare(0, 4, "\\\\?\\") == 0) s.erase(0, 4);
     return s;
 }
 
@@ -136,11 +140,20 @@ inline std::vector<std::string> layerDirs(const std::string& exeDir, Env&& env) 
         if (d.size() > 3 && d.find('\\') != d.size() - 1 && std::find(dirs.begin(), dirs.end(), d) == dirs.end()) dirs.push_back(std::move(d));
     };
     add(layerRoot(normDir(exeDir)));
-    for (const char* var : {"LARP_CACHE_DIR", "VICTORY_CACHE_DIR", "BOGDY_CACHE_DIR", "DARNER_CACHE_DIR"}) add(env(var));
+    for (const char* var : {"LARP_CACHE_DIR", "VICTORY_CACHE_DIR", "SUSPECT_CACHE_DIR", "BOGDY_CACHE_DIR", "DARNER_CACHE_DIR"}) add(env(var));
     const std::string local = normDir(env("LOCALAPPDATA"));
     if (!local.empty())
         for (const char* sub : {"larp\\cache", "victory\\cache", "darner\\cache", "bogdy\\cache", "victorybogdy\\bogdy-cache"}) add(local + sub);
     return dirs;
+}
+
+// Whether this is the name of a game image a layer prepared (`larp-image-<hash>.dll`, `victory-image-...`): the
+// folder it was loaded from is the layer's, wherever that fork keeps its cache. `name`: normalised.
+inline bool gameImage(const std::string& name) {
+    size_t at = name.find("-image-");
+    if (at == 0 || at == std::string::npos || name.size() < 5 || name.compare(name.size() - 4, 4, ".dll") != 0) return false;
+    const std::string hash = name.substr(at + 7, name.size() - 4 - (at + 7));
+    return hash.size() >= 8 && hash.find_first_not_of("0123456789abcdef") == std::string::npos;
 }
 
 // Where a loaded module is (all arguments normalised; the folders by normDir). 0: Windows' own, not reported.
@@ -286,7 +299,7 @@ public:
         UINT w = GetWindowsDirectoryW(buf, static_cast<UINT>(std::size(buf)));
         if (w > 0 && w < std::size(buf)) winDir.assign(buf, w);
         const std::string mods = normDir(utf8(lowerW(modsDir))), win = normDir(utf8(lowerW(winDir)));
-        const std::vector<std::string> layer = layerDirs(utf8(lowerW(gameDir)), [](const char* var) {
+        std::vector<std::string> layer = layerDirs(utf8(lowerW(gameDir)), [](const char* var) {
             wchar_t name[64], value[MAX_PATH * 2];
             size_t len = 0;
             for (; var[len] && len + 1 < std::size(name); ++len) name[len] = static_cast<wchar_t>(var[len]);
@@ -306,6 +319,15 @@ public:
         }
         if (snap != INVALID_HANDLE_VALUE) {
             MODULEENTRY32W me{};
+            me.dwSize = sizeof me;
+            // The game itself, loaded as a DLL: its folder is the layer's.
+            for (BOOL ok = Module32FirstW(snap, &me); ok; ok = Module32NextW(snap, &me)) {
+                if (me.modBaseSize < kGameImageBytes || !gameImage(normPath(utf8(lowerW(me.szModule))))) continue;
+                std::string path = normPath(utf8(lowerW(me.szExePath)));
+                std::string dir = path.substr(0, path.size() - baseName(path).size());
+                if (dir.size() > 3) layer.push_back(dir);  // a folder, not a drive
+            }
+            me = {};
             me.dwSize = sizeof me;
             for (BOOL ok = Module32FirstW(snap, &me); ok; ok = Module32NextW(snap, &me)) {
                 std::wstring path = me.szExePath;

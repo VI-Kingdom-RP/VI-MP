@@ -807,21 +807,25 @@ It is always on; an older client or server takes no part.
   game images they prepare and load as unsigned DLLs (`larp-image-<hash>.dll`). A client that places files so says
   LAYER in its HELLO_INTEGRITY. The client of 0.3.3 does not: its place 2 is only the folder of the layer's
   program, so the layer's other files come as place 3, and the server of 0.3.3 put every player out for them.
-- The server takes: `vimp.asi`, `xinput1_4.dll` and, from clients up to 0.3.x, `ViceHook.dll` whose SHA-256 is the one of the release the
-  client's HELLO names (that release's `SHA256SUMS.txt` on GitHub, asked once and kept 30 minutes; or
-  `client-hashes/<version>.txt` beside server.cfg; or the `client.sha256` of the release folder the server runs
-  from, for its own version); the modules of the layer's own folders; signed modules from elsewhere; and whatever
-  `vimp_allowed_files` names (a SHA-256 or a file name). It refuses: any other program in mods, an unsigned module
-  from outside the layer's folders (only from a client that said LAYER; from another one it is written to the log
-  and not judged), a client file of a version that is no published release, a report without a
-  loaded `mods\vimp.asi`, a report it cannot read, and whatever `vimp_blocked_files` names. When the release cannot
-  be looked up (no network), the client's own files go unchecked and the rest is still checked.
-- **For now nobody is put out** (`PUTS_OUT` in `server/src/integrity.rs`): the server writes
-  `integrity: <player> would be refused: ...` to its log, once for each different list, and the player stays. What
-  follows is what it does when it puts players out.
-- A refused player is put out with REFUSE (see "Putting players out"); the text names the files. A client that
-  says this server's version or a newer one and has sent no report 120 s after it joined is put out too. An older
-  client, which a server lets in only when `vimp_min_client_version` was lowered, cannot report and is not asked.
+- The server takes: every file whose SHA-256 is one of the program files of the release the client's HELLO names,
+  whatever its name and place (that release's `SHA256SUMS.txt`, asked once of GitHub, or of updates.vimp.app when
+  GitHub does not have it, and kept 30 minutes; or `client-hashes/<version>.txt` beside server.cfg; for the server's
+  own version, the `client.sha256` of the release folder it runs from is added); the modules of the layer's own
+  folders; signed modules from elsewhere; and whatever `vimp_allowed_files` names (a SHA-256 or a file name). It does
+  not take: a file in mods or the layer's folders under the name of a client file (an `.asi` or `.dll` at the root of
+  the release's zip, or the loader) that is not the release's, any other program in mods, an `.asi` loaded from the
+  layer's folders, an unsigned module from outside them (only from a client that said LAYER; from another one it is
+  written to the log and not judged), a client file of a version that is no published release, a report without the
+  client itself loaded (`vimp.asi` or `vimp.dll`), a report it cannot read, and whatever `vimp_blocked_files` names.
+  When the release cannot be looked up (no network), the client's own files go unchecked, the rest is still checked,
+  and the player is judged again once it can.
+- What follows is the owner's choice, `vimp_game_files` in server.cfg. `log` (the default): the server writes
+  `integrity: <player> would be refused: ...` to its log, once for each different list, and the player stays.
+  `refuse`: the player is put out.
+- A refused player is put out with REFUSE (see "Putting players out"); the text names the files. With
+  `refuse`, a client that has sent no report 120 s after it joined is put out too, whatever version it says. With
+  `log`, such a client is named in the log only when it says this server's version or a newer one: an older one,
+  let in only when `vimp_min_client_version` was lowered, may be from before the check.
 - A player whose address is the server's own machine (loopback) is never put out for its files: the log says what
   would have been refused.
 - The report is the client's word. It finds a trainer dropped in mods, a changed `vimp.asi` and a DLL injected into
