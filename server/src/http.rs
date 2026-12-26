@@ -37,6 +37,10 @@ pub struct Info {
     /// vimp_min_client_version: the oldest game let in ("minClient"), None when any is. `vimp play` reads it to
     /// say so before it opens the game.
     pub min_client: Option<String>,
+    /// vimp_allow_mods and vimp_allowed_files ("allowMods", "allowedFiles"): `vimp play` leaves in the player's mods
+    /// folder what the server takes, and sets the rest aside.
+    pub allow_mods: bool,
+    pub allowed_files: Vec<String>,
     pub max: usize,
     /// The server's name (sv_hostname, `set` or `sets`), for the loading screen.
     pub hostname: String,
@@ -222,10 +226,13 @@ impl Info {
                 let icon = self.banner.as_ref().map(|i| format!("\"bannerVersion\":\"{}\",", i.version)).unwrap_or_default()
                     + &self.icon.as_ref().map(|i| format!("\"iconVersion\":\"{}\",", i.version)).unwrap_or_default();
                 let min = self.min_client.as_ref().map(|v| format!("\"minClient\":{},", esc(v))).unwrap_or_default();
+                let mods = if self.allow_mods { "\"allowMods\":true," } else { "" };
+                let allowed: Vec<String> = self.allowed_files.iter().map(|f| esc(f)).collect();
+                let allowed = if allowed.is_empty() { String::new() } else { format!("\"allowedFiles\":[{}],", allowed.join(",")) };
                 let fallback = if self.chat_fallback { "\"commandFallback\":true," } else { "" };
                 // FXServer's fields, then VI:MP's chat: the clients' /help lists these commands and sends them here.
                 Some(format!(
-                    "{{\"enhancedHostSupport\":false,{icon}{min}\"resources\":[{}],\"server\":{},\"vars\":{{{}}},\"version\":0,\"vimpChat\":{{{fallback}\"commands\":[{}]}}}}",
+                    "{{\"enhancedHostSupport\":false,{icon}{min}{mods}{allowed}\"resources\":[{}],\"server\":{},\"vars\":{{{}}},\"version\":0,\"vimpChat\":{{{fallback}\"commands\":[{}]}}}}",
                     res.join(","),
                     esc(&format!("VI:MP {}", self.version)),
                     vars.join(","),
@@ -1031,6 +1038,8 @@ mod tests {
         assert!(fallback.respond("/info.json").unwrap().contains(r#""vimpChat":{"commandFallback":true,"commands":["passive""#));
         let min = Info { min_client: Some("0.4.0".into()), ..i.clone() };
         assert!(min.respond("/info.json").unwrap().contains(r#","minClient":"0.4.0","resources":"#));
+        let mods = Info { allow_mods: true, allowed_files: vec!["mymenu.asi".into(), "ab".repeat(32)], ..i.clone() };
+        assert!(mods.respond("/info.json").unwrap().contains(&format!(r#","allowMods":true,"allowedFiles":["mymenu.asi","{}"],"resources":"#, "ab".repeat(32))));
         assert_eq!(
             i.respond("/players.json?x=1").unwrap(),
             r#"[{"endpoint":"127.0.0.1","id":1,"identifiers":["vimp:Ana"],"name":"Ana","ping":42},{"endpoint":"127.0.0.1","id":2,"identifiers":["vimp:Eva \"the boss\""],"name":"Eva \"the boss\"","ping":0}]"#

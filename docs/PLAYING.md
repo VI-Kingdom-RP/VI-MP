@@ -140,6 +140,7 @@ not set them. Intro movies are always skipped (the game's own `-skipToIIS`). The
 after (larp or VODKA opened on their own load it offline: F2 lists the servers). VI:MP plays
 alone: any other mod, trainer or folder in `mods` waits in `mods.vimp-saved`, beside it, while the game runs, and a
 small `vimp mods-guard` puts it back when the game closes (after a crash, the launcher does the next time it opens).
+What the server allows stays in `mods` (docs/HOSTING.md, "Modified games").
 With other mods there the client leaves `mods` after the game too, so a game opened without VI:MP has only yours. If
 you update a mod while you play, the new one stays and the old one is kept in `mods.vimp-saved`. `vimp.ini`, your
 in-game settings, stays. `vimp play --after-pid N` first waits for that process to close (what F2 > Servers uses).

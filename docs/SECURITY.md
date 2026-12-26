@@ -40,9 +40,11 @@ Every program VI:MP starts is one of these, started with ordinary user rights.
   (install once), so the layer opened from its own launcher loads VI:MP too: offline, it opens no connection and
   changes nothing in the game until you pick a server in F2 (`client/lobby.h`). `vimp remove` takes it out. While a
   game started by VI:MP runs, everything else in `mods` (other mods, trainers, another multiplayer's client, folders)
-  waits in `mods.vimp-saved` beside it: renamed, never copied, and put back afterwards. With other mods
-  there, `vimp.asi` too is there only while that game runs. In a custom layer's folder that is not called `mods` only
-  known multiplayer clients are set aside, as `<name>.vimp-saved`. This is not an anti-cheat: a game opened from the
+  waits in `mods.vimp-saved` beside it: renamed, never copied, and put back afterwards. What the server says it
+  allows stays (`allowMods`, `allowedFiles` in its `/info.json`): those are the player's own files, so a server cannot
+  bring any in this way. With other mods there, `vimp.asi` too is there only while that game runs. In a custom layer's
+  folder that is not called `mods` only known multiplayer clients are set aside, as `<name>.vimp-saved`. This is not an
+  anti-cheat: a game opened from the
   layer's own launcher loads whatever is in `mods`, and code can get into a game in other ways,
   `vimp.ini` there once (your in-game settings; never replaced; `nui_host` in it says where `vimp.exe` is), and for a layer with no mods loader of its own,
   VI:MP's loader as `xinput1_4.dll` beside the layer's program. A foreign `xinput1_4.dll` is never overwritten:

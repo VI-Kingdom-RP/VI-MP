@@ -1446,6 +1446,8 @@ fn main() {
             h.poll(|| vimp_server::http::Info {
                 version: env!("CARGO_PKG_VERSION").to_string(),
                 min_client: core.cfg.min_client.clone(),
+                allow_mods: core.cfg.integrity.allow_mods,
+                allowed_files: core.cfg.integrity.announced(),
                 max,
                 hostname: core.cfg.name.clone(),
                 players: core.player_ids().into_iter().map(|id| (id, core.player_shown_name(id).unwrap_or("").to_string(), core.player_ping(id))).collect(),
