@@ -10106,6 +10106,7 @@ std::vector<Entity> entityPool(int type) {
 }
 
 #include "crimesync.h"
+#include "playerorders.h"
 #include "gameeventsync.h"
 #include "polishsync.h"
 #include "passenger.h"
@@ -10187,6 +10188,7 @@ void netDisconnect(uint64_t now) {
     pedactivity::reset();
     trafficsync::reset();
     crimesync::reset();
+    playerorders::reset(pedread::local_ped());
     polishsync::reset();
     tuningsync::reset();
     deformationsync::reset();
@@ -10771,6 +10773,7 @@ void tickBody() {
         pedactivity::reset();
         trafficsync::reset();
         crimesync::reset();
+        playerorders::reset(pedread::local_ped());
         polishsync::reset();
         tuningsync::reset();
         deformationsync::reset();
@@ -11104,6 +11107,8 @@ void tickBody() {
     trafficsync::step(me, now);
     g_step = "crimesync";
     crimesync::step(me, now);
+    g_step = "playerorders";
+    playerorders::step(me, now);
     g_step = "polishsync";
     polishsync::step(me, now);
     // S34: F4 test scoreboard summary (logs a compact live snapshot of all sync subsystems when pressed).
@@ -11390,6 +11395,7 @@ void scriptMain() {
         env.deletePed = deleteScriptPed;
         env.pedTakesOrders = scriptPedTakesOrders;
         env.takesHealth = scriptTakesHealth;
+        env.playerOrder = playerorders::onEvent;
         env.playPedAnim = scriptPedAnim;
         env.startEffect = effectsync::script;
         env.effectsResourceStopped = effectsync::resourceStopped;

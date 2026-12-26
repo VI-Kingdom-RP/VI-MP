@@ -99,7 +99,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | V9 | The driver gets out and the car rolls on | Done | | 100 |
 | V10 | A car left parked | Done | A parked car whose pose is tilted as on its driver's slope now rests on our ground (only its heading is set): it rocked and crept forward in the 19-12 synctest, not yet checked in the game | 95 |
 | V11 | The owner leaves the server while driving | Done | | 100 |
-| V12 | Two players in a car, the driver with lag | Partial | To be checked | 50 |
+| V12 | Two players in a car, the driver with lag | Partial | With bots, every second player at 300 to 500 ms of ping and 5 % loss, the rest at about 65 ms: whoever rides or shoots from another's car stays with it (car, carride, gunner and driveby lanes). Not yet checked in the game | 60 |
 | V13 | Towing, hooking and unhooking a trailer, or a car on a tow truck's hook | Partial | A trailer is shared by who drives the truck, goes with it in every game, and passes to whoever takes the wheel next, hooked on (#571). A car on a tow truck's hook goes the same way since the node says how it is held: its copy hangs at its pose, nose up, also at a standstill. In the game with a bot (24 December): our own trailer and hooked car stay on at 6 m/s, a bot's copy shakes 0.2 cm, and taking its wheel hooks the car on again in 0.1 s. Of 61 models tried only `crane` has a hook; `towtruck` has none the natives find. Not tested with two players | 65 |
 | V14 | Pushing a stopped car by hand or with another car | Untested | A car no one drives goes to the player whose ped or car pushes it (blob PUSH, after a 3 s hold between hand-overs; #337), so it moves in their game and the others see it pushed. Not yet checked in the game | 65 |
 
@@ -216,7 +216,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | ID | Situation | State | Notes | % |
 |---|---|---|---|---|
 | I1 | Greeting, high five, handshake (paired animations) | Missing | | 0 |
-| I2 | Giving an item or money | Missing | Scripts can | 0 |
+| I2 | Giving an item or money | Partial | Scripts do it: a server script gives a player a weapon and takes it back (`GiveWeaponToPed`, `RemoveWeaponFromPed`), and keeps the money or the items itself. Checked with tests, not yet in the game. There is no gesture of handing something over | 30 |
 | I3 | Getting into the same car | Done | | 100 |
 | I4 | Carrying or dragging another player | Partial | Carrying works for bodies. A player a script attaches to another player, a person or a vehicle (carried on a shoulder, led along, hidden in a trunk) is attached to the same one in every game, the same way, and plays what the script plays on them; before, the others drew them from their poses, behind who carried them. Checked on a simulated network and with bots, not yet in the game. A player who dies while carried lies where they fell | 40 |
 | I5 | Spectating a player | Partial | A server script says who watches whom (`VimpSpectate`, #573): the server sends the watcher what is around that player, however far, at full rate. Measured on a simulated network; not yet checked in the game. The camera is left to scripts, and there is no resource for it yet | 50 |
@@ -247,6 +247,6 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | Q5 | A spike: 1–3 s with nothing | Untested | A player stops in 150 ms; a car carries on briefly, brakes, then is eased back | 80 |
 | Q6 | The sender's frame rate drops (20 fps) | Partial | A game under 30 fps sends one pose a frame, and its frames are not even. Its copy was drawn as far behind as its median gap needs, 100 ms at most, so at each longer gap it ran past its newest pose and was pulled back (in players' logs of 22-12, a quarter of the reports of the slowest senders). It now fits 8 in 10 gaps, up to 250 ms; in simulation a sender at 6 fps goes from 24 % of frames past its newest pose to none, and one at 60 fps is drawn where it was. The drawn delay is 5 to 30 ms more at 15 to 35 fps, up to 90 ms at 6. In the game a bot sprinting at 8 fps had 0 % of frames past its newest pose, 205 ms behind (24-12); not yet with a real slow game | 90 |
 | Q7 | The receiver's frame rate drops | Done | | 100 |
-| Q8 | Two players in a car with very different pings | Partial | | 50 |
+| Q8 | Two players in a car with very different pings | Partial | As V12: measured with bots, not yet checked in the game | 60 |
 | Q9 | Many players (32–64) and NPCs in one place | Done | Farther players are sent less often. The delay each player is drawn at follows how late their poses come also past the 32nd of a snapshot; before, those were drawn at the shortest delay. Seen in the game (24-12) with 40 bots sending 8 times a second, all near: every one drawn about 220 ms behind, and without a pose to show in under 2 % of the frames. Not yet with 40 real players, nor with shared people and traffic around | 90 |
 | Q10 | An older client or server | Done | Older clients and servers keep working (AGENTS.md) | 100 |

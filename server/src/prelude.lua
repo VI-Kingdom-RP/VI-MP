@@ -884,6 +884,90 @@ if IS_SERVER then
 		if not duration or duration < 1 or duration > 60000 then return false, 'ms must be from 1 to 60000' end
 		return host.allow_teleport(id, duration)
 	end
+	-- What only the player's own game can do with its player: the server tells it (client/playerorder.h). `ped` is the
+	-- player's (GetPlayerPed(id)), which is the player's id here. Each answers true once told, or false and why; a client
+	-- older than this does nothing. Where the player is (GetEntityCoords) changes once their game has moved them.
+	local function order(ped, format, ...)
+		local id = math.tointeger(tonumber(ped) or 0)
+		if not id or not host.player_name(id) then return false, 'not a connected player' end
+		host.trigger_client('__vimp_internal:player', tostring(id), msgpack.pack_args(string.pack(format, ...)))
+		return true
+	end
+	local function finite(n)
+		n = tonumber(n)
+		return n and n == n and math.abs(n) < math.huge and n + 0.0 or nil
+	end
+	-- A vehicle is moved by the game that runs it: its owner's. Whoever sits in it moves with it.
+	local function car_owner(ent)
+		local net = math.tointeger(tonumber(ent) or 0)
+		if not net or GetEntityType(net) ~= 2 then return nil end
+		return net, NetworkGetEntityOwner(net)
+	end
+	-- x, y, z or a vector3, as SetEntityCoords takes them in a client script; its other arguments are not used. The
+	-- server's own check of how fast players move lets this one pass.
+	function SetEntityCoords(ped, x, y, z)
+		if type(x) ~= 'number' and type(x) ~= 'string' and x ~= nil then x, y, z = x.x, x.y, x.z end
+		x, y, z = finite(x), finite(y), finite(z)
+		if not (x and y and z) then return false, 'not a place' end
+		if math.max(math.abs(x), math.abs(y), math.abs(z)) > 20000.0 then return false, 'off the map' end
+		local car, owner = car_owner(ped)
+		if car then
+			if owner < 1 then return false, 'no player\'s game runs this vehicle now' end
+			local told, no = order(owner, '<BI2fff', 5, car, x, y, z)
+			if told then
+				for seat = -1, 14 do
+					local id = GetPedInVehicleSeat(car, seat)
+					if IsPedAPlayer(id) then host.allow_teleport(id, 5000) end
+				end
+			end
+			return told, no
+		end
+		local ok, why = order(ped, '<Bfff', 1, x, y, z)
+		if ok then host.allow_teleport(math.tointeger(tonumber(ped)), 5000) end
+		return ok, why
+	end
+	function SetEntityHeading(ped, heading)
+		heading = finite(heading)
+		if not heading then return false, 'not a heading' end
+		local car, owner = car_owner(ped)
+		if car then
+			if owner < 1 then return false, 'no player\'s game runs this vehicle now' end
+			return order(owner, '<BI2f', 6, car, heading)
+		end
+		return order(ped, '<Bf', 2, heading)
+	end
+	function FreezeEntityPosition(ped, on) return order(ped, '<BB', 3, (on and on ~= 0) and 1 or 0) end
+	-- 0 to 5 stars. The third argument of FiveM's (disableNextLaw) is not used.
+	function SetPlayerWantedLevel(player, level)
+		level = math.tointeger(finite(level) and math.floor(level))
+		if not level or level < 0 or level > 5 then return false, 'level must be from 0 to 5' end
+		return order(player, '<BB', 4, level)
+	end
+	function ClearPlayerWantedLevel(player) return order(player, '<BB', 4, 0) end
+	-- `weapon` as in a client script: a WEAPONSPEC_* name or its hash. Given or taken as soon as the player has an
+	-- inventory, so it can be asked as they join. FiveM's last two arguments (isHidden, forceInHand) are not used.
+	local function weapon_hash(weapon)
+		if type(weapon) == 'string' and not tonumber(weapon) then return host.joaat(weapon) & 0xffffffff end
+		local n = math.tointeger(finite(weapon))
+		return n and n & 0xffffffff or 0
+	end
+	function GiveWeaponToPed(ped, weapon, ammo)
+		weapon = weapon_hash(weapon)
+		if weapon == 0 then return false, 'unknown weapon' end
+		return order(ped, '<BI4I2', 7, weapon, math.floor(math.max(0, math.min(9999, finite(ammo) or 120))))
+	end
+	function RemoveWeaponFromPed(ped, weapon)
+		weapon = weapon_hash(weapon)
+		if weapon == 0 then return false, 'unknown weapon' end
+		return order(ped, '<BI4', 8, weapon)
+	end
+	function RemoveAllPedWeapons(ped) return order(ped, '<BI4', 8, 0) end
+	-- 0 to 100, on each piece of armour the player wears. The game has no armour without one.
+	function SetPedArmour(ped, amount)
+		amount = finite(amount)
+		if not amount then return false, 'not a number' end
+		return order(ped, '<BB', 9, math.floor(math.max(0, math.min(100, amount))))
+	end
 end
 
 -- ---- players, voice, keys, NUI (client) ----------------------------------------------------------

@@ -89,6 +89,8 @@ struct Env {
     // that stops (pedsResourceStopped, also when the player leaves the server). Heading in radians.
     int (*askPed)(const std::string& resource, uint64_t model, float x, float y, float z, float heading) = nullptr;
     void (*pedsResourceStopped)(const std::string& resource) = nullptr;
+    // What a server script tells our own player to do (playerorder.h): the event's arguments.
+    void (*playerOrder)(const std::string& args) = nullptr;
     // DeleteEntity of a ped CreatePed made: true when it was one (and is gone), false for any other entity.
     bool (*deletePed)(Entity ped) = nullptr;
     // TaskPlayAnim on such a ped: null when the game was asked to play it, otherwise why not.

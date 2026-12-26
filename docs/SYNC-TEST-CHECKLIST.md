@@ -281,6 +281,26 @@ With A and B within 20 m of each other:
 2. A walks 60 m away and does it again: B hears nothing.
 3. With shared people (`vimp_worldsync` on), B hears the ones A's game runs talk as they pass.
 
+### What a server script does to a player
+
+With a resource whose commands call these on the server, for the player who types them:
+
+1. `SetEntityCoords(ped, x, y, z)` 20 m away: you are there at once. 3 km away: you are there, still for 1.5 s, and do
+   not fall through the ground. From a car: note whether you leave it. The others see you at the new place.
+2. `SetEntityHeading(ped, 0.0)` turns you.
+3. `FreezeEntityPosition(ped, true)`: you cannot walk, also after `SetPlayerModel`; `false`, or leaving the server, frees
+   you.
+4. `SetPlayerWantedLevel(id, 3)`: 3 stars. Then `1`: they go and 1 comes back within a second or two. Then
+   `ClearPlayerWantedLevel(id)`: none. `vimp.log` has an `order:` line for each.
+5. `SetEntityCoords(GetVehiclePedIsIn(ped), x, y, z)` at the wheel with a passenger, 20 m and 3 km away: both go with
+   the car, it does not fall through the ground, and it drives on after 1.5 s. With no one in it, 1 km away: it is there,
+   on its wheels, when you arrive. `SetEntityHeading` turns it.
+6. `GiveWeaponToPed(ped, weapon, 60)` with a `WEAPONSPEC_...` name: it is in the weapon wheel with 60 rounds, and the
+   others see it once it is in your hand. The same from a `playerJoining` handler: you have it once you are in the
+   game. `RemoveWeaponFromPed(ped, weapon)` takes it from the wheel and the hand, in the others' games too.
+7. With body armour on and damaged, `SetPedArmour(ped, 100)`: the bar is full, and `0` empties it. With none on, nothing
+   changes. `vimp.log` says how many pieces are worn.
+
 ### Vehicle deformation (D11)
 
 1. Connect A and B without a damage or garage resource. Drive a car so it has a network ID. Park a second

@@ -12,6 +12,7 @@
 #include <shellapi.h>
 
 #include "nui.h"
+#include "playerorder.h"
 #include "page_texture.h"
 #include "discord_presence.h"
 #include "nui_frame.h"
@@ -4769,7 +4770,13 @@ void onBlob(uint8_t kind, const std::vector<uint8_t>& body) {
     }
     case KIND_EVENT: {
         std::string name;
-        if (takeStr(p, n, name)) dispatch(name, std::string(reinterpret_cast<const char*>(p), n), kFromServer, true, nullptr);
+        if (!takeStr(p, n, name)) break;
+        const std::string args(reinterpret_cast<const char*>(p), n);
+        if (name == playerorder::kEvent) {
+            if (g_env.playerOrder) g_env.playerOrder(args);
+            break;
+        }
+        dispatch(name, args, kFromServer, true, nullptr);
         break;
     }
     case KIND_HELLO_LATENT:
