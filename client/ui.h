@@ -259,7 +259,7 @@ bool joinScreenOpen(Ped me, bool meValid, uint64_t now) {
     }
     if (g_myId >= 0) {
         if (g_joinScreenDone) return false;
-        if (g_cfg.scripts && scripts::joinBusy()) {
+        if (scripts::joinBusy()) {
             g_joinHideAfter = 0;
             return true;
         }
@@ -279,8 +279,7 @@ void drawJoinScreen(Ped me, bool meValid, uint64_t now) {
     kit::JoinScreenView j;
     j.server = g_cfg.server;
     j.player = g_cfg.name;
-    scripts::JoinProgress jp;
-    if (g_cfg.scripts) jp = scripts::joinProgress();
+    const scripts::JoinProgress jp = scripts::joinProgress();
     j.log = jp.log;
     j.resourceCount = jp.resourceCount;
 
@@ -305,7 +304,7 @@ void drawJoinScreen(Ped me, bool meValid, uint64_t now) {
             j.detail = "Contacting the server and waiting for a slot...";
             j.progress = 0.1f + 0.06f * (0.5f + 0.5f * std::sin(static_cast<float>(now % 1800) / 1800.f * 3.14159f));
         }
-    } else if (g_cfg.scripts && scripts::joinBusy()) {
+    } else if (scripts::joinBusy()) {
         const size_t resN = std::max<size_t>(jp.resourceCount, 1);
         const float dl = std::min(1.0f, static_cast<float>(jp.fileCount) / static_cast<float>(resN * 3 + 1));
         const float st = static_cast<float>(jp.startedCount) / static_cast<float>(resN);

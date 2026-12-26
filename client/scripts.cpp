@@ -199,7 +199,6 @@ void charge(Vm* vm, int64_t t0) {
 
 Env g_env;
 std::string g_dataDir;
-bool g_enabled = true;
 // Latent events (latent.h): in pieces once the server said it puts them together.
 bool g_latent = false;
 latent::Outbox g_latentOut;
@@ -3851,7 +3850,16 @@ bool gameFocused();
 // FiveM's IsRawKey* functions (rawkeys.h): read once a frame by the tick, from a script's first ask on.
 rawkeys::State g_raw;
 bool g_rawFocused = false;  // whether keys counted at the latest tick
-bool asyncHeld(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+// From win32u: user32's GetAsyncKeyState answers "up" for every key, to us too, while the host keeps the keyboard from
+// the game (host/input.cpp), and SetGameKeyboardBlocked takes the keys from the game only.
+bool asyncHeld(int vk) {
+    using KeyFn = SHORT(WINAPI*)(int);
+    static const KeyFn direct = [] {
+        const HMODULE m = GetModuleHandleW(L"win32u.dll");
+        return m ? reinterpret_cast<KeyFn>(GetProcAddress(m, "NtUserGetAsyncKeyState")) : nullptr;
+    }();
+    return ((direct ? direct(vk) : GetAsyncKeyState(vk)) & 0x8000) != 0;
+}
 
 // raw_key(vk, ask, evenDisabled): ask 0 down, 1 pressed, 2 released, 3 up.
 int h_raw_key(lua_State* L) {
@@ -4588,7 +4596,6 @@ void arrived(const std::string& res, const std::string& path) {
 void init(const Env& env, const std::string& dataDir) {
     g_env = env;
     g_dataDir = dataDir;
-    g_enabled = env.enabled;
     nui::init(env.nuiHost, env.log, env.nuiIngame, env.nuiCursor, env.nuiFrame, env.devtoolsOff);
     nui::mediaInit(dataDir + "vimp-nui-media.txt", env.serverAddress);  // no resource's data folder: the dot is in no name
     nui::onConsole([](const std::string& res, int level, const std::string& text) {
@@ -4596,7 +4603,7 @@ void init(const Env& env, const std::string& dataDir) {
         if (g_env.say) g_env.say(line, level == 2 ? concore::ERR : level == 1 ? concore::WARN : concore::INFO);
         else if (g_env.log) g_env.log(line.c_str());
     });
-    if (g_enabled && env.js) {
+    if (env.js) {
         js::Env je;
         je.lua = runtimeLua;
         je.print = [](const std::string& res, const std::string& line) { logLine("[" + res + "] " + line); };
@@ -4606,7 +4613,7 @@ void init(const Env& env, const std::string& dataDir) {
         if (js::init(env.jsDir, je, why)) logLine("scripts: JavaScript ready (V8 " + js::version() + ")");
         else logLine("scripts: no JavaScript: " + why);
     }
-    if (g_enabled && env.cs) {
+    if (env.cs) {
         cs::Env ce;
         ce.lua = runtimeLua;
         ce.file = csFile;
@@ -4623,7 +4630,7 @@ void init(const Env& env, const std::string& dataDir) {
     g_cacheDir = got > 0 && got < sizeof buf / sizeof buf[0] ? std::filesystem::path(std::wstring(buf, got)) : std::filesystem::path();
     // The server's loading screen, which the launcher downloaded (cli/src/loadscreen.rs): shown now, before we are let in.
     got = GetEnvironmentVariableW(L"VIMP_LOADSCREEN_DIR", buf, sizeof buf / sizeof buf[0]);
-    if (g_enabled && got > 0 && got < sizeof buf / sizeof buf[0]) {
+    if (got > 0 && got < sizeof buf / sizeof buf[0]) {
         loadscreen::Folder f;
         std::string why;
         if (loadscreen::readFolder(std::filesystem::path(std::wstring(buf, got)), f, why))
@@ -4637,7 +4644,7 @@ void onOwnPage(const std::string& page, void (*called)(const std::string&, const
     g_ownPageCalled = called;
 }
 
-bool caching() { return g_enabled && !g_cacheDir.empty(); }
+bool caching() { return !g_cacheDir.empty(); }
 
 std::vector<uint8_t> sealHello() {
     g_sealAsked = g_hasSession = false;
@@ -4647,12 +4654,12 @@ std::vector<uint8_t> sealHello() {
     return std::vector<uint8_t>(g_sealPub.begin(), g_sealPub.end());
 }
 
-bool javascript() { return g_enabled && js::ready(); }
+bool javascript() { return js::ready(); }
 
-bool csharp() { return g_enabled && cs::ready(); }
+bool csharp() { return cs::ready(); }
 
 void onBlob(uint8_t kind, const std::vector<uint8_t>& body) {
-    if (!script_guard::acceptBlob(kind, g_enabled)) return;
+    if (!script_guard::isScriptBlob(kind)) return;
     forgetLists();
     const uint8_t* p = body.data();
     size_t n = body.size();
@@ -4914,7 +4921,7 @@ void tick() {
     rawkeys::frame(g_raw, focused, asyncHeld);
     for (size_t i = 0; i < g_keys.size(); ++i) {
         KeyMap k = g_keys[i];
-        const bool held = (GetAsyncKeyState(k.vk) & 0x8000) != 0;
+        const bool held = asyncHeld(k.vk);
         bool down = keyheld::down(held, focused, g_keys[i].stale);
         const int index = k.raw ? keyheld::movementIndex(k.vk) : -1;
         if (index >= 0) {
@@ -5182,7 +5189,6 @@ void loadscreenClose(const char* why) {
 }
 
 bool joinBusy() {
-    if (!g_enabled) return false;
     const uint64_t now = GetTickCount64();
     const size_t resN = g_files.size();
     if (g_scriptsHelloAt && now - g_scriptsHelloAt < 60000) {
