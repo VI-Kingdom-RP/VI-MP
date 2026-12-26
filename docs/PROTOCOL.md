@@ -856,7 +856,7 @@ A server checks which program files its players' games have loaded (`client/inte
 It is always on; an older client or server takes no part.
 
 - After WELCOME the client says HELLO_INTEGRITY. The server answers the same, and the client then sends INTEGRITY:
-  every `.asi`, `.dll` and `.exe` in the mods folder (where `vimp.asi` is, and one folder down), loaded or not,
+  every `.asi`, `.dll` and `.exe` in the mods folder (where `vimp.dll` is, and one folder down), loaded or not,
   and every module loaded into the game from outside Windows' own folder. It reads the list again about a second
   after a file comes into mods or a DLL is loaded, and every 30 s, and sends it again only when it changed.
 - A file is: its place (1 the mods folder, 2 the game layer's own folders, 3 anywhere else), its flags (bit 0
@@ -893,7 +893,7 @@ It is always on; an older client or server takes no part.
   that does not answer or does not send them.
 - A player whose address is the server's own machine (loopback) is never put out for its files: the log says what
   would have been refused.
-- The report is the client's word. It finds a trainer dropped in mods, a changed `vimp.asi` and a DLL injected into
+- The report is the client's word. It finds a trainer dropped in mods, a changed `vimp.dll` and a DLL injected into
   an unchanged game; a client changed to lie passes. What players may do is decided by the server's own checks.
 
 ## Per-server keys
@@ -1050,8 +1050,8 @@ Optional `SNAPSHOT` tail `SNAP_ACK` (`u8 2`, `u32 upto`, `u32 mask`) rides after
 | 47 | `HELLO_CRIME` | empty | both ways (S17–S21) |
 | 48 | `CRIME_EVENT` | `u8 kind` (1..6 robbery/register/safe/alarm), `u32 loc_hash`, `f32 x, y, z`, `u8 state`, `u16 actor_net` | both ways (S17–S21). An alarm (6) is told by the game that has the car: `loc_hash` is its net id with `0xA1A00000` over it, `state` 1 as it starts and 0 as it ends. A receiver sounds that car's copy (START_VEHICLE_ALARM), also one made up to 30 s later. Who joins is told of the alarms that began less than 30 s ago |
 | 49 | `HELLO_KEYS` | `u8 state`: 0 a license of its own here, 1 its license from before, linked now, 2 its license, by the server key linked before | server -> client, after WELCOME, to a game whose HELLO ended with a server key ([Per-server keys](#per-server-keys)) |
-| 50 | `HELLO_JS` | empty | client -> server, before HELLO_SCRIPTS: it runs JavaScript client scripts (a vimp.asi built with `VIMP_JS`, `js=1` in its vimp.ini; docs/JAVASCRIPT.md). Its START then lists a resource's `.js` client scripts with the `.lua` ones, in the manifest's order. An older server ignores it and lists only the `.lua` ones |
-| 51 | `HELLO_CS` | empty | client -> server, before HELLO_SCRIPTS: it runs C# client scripts (a vimp.asi built with `VIMP_CSHARP`, with .NET and the box it runs in at hand; docs/CSHARP.md). Its START then lists a resource's `.net.dll` client scripts too, in the manifest's order. An older server ignores it and lists none of them |
+| 50 | `HELLO_JS` | empty | client -> server, before HELLO_SCRIPTS: it runs JavaScript client scripts (a vimp.dll built with `VIMP_JS`, `js=1` in its vimp.ini; docs/JAVASCRIPT.md). Its START then lists a resource's `.js` client scripts with the `.lua` ones, in the manifest's order. An older server ignores it and lists only the `.lua` ones |
+| 51 | `HELLO_CS` | empty | client -> server, before HELLO_SCRIPTS: it runs C# client scripts (a vimp.dll built with `VIMP_CSHARP`, with .NET and the box it runs in at hand; docs/CSHARP.md). Its START then lists a resource's `.net.dll` client scripts too, in the manifest's order. An older server ignores it and lists none of them |
 
 `HELLO_NPCS` (27) server flags byte adds bit 1 (`NPCS_HANDOVER = 2`) when `vimp_npc_handover` is enabled.
 
