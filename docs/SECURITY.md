@@ -340,15 +340,18 @@ This is not anti-cheat: someone with full control of the PC can edit or replace 
 
 ### Modified clients (what a server checks)
 
-Servers check the program files of their players' games (`docs/PROTOCOL.md`, "Game files"). For now a server only
-writes to its log what it would refuse and puts nobody out: the check of 0.3.3 refused clean games. When a server asks,
+Servers check the program files of their players' games (`docs/PROTOCOL.md`, "Game files"). What happens to a
+player whose game fails is the owner's choice (`vimp_game_files`): a line in the server's log (the default), or being
+put out. When a server asks,
 the game sends the names (without folders) and SHA-256 of the `.asi`, `.dll` and `.exe` files in its mods folder
 and of the modules loaded into the game from outside Windows' own folder, and whether Windows finds a valid
 signature on each. Nothing is sent to a server that does not ask, and nothing else is read: no other folders, no
 list of running programs, no file contents.
 
-The server compares VI:MP's own three files with the hashes of the release the game says it is, and refuses other
-programs in mods (a trainer, another menu) and unsigned DLLs loaded from outside the game layer's folders, unless
+The server compares them with the files of the release the game says it is: a file that is byte for byte one of the
+release's is VI:MP's, whatever its name and wherever it was loaded from. It does not take a changed one, other
+programs in mods (a trainer, another menu), an `.asi` loaded from the game layer's folders, or an unsigned DLL loaded
+from outside them, unless
 its owner allowed them (`vimp_allowed_files`). The layer's folders are its own folder with everything under it and
 its cache: larp and its forks load the game itself from there, as unsigned DLLs they prepare on the player's PC.
 The client of 0.3.3 could not tell those from a DLL from elsewhere, so from that client such DLLs are only written
@@ -356,7 +359,7 @@ to the server's log; `vimp_min_client_version` keeps older clients out of a serv
 
 What this stops, and what it does not:
 
-- **Stops:** a trainer or another `.asi` / `.dll` left in mods, a `vimp.asi` or loader that is not
+- **Stops** (on a server with `vimp_game_files "refuse"`): a trainer or another `.asi` / `.dll` left in mods, a `vimp.asi` or loader that is not
   the release's, an unsigned DLL injected into the game while the client is the release's own, also when it is
   loaded in the middle of a session (the list is read again every 30 s).
 - **Does not stop:** someone who changes the client so that it reports a clean game. The report is made on the

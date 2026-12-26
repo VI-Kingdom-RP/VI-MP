@@ -47,6 +47,11 @@ int main() {
         check(place("C:\\Vodka\\vodka-win64\\fsr\\x.dll") == kPlaceGame, "a folder under the layer's is the layer's");
         check(place("C:\\Vodka\\vodka-win64-other\\x.dll") == kPlaceOther, "a folder that only starts like the layer's is not");
         check(place("D:\\cheats\\inject.dll") == kPlaceOther, "elsewhere");
+        check(place("\\\\?\\C:\\Vodka\\vodka-win64\\mods\\vimp.asi") == kPlaceMods, "a canonical path is the same path");
+        check(normPath("\\\\?\\UNC\\nas\\Larp\\x.dll") == "\\\\nas\\larp\\x.dll", "and on a network folder");
+        check(gameImage("larp-image-b99f876b74d4a77f.dll") && gameImage("fork-image-b99f876b74d4a77f.dll"), "a game image by its name");
+        check(!gameImage("inject.dll") && !gameImage("-image-b99f876b74d4a77f.dll") && !gameImage("larp-image-trainer.dll") && !gameImage("larp-image-.dll"),
+              "other names are not one");
         check(placeOf("d:\\x.dll", "", {}, "") == kPlaceOther, "no folders known: elsewhere");
         check(program("trainer.asi") && program("a.dll") && program("x.exe") && !program("vimp.ini") && !program("vimp.log") && !program(".dll"),
               "programs by their ending");
