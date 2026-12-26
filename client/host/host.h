@@ -71,6 +71,7 @@ BOOL readPads(PadState* out);
 // rgba = 0xRRGGBBAA (alpha 0 = skip, anything else is drawn).
 void drawRect(float x, float y, float w, float h, uint32_t rgba);
 // size: text height as a fraction of window height. align: 0 left, 1 centre, 2 right.
+constexpr int kMonoText = 4;  // added to `align`: Consolas instead of Segoe UI
 void drawText(const char* utf8, float x, float y, float size, uint32_t rgba, int align);
 // A PNG, JPEG, BMP, GIF or TIFF file; a relative path is relative to the client's
 // data folder (datadir.h). Returns a texture id for drawImage, or -1 when the file isn't there.

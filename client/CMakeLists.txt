@@ -228,7 +228,7 @@ foreach(domain IN ITEMS camera ped)
   target_compile_options(${domain_test} PRIVATE /W4 /EHsc /utf-8)
 endforeach()
 target_link_libraries(vimp PRIVATE vimp_host ws2_32 lua54 opus winmm shcore windowscodecs ole32 pdh dxgi)
-target_compile_options(vimp PRIVATE /W4 /EHsc /utf-8)
+target_compile_options(vimp PRIVATE /W4 /EHsc /utf-8 /bigobj)  # /bigobj: vimp.cpp has more sections than a plain object holds
 target_compile_definitions(vimp PRIVATE VIMP_VERSION_STR="${VIMP_VERSION}")
 if(VIMP_EXPERIMENTAL_HANDHELD_PHONE)
   target_compile_definitions(vimp PRIVATE VIMP_EXPERIMENTAL_HANDHELD_PHONE=1)
@@ -637,6 +637,10 @@ target_compile_options(chatedit_test PRIVATE /W4 /EHsc /utf-8)
 # concore_test: the F8 console without the game (concore.h: its lines, words, Tab, resmon's answer and text).
 add_executable(concore_test concore_test.cpp)
 target_compile_options(concore_test PRIVATE /W4 /EHsc /utf-8)
+
+# conbind_test: the console's bind, unbind, exec and connect without the game (conbind.h).
+add_executable(conbind_test conbind_test.cpp)
+target_compile_options(conbind_test PRIVATE /W4 /EHsc /utf-8)
 
 # profiler_test: the F8 console's profiler without the game (profiler.h: the recording, its file, its commands' words).
 add_executable(profiler_test profiler_test.cpp)

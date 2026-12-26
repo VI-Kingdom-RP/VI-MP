@@ -1,12 +1,13 @@
 // console.h: the F8 console, as in FiveM. console_key (F8) opens and closes it; console=0: none.
 //
-// - The console shows commands and their responses. Debug > Show client log opts into the separate vimp.log feed.
-//   Errors are red, warnings amber and commands aqua. PgUp/PgDn scroll; Ctrl+L empties the F8 history.
+// - The console shows commands and their responses. Tools > Show client log opts into the separate vimp.log feed.
+//   Errors are red, warnings amber, and ^0 to ^9 colour what a resource prints. PgUp/PgDn scroll; Ctrl+L empties the F8 history.
 // - A line is a command: the console's own (help, clear, resmon, settings, cmdlist, say, quit), a setting of this game
 //   (debug, fps, tags...: the name alone says or turns it over, with a value sets it, until the game closes), a test
 //   command (ents, mark, clearworld, tasks, scripts, controls: with debug on; they were the chat's until 2026-12-14),
 //   one of the chat's (players, time, ping...: as /players in the chat), a command of a client resource
 //   (RegisterCommand), else the server's (sent as /<line> in the chat, as FiveM's console does).
+// - connect, disconnect, bind, unbind and exec are FiveM's (conbind.h). The binds are kept in vimp-console/binds.cfg.
 // - Tab completes the command; Up/Down: the lines typed before; the line edits as the chat's does (chatedit.h).
 // - resmon: a panel with what each resource takes: in this game, ms of its Lua per frame and memory; on the server
 //   (KIND_RESMON_ASK, once a second while it shows), ms per second and memory, for a player its access lists allow
@@ -16,6 +17,7 @@
 // Included by vimp.cpp after phone.h; console::frame runs after settings::frame, console::step on the tick (the
 // commands need the game's thread), console::onKey on the host's input thread.
 #pragma once
+#include "conbind.h"
 #include "concore.h"
 #include "contoolbar.h"
 #include "consoleview.h"
@@ -48,12 +50,20 @@ bool g_mouseDrain = false;        // game thread only, keeps a held console clic
 
 void enqueueToolbar(const char* command) {
     if (!command) return;
+    if (contoolbar::unfinished(command)) {  // one to finish by typing (connect <address>): under g_mu, as our callers
+        g_finding = false;
+        g_line.set(command);
+        return;
+    }
     std::lock_guard<std::mutex> q(g_qMu);
     if (g_queue.size() >= 32) return;
     g_queue.push_back(command);   // the same dispatch and ACLs as typing at the prompt
     g_conLog.push(std::string("> ") + command, concore::TYPED);
     g_toEnd = true;
 }
+
+// Whether an option of the menus is on now, for its mark.
+bool menuChecked(const std::string& command);
 
 contoolbar::Pointer g_pointer;    // protected by g_mu, like the toolbar
 
@@ -103,7 +113,8 @@ std::vector<Setting>& settingsList() {
     return s;
 }
 
-Setting* findSetting(const std::string& name) {
+Setting* findSetting(const std::string& typed) {
+    const std::string name = typed == "cl_drawfps" ? "fps" : typed;  // FiveM's name for it
     for (Setting& s : settingsList())
         if (name == s.name) return &s;
     return nullptr;
@@ -230,7 +241,7 @@ void drawResmon(uint64_t now) {
     using namespace kit;
     const float w = u(470), x = W - w - u(24);
     // Under the console when it is open (it takes the top 44%), else a third of the way down.
-    float y = g_open ? u(16) + std::round(H * 0.44f) + u(12) : std::round(H * 0.36f);
+    float y = g_open ? consoleview::place().h + u(12) : std::round(H * 0.36f);
     const float top = y;
     // The panel first, its height from the rows (a frame late is not seen).
     static float lastH = u(200);
@@ -259,6 +270,7 @@ std::vector<std::string> allNames() {
     for (const concore::Spec& s : concore::specs())
         if (s.kind != concore::TEST || g_cfg.debug) n.push_back(s.name);
     for (const Setting& s : settingsList()) n.push_back(s.name);
+    n.push_back("cl_drawfps");
     for (const chatcmd::Spec& s : chatcmd::specs())
         if (s.where == chatcmd::LOCAL && std::string(s.name) != "help" && std::string(s.name) != "clear") n.push_back(s.name);
     for (const std::string& c : scripts::commandNames()) n.push_back(concore::lower(c));
@@ -348,6 +360,113 @@ void openLog() {
     reply("open_log: opened the local client log");
 }
 
+// ---- connect, disconnect, bind, unbind, exec -----------------------------------------------------------------
+// The binds and the files `exec` runs are in a folder of their own beside vimp.asi: a line `exec` does not know can go
+// to the server, so it must never read anything else of ours.
+conbind::Binds g_binds;  // the game's thread
+std::string consoleDir() { return g_dir + "vimp-console\\"; }
+
+bool readFile(const std::string& path, std::string& out) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in) return false;
+    const auto size = in.tellg();
+    if (size < 0 || size > 256 * 1024) return false;
+    out.resize(static_cast<size_t>(size));
+    in.seekg(0);
+    in.read(out.data(), size);
+    return static_cast<bool>(in);
+}
+
+void loadBinds() {
+    std::string text;
+    if (!readFile(consoleDir() + "binds.cfg", text)) return;
+    std::vector<std::string> bad;
+    g_binds.load(text, bad);
+    logf("console: %zu key bind(s) read, %zu line(s) not understood", g_binds.list().size(), bad.size());
+}
+
+void saveBinds() {
+    CreateDirectoryA(consoleDir().c_str(), nullptr);
+    const std::string path = consoleDir() + "binds.cfg", fresh = path + ".new";
+    bool ok = false;
+    {
+        std::ofstream out(fresh, std::ios::binary | std::ios::trunc);
+        out << g_binds.file();
+        out.flush();
+        ok = static_cast<bool>(out);
+    }
+    if (!ok || !MoveFileExA(fresh.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
+        warn("the binds could not be saved: they last until the game closes");
+}
+
+void bindCommand(const std::string& line) {
+    const std::vector<std::string> w = conbind::args(line);
+    if (w.size() == 1) {
+        for (const conbind::Bind& b : g_binds.list()) reply(conbind::Binds::say(b));
+        if (g_binds.list().empty()) reply("no key binds: bind keyboard F3 \"me waves\"");
+        return;
+    }
+    if (w.size() < 4) { warn("usage: bind <keyboard | mouse_button> <key> \"<command>\""); return; }
+    std::string command = w[3];
+    for (size_t i = 4; i < w.size(); ++i) command += " " + w[i];  // typed without quotes
+    if (const std::string why = g_binds.add(w[1], w[2], command); !why.empty()) { warn("bind: " + why); return; }
+    saveBinds();
+    reply("bound: " + conbind::upper(w[2]) + " runs " + command);
+}
+
+void unbindCommand(const std::string& line) {
+    const std::vector<std::string> w = conbind::args(line);
+    if (w.size() != 3) { warn("usage: unbind <keyboard | mouse_button> <key>"); return; }
+    if (const std::string why = g_binds.remove(w[1], w[2]); !why.empty()) { warn("unbind: " + why); return; }
+    saveBinds();
+    reply("unbound: " + conbind::upper(w[2]));
+}
+
+void connectCommand(const std::vector<std::string>& w) {
+    if (w.size() != 2) { warn("usage: connect <address[:port]>"); return; }
+    serverlist::Server s;
+    s.addr = s.name = s.label = conbind::address(w[1]);
+    if (s.addr.empty()) { warn("connect: " + w[1] + " is not a server's address"); return; }
+    if (lobby::onServer(s)) { warn("you are on " + s.addr + " already"); return; }
+    if (lobby::g_starting || lobby::g_quitAt) { warn("connect: the game is already changing server"); return; }
+    reply("connect: checking, then the game restarts on " + s.addr);
+    lobby::join(s);
+}
+
+void disconnectCommand() {
+    if (lobby::g_on || g_lost.dropped) { warn("not in a server"); return; }
+    reply("disconnect: leaving " + g_cfg.server);
+    pausemenu_rows::g_leave = true;  // the way out of the pause menu's Disconnect
+}
+
+void run(const std::string& raw, uint64_t now);
+
+void execCommand(const std::vector<std::string>& w, uint64_t now) {
+    static int depth = 0;
+    if (w.size() != 2 || !conbind::fileName(w[1])) { warn("usage: exec <file.cfg>, a file in " + consoleDir()); return; }
+    if (depth >= 8) { warn("exec: too many files that run each other"); return; }
+    std::string text;
+    if (!readFile(consoleDir() + w[1], text)) { warn("exec: cannot read " + consoleDir() + w[1]); return; }
+    std::vector<std::string> lines = conbind::script(text);
+    if (lines.size() > 500) { warn("exec: " + w[1] + " has more than 500 commands"); return; }
+    ++depth;
+    for (const std::string& l : lines) run(l, now);
+    --depth;
+}
+
+// The keys bound: they wait while anything of ours or a page has the keyboard, as RegisterKeyMapping's.
+void bindStep(uint64_t now) {
+    static bool was = false;
+    const bool counts = keyheld::steady(gameInFront() && !ui::g_typing && !ui::g_chatClosingKey && !ui::g_menuOpen && !ui::g_consoleOpen &&
+                                            !nui::keyboardTaken(), was);
+    if (g_binds.list().empty()) return;
+    for (const std::string& c : g_binds.step(counts, [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; })) {
+        // The release of a +command only a resource knows; nobody else needs to hear of it.
+        if (c[0] == '-') scripts::command(c);
+        else run(c, now);
+    }
+}
+
 // A line typed, on the game's thread.
 void run(const std::string& raw, uint64_t now) {
     std::string line = raw;
@@ -376,9 +495,14 @@ void run(const std::string& raw, uint64_t now) {
                 g_showClientLog = enabled != 0;
             }
             g_toEnd = true;
-            reply(g_showClientLog ? "F8: client log visible. Disable it in Debug > Show client log."
+            reply(g_showClientLog ? "F8: client log visible. Disable it in Tools > Show client log."
                                   : "F8: client log hidden. vimp.log is still being written.");
         }
+        else if (cmd == "connect") connectCommand(w);
+        else if (cmd == "disconnect") disconnectCommand();
+        else if (cmd == "bind") bindCommand(line);
+        else if (cmd == "unbind") unbindCommand(line);
+        else if (cmd == "exec") execCommand(w, now);
         else if (cmd == "filter") {
             const concore::Filter f = concore::filterOf(concore::rest(line));
             std::lock_guard<std::mutex> lk(g_mu);
@@ -612,6 +736,7 @@ void load() {
     // F8 is VODKA's vehicle camera (and F5-F10 the layer's): the layer must not see the console's key.
     if (g_enabled && g_key >= VK_F1 && g_key <= VK_F24) keyfilter::g_extra.push_back(g_key);
     logf("console: %s on %s (console=0: none)", g_enabled ? "on" : "off", k.c_str());
+    loadBinds();
     reply("VI:MP console. help: the commands. resmon: what each resource takes.");
 }
 
@@ -623,8 +748,17 @@ void step(uint64_t now) {
         q.swap(g_queue);
     }
     for (const std::string& l : q) run(l, now);
+    bindStep(now);
     resmonStep(now);
     for (const std::string& l : scripts::profilerSaid()) reply(l);
+}
+
+bool menuChecked(const std::string& command) {
+    const std::string cmd = command.substr(0, command.find(' '));
+    if (cmd == "resmon") return g_resmon;
+    if (cmd == "console_log") return g_showClientLog;
+    const Setting* s = findSetting(cmd);
+    return s && s->b && *s->b;
 }
 
 // Screen input is converted into the same client-sized coordinate space as the overlay.
@@ -649,25 +783,7 @@ void drawToolbar(const contoolbar::Layout& layout) {
     at = at && mx >= 0 && my >= 0 && mx < W && my < H;
     enqueueToolbar(g_toolbar.pointer(layout, mx, my, leftDown(), at));
     const int hot = at ? g_toolbar.hit(layout, mx, my) : -1;
-    const auto button = [&](const contoolbar::Bounds& b, const std::string& label, bool active, bool hover) {
-        rect(b.x, b.y, b.w, b.h, active || hover ? kNight2 : kNight0, 0.98f);
-        if (active || hover) rect(b.x, b.y + b.h - u(2), b.w, u(2), kAqua, active ? 1 : .55f);
-        const float font = std::min(u(14), b.w / 6);
-        text(label, b.x + u(9), b.y + std::max(0.0f, (b.h - font * 1.3f) / 2),
-             font, SEMI, active || hover ? kSand : kMist, 1, 0, false, 100);
-    };
-    for (int i = 0; i < contoolbar::menuCount; ++i)
-        button(layout.header(i), contoolbar::menus[i].label, i == g_toolbar.menu, i == hot);
-    for (int i = 0; i < g_toolbar.count(); ++i) {
-        const auto& item = g_toolbar.item(i);
-        const std::string cmd = item.command ? item.command : "";
-        const bool checked = (cmd == "console_log toggle" && g_showClientLog) ||
-                             (cmd == "debug" && g_cfg.debug) || (cmd == "prompt_debug" && g_cfg.promptDebug) ||
-                             (cmd == "fps" && ui::g_fpsShown) || (cmd == "cl_drawperf" && perf::g_strip) ||
-                             (cmd == "perfgraph" && perf::g_graph) || (cmd == "netgraph" && perf::g_net) || (cmd == "resmon" && g_resmon);
-        button(layout.entry(g_toolbar.menu, i), std::string(checked ? "[x] " : "") + item.label,
-               i == g_toolbar.row, hot == contoolbar::menuCount + i);
-    }
+    consoleview::drawMenus(g_toolbar, layout, hot, menuChecked);
     if (at) {  // The game can hide the OS cursor; the toolbar still shows the hit point.
         rect(mx, my, u(2), u(12), kSand);
         rect(mx, my, u(9), u(2), kSand);
@@ -683,7 +799,7 @@ void drawPanel(uint64_t now) {
     const consoleview::Place at = consoleview::place();
     consoleview::layout(view, at);
     view.sync(g_conLog, g_showClientLog);
-    const contoolbar::Layout toolbar(at.x + kit::u(8), at.top - kit::u(8) - kit::u(25), at.w - kit::u(16), kit::u(25), kit::u(112), kit::u(232));
+    const contoolbar::Layout toolbar = consoleview::menus(at);
     std::lock_guard<std::mutex> lk(g_mu);
     view.filter({g_find.text, static_cast<concore::Level>(g_level.load())});
     if (g_toEnd.exchange(false)) view.toEnd();
@@ -691,7 +807,7 @@ void drawPanel(uint64_t now) {
     if (const int by = g_pickBy.exchange(0)) view.pick(by, at.rows);
     if (g_turnAsk.exchange(false)) view.turn(at.rows);
     if (g_copyAsk.exchange(false)) {
-        flash = !view.picked() ? "CTRL+UP PICKS A LINE FIRST" : ui::setClipboard(view.pickedText()) ? "COPIED" : "NOT COPIED";
+        flash = !view.picked() ? "Ctrl+Up picks a line first" : ui::setClipboard(view.pickedText()) ? "Copied" : "Not copied";
         flashAt = now;
     }
     consoleview::Panel v;
@@ -710,7 +826,7 @@ void frame(uint64_t now) {
     static bool loaded = false;
     if (!loaded) { load(); loaded = true; }
     drawResmon(now);
-    perf::frame(now, g_open ? kit::u(16) + std::round(kit::H * 0.44f) : 0.0f);
+    perf::frame(now, g_open ? consoleview::place().h : 0.0f);
     if (g_open) {
         {
             std::vector<std::string> names = allNames();  // on this thread: the resources' commands live here
