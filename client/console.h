@@ -221,7 +221,7 @@ void drawResmon(uint64_t now) {
 std::vector<std::string> allNames() {
     std::vector<std::string> n;
     for (const concore::Spec& s : concore::specs())
-        if (s.kind != concore::TEST || g_cfg.debug) n.push_back(s.name);
+        if (s.kind != concore::TEST || (g_cfg.debug && g_devTools)) n.push_back(s.name);
     for (const Setting& s : settingsList()) n.push_back(s.name);
     for (const chatcmd::Spec& s : chatcmd::specs())
         if (s.where == chatcmd::LOCAL && std::string(s.name) != "help" && std::string(s.name) != "clear") n.push_back(s.name);
@@ -252,7 +252,7 @@ void help(const std::vector<std::string>& w) {
     for (const Setting& s : settingsList()) sets += std::string(" ") + s.name;
     reply("Console:" + own);
     reply("Settings (the name alone says or turns it over; with a value sets it, until the game closes):" + sets);
-    reply("Tests (with debug on):" + tests + (g_cfg.debug ? "" : "  [debug is off: debug 1]"));
+    reply("Tests (with debug on):" + tests + (!g_devTools ? "  [this server does not allow them]" : g_cfg.debug ? "" : "  [debug is off: debug 1]"));
     reply("cmdlist: every command, the chat's, the resources' and the server's too. help <command>: how to use it.");
     reply("Tab completes, Up/Down: lines typed before, PgUp/PgDn scroll, Ctrl+L empties, F8 or Esc closes.");
     reply("Ctrl+F filters the lines, Ctrl+E keeps the errors, Ctrl+Up/Down picks a line, Enter opens its object, Ctrl+C copies it.");
@@ -296,6 +296,7 @@ void run(const std::string& raw, uint64_t now) {
     const std::string cmd = concore::lower(w[0]);
     if (const concore::Spec* s = concore::find(cmd)) {
         if (s->kind == concore::TEST) {
+            if (!g_devTools) { warn(cmd + ": a test command, and this server does not allow them (vimp_dev_tools)"); return; }
             if (!g_cfg.debug) { warn(cmd + ": a test command: debug 1 first"); return; }
             const std::string l = "/" + cmd + (line.size() > w[0].size() ? line.substr(w[0].size()) : "");
             if (entsCommand(l) || markCommand(l) || phone::command(l) || clearworld::command(l) || actionprobe::command(l) ||

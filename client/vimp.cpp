@@ -475,6 +475,7 @@ namespace console {
 constexpr uint8_t KIND_DEVTOOLS_ASK = 58, KIND_DEVTOOLS = 59;
 void onDevtools(const std::vector<uint8_t>& body);
 }
+bool g_devTools = false;  // this server lets us use the test tools (devToolsStep)
 bool nuiDevtoolsOff() { return serverui::says(scripts::serverConvar("vimp_nui_devtools")) == 0; }
 bool gameInFront();
 namespace drops {  // drops.h
@@ -7560,7 +7561,7 @@ void line(float& y, const char* text, uint32_t rgba = 0xFFFFFFE6u) {
 void drawDebug(Ped me, uint64_t now) {
     if (GetAsyncKeyState(g_cfg.debugKey) & 1) g_debugShown = !g_debugShown;
     if (!g_cfg.debug || !g_debugShown) return;
-    int rows = 10 + static_cast<int>(g_remotes.size()) * 2;
+    int rows = 10 + (g_devTools ? static_cast<int>(g_remotes.size()) * 2 : 0);
     ::vimp::gamehost::GameRenderer::rect(0.005f, 0.04f, 0.50f, 0.021f * rows + 0.01f, 0x000000A8u);
     float y = 0.045f;
     char b[320];
@@ -7595,6 +7596,7 @@ void drawDebug(Ped me, uint64_t now) {
     }
     line(y, g_mirrorLine.c_str(), 0xA0FFA0FFu);
     for (auto& [id, rm] : g_remotes) {
+        if (!g_devTools) break;               // who is near and where: only where the server allows it
         if (rm.kind == ENTITY_PED) continue;  // shared people: too many for the panel
         Pose p;
         bool have = poseAt(rm, renderTime(rm, now), p);
@@ -10247,7 +10249,7 @@ void observeStep(Ped me, uint64_t now) {
         if (id == kMirrorId || rm.kind != ENTITY_PLAYER || !rm.spawned) continue;
         Vector3 them = entity_view::coords(rm.ped, FALSE), mine = entity_view::coords(me, FALSE);
         float dx = them.x - mine.x, dy = them.y - mine.y;
-        if (g_cfg.observeMove && dx * dx + dy * dy > 40.f * 40.f && now - lastMove > 3000) {
+        if (g_cfg.observeMove && g_devTools && dx * dx + dy * dy > 40.f * 40.f && now - lastMove > 3000) {
             ENTITY::SET_ENTITY_COORDS(me, vec(them.x + 6.f, them.y + 6.f, them.z), FALSE, FALSE, FALSE, TRUE, -1.0f);
             logf("observe: moved beside player %u (%s) at %.1f %.1f %.1f", id, rm.name.c_str(), them.x, them.y, them.z);
             lastMove = now;
@@ -10967,8 +10969,21 @@ void tick() {
 }
 
 
+// The tools that call the game for whoever sits at it (the native console and vimp-natives.run, the F8 console's test
+// commands, the marks over other players, dev=1's bench) work only where the server says so (vimp_dev_tools).
+void devToolsStep() {
+    const bool open = server_endpoint::devToolsOpen(scripts::serverConvar("vimp_dev_tools"), g_myId >= 0,
+                                                    server_endpoint::loopback(g_server, g_serverLen));
+    vimp::host::allowConsole(open);
+    if (open == g_devTools) return;
+    g_devTools = open;
+    if (!open) g_entsShown = false;
+    logf("dev tools: %s", open ? "on: this server allows them (vimp_dev_tools)" : "off");
+}
+
 void tickBody() {
     uint64_t now = nowMs();
+    devToolsStep();
     if (standin::Stood s = g_standIn.pass(now, g_myId); s.sent)
         logf("still: our game stood for %llu ms: our last poses were said %d times meanwhile, so the others keep seeing us",
              static_cast<unsigned long long>(s.ms), s.sent);
@@ -10991,6 +11006,7 @@ void tickBody() {
     pausekeep::step(me, now);
     g_step = "receive";
     receiveAll(now);
+    devToolsStep();  // the server may just have said it
     if (g_clock.have) g_shownClock.step(g_clock.offset, now);
     g_step = "chat";
     chatQueueStep();  // lines typed since the last tick (natives only work here)
@@ -11468,8 +11484,8 @@ void tickBody() {
     }
 
     mirrorReport(now);
-    if (g_cfg.autotest && me.valid()) autotestStep(me, now);
-    if (g_cfg.topCam > 0 && me.valid()) topCamStep(me, now);
+    if (g_cfg.autotest && g_devTools && me.valid()) autotestStep(me, now);
+    if (g_cfg.topCam > 0 && g_devTools && me.valid()) topCamStep(me, now);
     if (g_cfg.observe && me.valid()) observeStep(me, now);
     if (me.valid()) {
         if (!pedread::read(me, pedread::State::in_any_vehicle)) calibrate(me, now);

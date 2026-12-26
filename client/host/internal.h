@@ -53,6 +53,7 @@ int nativeLastFault();             // the exception code of the last runNative, 
 // console.cpp
 void consoleStart();
 bool consoleOpen();
+bool consoleAllowed();     // allowConsole (host.h)
 void consoleToggle();
 void consoleKey(int vk);   // a key went down while the console is open
 void consolePrint(const std::string& line);

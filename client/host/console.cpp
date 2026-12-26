@@ -34,6 +34,7 @@ struct Result {
 constexpr uint32_t kText = 0xE8EAF2FF, kDim = 0x9AA0B4FF, kAccent = 0xFF3E9AFF, kOk = 0x2EE6D6FF, kErr = 0xFF6B6BFF;
 
 bool g_open;
+bool g_allowed;  // allowConsole: this server lets us use it
 std::string g_input;
 size_t g_cursor;
 std::vector<Line> g_lines;
@@ -655,6 +656,7 @@ void draw() {
 
 // vimp-natives.run beside vimp.asi: its lines run whenever the file changes, as if typed, for
 // scripted tests and experiments. "wait MS" pauses between lines. Output goes to vimp-natives.log.
+// Not read while the console is shut: a file left there runs once a server allows it.
 FILETIME g_runStamp;
 ULONGLONG g_runCheck, g_runResume;
 std::vector<std::string> g_runLines;
@@ -699,7 +701,7 @@ void runFile() {
 void consoleMain() {
     print("Native console: type help. Calls and results also go to vimp-natives.log.", kDim);
     for (;;) {
-        runFile();
+        if (g_allowed) runFile();
         if (g_open) {
             repeatKeys();
             while (!g_queue.empty()) {
@@ -718,6 +720,17 @@ void consoleMain() {
 
 void consoleStart() { registerScript(reinterpret_cast<HMODULE>(&__ImageBase), consoleMain); }
 bool consoleOpen() { return g_open; }
+bool consoleAllowed() { return g_allowed; }
+void allowConsole(bool on) {
+    if (on == g_allowed) return;
+    g_allowed = on;
+    if (on) return;
+    g_open = false;
+    g_repeatVk = 0;
+    g_queue.clear();
+    g_runLines.clear();
+    traceStop();
+}
 void consoleToggle() {
     g_open = !g_open;
     g_repeatVk = 0;

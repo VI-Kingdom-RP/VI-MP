@@ -309,8 +309,8 @@ void pollKeyboard() {
         }
         if (down == (g_keyWas[vk] != 0)) continue;
         g_keyWas[vk] = down;
-        // ` (left of 1) opens the native console.
-        if (down && vk == VK_OEM_3) { consoleToggle(); continue; }
+        // ` (left of 1) opens the native console, where the server allows it.
+        if (down && vk == VK_OEM_3 && consoleAllowed()) { consoleToggle(); continue; }
         if (consoleOpen()) {
             if (down) consoleKey(vk);
             continue;
@@ -549,7 +549,7 @@ DWORD WINAPI startThread(void*) {
     inputStart();
     overlayStart();
     consoleStart();
-    hostLog("ready: ` opens the native console");
+    hostLog("ready: ` opens the native console on a server that allows it (vimp_dev_tools)");
     return 0;
 }
 

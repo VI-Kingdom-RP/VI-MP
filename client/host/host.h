@@ -64,6 +64,11 @@ struct PadState {
 };
 BOOL readPads(PadState* out);
 
+// ---- Native console -------------------------------------------------------
+// Shut until the client says this server allows it (vimp_dev_tools): its key goes to the client like any other and
+// vimp-natives.run waits. Shutting it closes it, drops what was queued and stops a trace. Script thread.
+void allowConsole(bool on);
+
 // ---- Overlay drawing ------------------------------------------------------
 // GTA VI has no script drawing natives, so a 2D overlay is drawn on top of the
 // game window. Coordinates are 0..1 of the window, origin top left.
