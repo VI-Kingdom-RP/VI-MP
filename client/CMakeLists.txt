@@ -203,7 +203,7 @@ set(FRAME_CAPTURE_SOURCES frame_capture.cpp shot_jpeg.cpp)
 add_library(vimp SHARED vimp.cpp trace.cpp scripts.cpp script_sandbox.cpp script_watch.cpp nui.cpp launcherpage.cpp nui_surface.cpp nui_frame.cpp page_texture.cpp dui_surface.cpp ${FRAME_CAPTURE_SOURCES} sysperf.cpp mouseblock.cpp syscursor.cpp native_prompts.cpp native_blip_names.cpp native_interactions.cpp voice.cpp pausemenu.cpp ${MODSDK_MENU} ui_fonts.rc
             "${CMAKE_CURRENT_BINARY_DIR}/gen/version.rc")
 target_sources(vimp PRIVATE gamehost/host.cpp gamehost/lifecycle.cpp gamehost/natives.cpp gamehost/renderer.cpp
-  gamehost/runtime.cpp gamehost/spawn.cpp gamehost/script_cells.cpp gamehost/vehicle.cpp gamehost/entities.cpp
+  gamehost/runtime.cpp gamehost/spawn.cpp gamehost/script_cells.cpp gamehost/vehicle.cpp gamehost/entities.cpp gamehost/effects.cpp
   gamehost/ped.cpp gamehost/camera.cpp)
 target_include_directories(vimp PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen")
 add_executable(bonepreview_test bonepreview_test.cpp)
@@ -468,6 +468,10 @@ target_compile_options(blast_test PRIVATE /W4 /EHsc /utf-8)
 # emote_test: an animation a resource plays on its player (emote.h), no game.
 add_executable(emote_test emote_test.cpp)
 target_compile_options(emote_test PRIVATE /W4 /EHsc /utf-8)
+
+# effects_test: the particle effects a resource starts for everyone (effects.h), no game.
+add_executable(effects_test effects_test.cpp)
+target_compile_options(effects_test PRIVATE /W4 /EHsc /utf-8)
 
 # rawkeys_test: FiveM's IsRawKey* functions (rawkeys.h), no game.
 add_executable(rawkeys_test rawkeys_test.cpp)

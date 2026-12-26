@@ -189,7 +189,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 |---|---|---|---|---|
 | W1 | Explosions (any cause) | Done | | 100 |
 | W2 | Spreading fire (molotov, petrol, a burning car) | Partial | A player on fire is seen on fire, and put out when they are (#569), and so is a car with a driver (D14); neither checked in the game. The fire on the ground is each game's own, from the explosion it shows (C9): how it spreads is not shared | 30 |
-| W3 | Particle effects from scripts (smoke, sparks, flares) | Missing | | 0 |
+| W3 | Particle effects from scripts (smoke, sparks, flares) | Untested | A script starts them with FiveM's names, and the `StartNetworkedParticleFx...` ones are seen by every player near: one that plays once when it starts, a looped one until it ends, on the same player, person or car, also by who joins later. Tested between simulated clients on a bad network; not yet seen in the game. A change to a looped one after it started (its colour, its scale) is not shared | 60 |
 | W4 | Breakable objects (street lights, hydrants, fences, glass) | Untested | Only what the game says is broken; broken again when it streams back in. When many break at once all of them are told: what went past the server's limit used to be lost. Not yet checked in the game | 75 |
 | W5 | Water from a broken hydrant, gas leaks | Untested | | 75 |
 | W6 | Loose objects knocked over (dumpsters, cones, boxes) | Untested | One a player knocks over or pushes moves in every game near it and stays there, also for who joins later (blob OBJ_MOVED, #572). What a player's shot or explosion throws goes the same way, up to 80 m from that player. Measured with bots, but not the shots and explosions; not yet checked in the game | 50 |

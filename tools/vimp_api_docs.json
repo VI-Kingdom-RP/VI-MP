@@ -3120,6 +3120,1036 @@
       "example": "SetVehicleSignText(vehicle, '041')"
     },
     {
+      "name": "UseParticleFxAsset",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "asset",
+          "type": "string|integer",
+          "desc": "The asset's name or its hash."
+        }
+      ],
+      "returns": [],
+      "summary": "Names the asset the next particle effect comes from.",
+      "notes": "Load it first with RequestNamedPtfxAsset and wait for HasNamedPtfxAssetLoaded. Name it again before each start.",
+      "example": "UseParticleFxAsset('my_asset')"
+    },
+    {
+      "name": "UseParticleFxAssetNextCall",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "asset",
+          "type": "string|integer",
+          "desc": "The asset's name or its hash."
+        }
+      ],
+      "returns": [],
+      "summary": "Names the asset the next particle effect comes from.",
+      "notes": "Load it first with RequestNamedPtfxAsset and wait for HasNamedPtfxAssetLoaded. Name it again before each start.",
+      "example": "UseParticleFxAssetNextCall('my_asset')"
+    },
+    {
+      "name": "StartParticleFxLoopedAtCoord",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "effect",
+          "type": "string|integer",
+          "desc": "The effect's name in the asset, or its hash."
+        },
+        {
+          "name": "x",
+          "type": "number",
+          "desc": "X in meters."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "desc": "Y in meters."
+        },
+        {
+          "name": "z",
+          "type": "number",
+          "desc": "Z in meters."
+        },
+        {
+          "name": "rotX",
+          "type": "number",
+          "desc": "Turn around X in degrees."
+        },
+        {
+          "name": "rotY",
+          "type": "number",
+          "desc": "Turn around Y in degrees."
+        },
+        {
+          "name": "rotZ",
+          "type": "number",
+          "desc": "Turn around Z in degrees."
+        },
+        {
+          "name": "scale",
+          "type": "number",
+          "desc": "Above 0, at most 100."
+        },
+        {
+          "name": "flipX",
+          "type": "boolean",
+          "desc": "Turns the X axis over."
+        },
+        {
+          "name": "flipY",
+          "type": "boolean",
+          "desc": "Turns the Y axis over."
+        },
+        {
+          "name": "flipZ",
+          "type": "boolean",
+          "desc": "Turns the Z axis over."
+        }
+      ],
+      "returns": [
+        {
+          "name": "handle",
+          "type": "integer",
+          "desc": "Its handle, 0 when it did not start."
+        },
+        {
+          "name": "reason",
+          "type": "string|nil",
+          "desc": "Why it did not start."
+        }
+      ],
+      "summary": "Starts a looped particle effect at a place, in this game only.",
+      "notes": "Name the asset with UseParticleFxAsset before each start. It goes on until StopParticleFxLooped or RemoveParticleFx, or until the resource stops.",
+      "example": "local fx = StartParticleFxLoopedAtCoord('smoke', x, y, z, 0.0, 0.0, 0.0, 1.0)"
+    },
+    {
+      "name": "StartParticleFxLoopedOnEntity",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "effect",
+          "type": "string|integer",
+          "desc": "The effect's name in the asset, or its hash."
+        },
+        {
+          "name": "entity",
+          "type": "entity",
+          "desc": "What it is on."
+        },
+        {
+          "name": "offX",
+          "type": "number",
+          "desc": "Offset X in meters."
+        },
+        {
+          "name": "offY",
+          "type": "number",
+          "desc": "Offset Y in meters."
+        },
+        {
+          "name": "offZ",
+          "type": "number",
+          "desc": "Offset Z in meters."
+        },
+        {
+          "name": "rotX",
+          "type": "number",
+          "desc": "Turn around X in degrees."
+        },
+        {
+          "name": "rotY",
+          "type": "number",
+          "desc": "Turn around Y in degrees."
+        },
+        {
+          "name": "rotZ",
+          "type": "number",
+          "desc": "Turn around Z in degrees."
+        },
+        {
+          "name": "scale",
+          "type": "number",
+          "desc": "Above 0, at most 100."
+        },
+        {
+          "name": "flipX",
+          "type": "boolean",
+          "desc": "Turns the X axis over."
+        },
+        {
+          "name": "flipY",
+          "type": "boolean",
+          "desc": "Turns the Y axis over."
+        },
+        {
+          "name": "flipZ",
+          "type": "boolean",
+          "desc": "Turns the Z axis over."
+        }
+      ],
+      "returns": [
+        {
+          "name": "handle",
+          "type": "integer",
+          "desc": "Its handle, 0 when it did not start."
+        },
+        {
+          "name": "reason",
+          "type": "string|nil",
+          "desc": "Why it did not start."
+        }
+      ],
+      "summary": "Starts a looped particle effect on an entity, in this game only.",
+      "notes": "Name the asset with UseParticleFxAsset before each start. It goes on until StopParticleFxLooped or RemoveParticleFx, or until the resource stops.",
+      "example": "local fx = StartParticleFxLoopedOnEntity('smoke', PlayerPedId(), 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)"
+    },
+    {
+      "name": "StartParticleFxLoopedOnEntityBone",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "effect",
+          "type": "string|integer",
+          "desc": "The effect's name in the asset, or its hash."
+        },
+        {
+          "name": "entity",
+          "type": "entity",
+          "desc": "What it is on."
+        },
+        {
+          "name": "offX",
+          "type": "number",
+          "desc": "Offset X in meters."
+        },
+        {
+          "name": "offY",
+          "type": "number",
+          "desc": "Offset Y in meters."
+        },
+        {
+          "name": "offZ",
+          "type": "number",
+          "desc": "Offset Z in meters."
+        },
+        {
+          "name": "rotX",
+          "type": "number",
+          "desc": "Turn around X in degrees."
+        },
+        {
+          "name": "rotY",
+          "type": "number",
+          "desc": "Turn around Y in degrees."
+        },
+        {
+          "name": "rotZ",
+          "type": "number",
+          "desc": "Turn around Z in degrees."
+        },
+        {
+          "name": "boneIndex",
+          "type": "integer",
+          "desc": "The bone's index; -1 for none."
+        },
+        {
+          "name": "scale",
+          "type": "number",
+          "desc": "Above 0, at most 100."
+        },
+        {
+          "name": "flipX",
+          "type": "boolean",
+          "desc": "Turns the X axis over."
+        },
+        {
+          "name": "flipY",
+          "type": "boolean",
+          "desc": "Turns the Y axis over."
+        },
+        {
+          "name": "flipZ",
+          "type": "boolean",
+          "desc": "Turns the Z axis over."
+        }
+      ],
+      "returns": [
+        {
+          "name": "handle",
+          "type": "integer",
+          "desc": "Its handle, 0 when it did not start."
+        },
+        {
+          "name": "reason",
+          "type": "string|nil",
+          "desc": "Why it did not start."
+        }
+      ],
+      "summary": "Starts a looped particle effect on a bone of an entity, in this game only.",
+      "notes": "Name the asset with UseParticleFxAsset before each start. It goes on until StopParticleFxLooped or RemoveParticleFx, or until the resource stops.",
+      "example": "local fx = StartParticleFxLoopedOnEntityBone('smoke', PlayerPedId(), 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, bone, 1.0)"
+    },
+    {
+      "name": "StartParticleFxNonLoopedAtCoord",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "effect",
+          "type": "string|integer",
+          "desc": "The effect's name in the asset, or its hash."
+        },
+        {
+          "name": "x",
+          "type": "number",
+          "desc": "X in meters."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "desc": "Y in meters."
+        },
+        {
+          "name": "z",
+          "type": "number",
+          "desc": "Z in meters."
+        },
+        {
+          "name": "rotX",
+          "type": "number",
+          "desc": "Turn around X in degrees."
+        },
+        {
+          "name": "rotY",
+          "type": "number",
+          "desc": "Turn around Y in degrees."
+        },
+        {
+          "name": "rotZ",
+          "type": "number",
+          "desc": "Turn around Z in degrees."
+        },
+        {
+          "name": "scale",
+          "type": "number",
+          "desc": "Above 0, at most 100."
+        },
+        {
+          "name": "flipX",
+          "type": "boolean",
+          "desc": "Turns the X axis over."
+        },
+        {
+          "name": "flipY",
+          "type": "boolean",
+          "desc": "Turns the Y axis over."
+        },
+        {
+          "name": "flipZ",
+          "type": "boolean",
+          "desc": "Turns the Z axis over."
+        }
+      ],
+      "returns": [
+        {
+          "name": "ok",
+          "type": "boolean",
+          "desc": "True once the game was asked for it."
+        },
+        {
+          "name": "reason",
+          "type": "string|nil",
+          "desc": "Why it did not start."
+        }
+      ],
+      "summary": "Plays a particle effect once at a place, in this game only.",
+      "notes": "Name the asset with UseParticleFxAsset before each start.",
+      "example": "StartParticleFxNonLoopedAtCoord('smoke', x, y, z, 0.0, 0.0, 0.0, 1.0)"
+    },
+    {
+      "name": "StartParticleFxNonLoopedOnEntity",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "effect",
+          "type": "string|integer",
+          "desc": "The effect's name in the asset, or its hash."
+        },
+        {
+          "name": "entity",
+          "type": "entity",
+          "desc": "What it is on."
+        },
+        {
+          "name": "offX",
+          "type": "number",
+          "desc": "Offset X in meters."
+        },
+        {
+          "name": "offY",
+          "type": "number",
+          "desc": "Offset Y in meters."
+        },
+        {
+          "name": "offZ",
+          "type": "number",
+          "desc": "Offset Z in meters."
+        },
+        {
+          "name": "rotX",
+          "type": "number",
+          "desc": "Turn around X in degrees."
+        },
+        {
+          "name": "rotY",
+          "type": "number",
+          "desc": "Turn around Y in degrees."
+        },
+        {
+          "name": "rotZ",
+          "type": "number",
+          "desc": "Turn around Z in degrees."
+        },
+        {
+          "name": "scale",
+          "type": "number",
+          "desc": "Above 0, at most 100."
+        },
+        {
+          "name": "flipX",
+          "type": "boolean",
+          "desc": "Turns the X axis over."
+        },
+        {
+          "name": "flipY",
+          "type": "boolean",
+          "desc": "Turns the Y axis over."
+        },
+        {
+          "name": "flipZ",
+          "type": "boolean",
+          "desc": "Turns the Z axis over."
+        }
+      ],
+      "returns": [
+        {
+          "name": "ok",
+          "type": "boolean",
+          "desc": "True once the game was asked for it."
+        },
+        {
+          "name": "reason",
+          "type": "string|nil",
+          "desc": "Why it did not start."
+        }
+      ],
+      "summary": "Plays a particle effect once on an entity, in this game only.",
+      "notes": "Name the asset with UseParticleFxAsset before each start.",
+      "example": "StartParticleFxNonLoopedOnEntity('smoke', PlayerPedId(), 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)"
+    },
+    {
+      "name": "StartParticleFxNonLoopedOnEntityBone",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "effect",
+          "type": "string|integer",
+          "desc": "The effect's name in the asset, or its hash."
+        },
+        {
+          "name": "entity",
+          "type": "entity",
+          "desc": "What it is on."
+        },
+        {
+          "name": "offX",
+          "type": "number",
+          "desc": "Offset X in meters."
+        },
+        {
+          "name": "offY",
+          "type": "number",
+          "desc": "Offset Y in meters."
+        },
+        {
+          "name": "offZ",
+          "type": "number",
+          "desc": "Offset Z in meters."
+        },
+        {
+          "name": "rotX",
+          "type": "number",
+          "desc": "Turn around X in degrees."
+        },
+        {
+          "name": "rotY",
+          "type": "number",
+          "desc": "Turn around Y in degrees."
+        },
+        {
+          "name": "rotZ",
+          "type": "number",
+          "desc": "Turn around Z in degrees."
+        },
+        {
+          "name": "boneIndex",
+          "type": "integer",
+          "desc": "The bone's index; -1 for none."
+        },
+        {
+          "name": "scale",
+          "type": "number",
+          "desc": "Above 0, at most 100."
+        },
+        {
+          "name": "flipX",
+          "type": "boolean",
+          "desc": "Turns the X axis over."
+        },
+        {
+          "name": "flipY",
+          "type": "boolean",
+          "desc": "Turns the Y axis over."
+        },
+        {
+          "name": "flipZ",
+          "type": "boolean",
+          "desc": "Turns the Z axis over."
+        }
+      ],
+      "returns": [
+        {
+          "name": "ok",
+          "type": "boolean",
+          "desc": "True once the game was asked for it."
+        },
+        {
+          "name": "reason",
+          "type": "string|nil",
+          "desc": "Why it did not start."
+        }
+      ],
+      "summary": "Plays a particle effect once on a bone of an entity, in this game only.",
+      "notes": "Name the asset with UseParticleFxAsset before each start.",
+      "example": "StartParticleFxNonLoopedOnEntityBone('smoke', PlayerPedId(), 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, bone, 1.0)"
+    },
+    {
+      "name": "StartNetworkedParticleFxLoopedAtCoord",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "effect",
+          "type": "string|integer",
+          "desc": "The effect's name in the asset, or its hash."
+        },
+        {
+          "name": "x",
+          "type": "number",
+          "desc": "X in meters."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "desc": "Y in meters."
+        },
+        {
+          "name": "z",
+          "type": "number",
+          "desc": "Z in meters."
+        },
+        {
+          "name": "rotX",
+          "type": "number",
+          "desc": "Turn around X in degrees."
+        },
+        {
+          "name": "rotY",
+          "type": "number",
+          "desc": "Turn around Y in degrees."
+        },
+        {
+          "name": "rotZ",
+          "type": "number",
+          "desc": "Turn around Z in degrees."
+        },
+        {
+          "name": "scale",
+          "type": "number",
+          "desc": "Above 0, at most 100."
+        },
+        {
+          "name": "flipX",
+          "type": "boolean",
+          "desc": "Turns the X axis over."
+        },
+        {
+          "name": "flipY",
+          "type": "boolean",
+          "desc": "Turns the Y axis over."
+        },
+        {
+          "name": "flipZ",
+          "type": "boolean",
+          "desc": "Turns the Z axis over."
+        }
+      ],
+      "returns": [
+        {
+          "name": "handle",
+          "type": "integer",
+          "desc": "Its handle, 0 when it did not start."
+        },
+        {
+          "name": "reason",
+          "type": "string|nil",
+          "desc": "Why it did not start."
+        }
+      ],
+      "summary": "Starts a looped particle effect at a place, for everyone near.",
+      "notes": "Name the asset with UseParticleFxAsset before each start. It goes on until StopParticleFxLooped or RemoveParticleFx, or until the resource stops. The players near this one see it too, at most 8 at once.",
+      "example": "local fx = StartNetworkedParticleFxLoopedAtCoord('smoke', x, y, z, 0.0, 0.0, 0.0, 1.0)"
+    },
+    {
+      "name": "StartNetworkedParticleFxLoopedOnEntity",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "effect",
+          "type": "string|integer",
+          "desc": "The effect's name in the asset, or its hash."
+        },
+        {
+          "name": "entity",
+          "type": "entity",
+          "desc": "What it is on."
+        },
+        {
+          "name": "offX",
+          "type": "number",
+          "desc": "Offset X in meters."
+        },
+        {
+          "name": "offY",
+          "type": "number",
+          "desc": "Offset Y in meters."
+        },
+        {
+          "name": "offZ",
+          "type": "number",
+          "desc": "Offset Z in meters."
+        },
+        {
+          "name": "rotX",
+          "type": "number",
+          "desc": "Turn around X in degrees."
+        },
+        {
+          "name": "rotY",
+          "type": "number",
+          "desc": "Turn around Y in degrees."
+        },
+        {
+          "name": "rotZ",
+          "type": "number",
+          "desc": "Turn around Z in degrees."
+        },
+        {
+          "name": "scale",
+          "type": "number",
+          "desc": "Above 0, at most 100."
+        },
+        {
+          "name": "flipX",
+          "type": "boolean",
+          "desc": "Turns the X axis over."
+        },
+        {
+          "name": "flipY",
+          "type": "boolean",
+          "desc": "Turns the Y axis over."
+        },
+        {
+          "name": "flipZ",
+          "type": "boolean",
+          "desc": "Turns the Z axis over."
+        }
+      ],
+      "returns": [
+        {
+          "name": "handle",
+          "type": "integer",
+          "desc": "Its handle, 0 when it did not start."
+        },
+        {
+          "name": "reason",
+          "type": "string|nil",
+          "desc": "Why it did not start."
+        }
+      ],
+      "summary": "Starts a looped particle effect on an entity, for everyone near.",
+      "notes": "Name the asset with UseParticleFxAsset before each start. It goes on until StopParticleFxLooped or RemoveParticleFx, or until the resource stops. The players near this one see it too, at most 8 at once. The entity must be a player or a shared car or person.",
+      "example": "local fx = StartNetworkedParticleFxLoopedOnEntity('smoke', PlayerPedId(), 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)"
+    },
+    {
+      "name": "StartNetworkedParticleFxLoopedOnEntityBone",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "effect",
+          "type": "string|integer",
+          "desc": "The effect's name in the asset, or its hash."
+        },
+        {
+          "name": "entity",
+          "type": "entity",
+          "desc": "What it is on."
+        },
+        {
+          "name": "offX",
+          "type": "number",
+          "desc": "Offset X in meters."
+        },
+        {
+          "name": "offY",
+          "type": "number",
+          "desc": "Offset Y in meters."
+        },
+        {
+          "name": "offZ",
+          "type": "number",
+          "desc": "Offset Z in meters."
+        },
+        {
+          "name": "rotX",
+          "type": "number",
+          "desc": "Turn around X in degrees."
+        },
+        {
+          "name": "rotY",
+          "type": "number",
+          "desc": "Turn around Y in degrees."
+        },
+        {
+          "name": "rotZ",
+          "type": "number",
+          "desc": "Turn around Z in degrees."
+        },
+        {
+          "name": "boneIndex",
+          "type": "integer",
+          "desc": "The bone's index; -1 for none."
+        },
+        {
+          "name": "scale",
+          "type": "number",
+          "desc": "Above 0, at most 100."
+        },
+        {
+          "name": "flipX",
+          "type": "boolean",
+          "desc": "Turns the X axis over."
+        },
+        {
+          "name": "flipY",
+          "type": "boolean",
+          "desc": "Turns the Y axis over."
+        },
+        {
+          "name": "flipZ",
+          "type": "boolean",
+          "desc": "Turns the Z axis over."
+        }
+      ],
+      "returns": [
+        {
+          "name": "handle",
+          "type": "integer",
+          "desc": "Its handle, 0 when it did not start."
+        },
+        {
+          "name": "reason",
+          "type": "string|nil",
+          "desc": "Why it did not start."
+        }
+      ],
+      "summary": "Starts a looped particle effect on a bone of an entity, for everyone near.",
+      "notes": "Name the asset with UseParticleFxAsset before each start. It goes on until StopParticleFxLooped or RemoveParticleFx, or until the resource stops. The players near this one see it too, at most 8 at once. The entity must be a player or a shared car or person.",
+      "example": "local fx = StartNetworkedParticleFxLoopedOnEntityBone('smoke', PlayerPedId(), 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, bone, 1.0)"
+    },
+    {
+      "name": "StartNetworkedParticleFxNonLoopedAtCoord",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "effect",
+          "type": "string|integer",
+          "desc": "The effect's name in the asset, or its hash."
+        },
+        {
+          "name": "x",
+          "type": "number",
+          "desc": "X in meters."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "desc": "Y in meters."
+        },
+        {
+          "name": "z",
+          "type": "number",
+          "desc": "Z in meters."
+        },
+        {
+          "name": "rotX",
+          "type": "number",
+          "desc": "Turn around X in degrees."
+        },
+        {
+          "name": "rotY",
+          "type": "number",
+          "desc": "Turn around Y in degrees."
+        },
+        {
+          "name": "rotZ",
+          "type": "number",
+          "desc": "Turn around Z in degrees."
+        },
+        {
+          "name": "scale",
+          "type": "number",
+          "desc": "Above 0, at most 100."
+        },
+        {
+          "name": "flipX",
+          "type": "boolean",
+          "desc": "Turns the X axis over."
+        },
+        {
+          "name": "flipY",
+          "type": "boolean",
+          "desc": "Turns the Y axis over."
+        },
+        {
+          "name": "flipZ",
+          "type": "boolean",
+          "desc": "Turns the Z axis over."
+        }
+      ],
+      "returns": [
+        {
+          "name": "ok",
+          "type": "boolean",
+          "desc": "True once the game was asked for it."
+        },
+        {
+          "name": "reason",
+          "type": "string|nil",
+          "desc": "Why it did not start."
+        }
+      ],
+      "summary": "Plays a particle effect once at a place, for everyone near.",
+      "notes": "Name the asset with UseParticleFxAsset before each start. The players near this one see it too, at most 20 a second.",
+      "example": "StartNetworkedParticleFxNonLoopedAtCoord('smoke', x, y, z, 0.0, 0.0, 0.0, 1.0)"
+    },
+    {
+      "name": "StartNetworkedParticleFxNonLoopedOnEntity",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "effect",
+          "type": "string|integer",
+          "desc": "The effect's name in the asset, or its hash."
+        },
+        {
+          "name": "entity",
+          "type": "entity",
+          "desc": "What it is on."
+        },
+        {
+          "name": "offX",
+          "type": "number",
+          "desc": "Offset X in meters."
+        },
+        {
+          "name": "offY",
+          "type": "number",
+          "desc": "Offset Y in meters."
+        },
+        {
+          "name": "offZ",
+          "type": "number",
+          "desc": "Offset Z in meters."
+        },
+        {
+          "name": "rotX",
+          "type": "number",
+          "desc": "Turn around X in degrees."
+        },
+        {
+          "name": "rotY",
+          "type": "number",
+          "desc": "Turn around Y in degrees."
+        },
+        {
+          "name": "rotZ",
+          "type": "number",
+          "desc": "Turn around Z in degrees."
+        },
+        {
+          "name": "scale",
+          "type": "number",
+          "desc": "Above 0, at most 100."
+        },
+        {
+          "name": "flipX",
+          "type": "boolean",
+          "desc": "Turns the X axis over."
+        },
+        {
+          "name": "flipY",
+          "type": "boolean",
+          "desc": "Turns the Y axis over."
+        },
+        {
+          "name": "flipZ",
+          "type": "boolean",
+          "desc": "Turns the Z axis over."
+        }
+      ],
+      "returns": [
+        {
+          "name": "ok",
+          "type": "boolean",
+          "desc": "True once the game was asked for it."
+        },
+        {
+          "name": "reason",
+          "type": "string|nil",
+          "desc": "Why it did not start."
+        }
+      ],
+      "summary": "Plays a particle effect once on an entity, for everyone near.",
+      "notes": "Name the asset with UseParticleFxAsset before each start. The players near this one see it too, at most 20 a second. The entity must be a player or a shared car or person.",
+      "example": "StartNetworkedParticleFxNonLoopedOnEntity('smoke', PlayerPedId(), 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)"
+    },
+    {
+      "name": "StartNetworkedParticleFxNonLoopedOnEntityBone",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {
+          "name": "effect",
+          "type": "string|integer",
+          "desc": "The effect's name in the asset, or its hash."
+        },
+        {
+          "name": "entity",
+          "type": "entity",
+          "desc": "What it is on."
+        },
+        {
+          "name": "offX",
+          "type": "number",
+          "desc": "Offset X in meters."
+        },
+        {
+          "name": "offY",
+          "type": "number",
+          "desc": "Offset Y in meters."
+        },
+        {
+          "name": "offZ",
+          "type": "number",
+          "desc": "Offset Z in meters."
+        },
+        {
+          "name": "rotX",
+          "type": "number",
+          "desc": "Turn around X in degrees."
+        },
+        {
+          "name": "rotY",
+          "type": "number",
+          "desc": "Turn around Y in degrees."
+        },
+        {
+          "name": "rotZ",
+          "type": "number",
+          "desc": "Turn around Z in degrees."
+        },
+        {
+          "name": "boneIndex",
+          "type": "integer",
+          "desc": "The bone's index; -1 for none."
+        },
+        {
+          "name": "scale",
+          "type": "number",
+          "desc": "Above 0, at most 100."
+        },
+        {
+          "name": "flipX",
+          "type": "boolean",
+          "desc": "Turns the X axis over."
+        },
+        {
+          "name": "flipY",
+          "type": "boolean",
+          "desc": "Turns the Y axis over."
+        },
+        {
+          "name": "flipZ",
+          "type": "boolean",
+          "desc": "Turns the Z axis over."
+        }
+      ],
+      "returns": [
+        {
+          "name": "ok",
+          "type": "boolean",
+          "desc": "True once the game was asked for it."
+        },
+        {
+          "name": "reason",
+          "type": "string|nil",
+          "desc": "Why it did not start."
+        }
+      ],
+      "summary": "Plays a particle effect once on a bone of an entity, for everyone near.",
+      "notes": "Name the asset with UseParticleFxAsset before each start. The players near this one see it too, at most 20 a second. The entity must be a player or a shared car or person.",
+      "example": "StartNetworkedParticleFxNonLoopedOnEntityBone('smoke', PlayerPedId(), 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, bone, 1.0)"
+    },
+    {
       "name": "GetVehicleDrivetrain",
       "category": "Game Helpers",
       "side": "client",

@@ -6432,3 +6432,40 @@ fn record_from_the_chat_is_of_who_typed_it_and_ends_when_they_leave() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(list, vec![format!("in {}: ______x.vrec, beto.vrec", dir.display())]);
 }
+
+/// Particle effects of a player's scripts (W3): one that plays once reaches who sees it, once, and no more a second than the
+/// rate; nonsense reaches nobody. The looped ones are told to who joins later too, and end.
+#[test]
+fn particle_effects_of_a_script_reach_the_others() {
+    use vimp_proto::{effects, read_effects, Effect, EVENT_EFFECT, NODE_EFFECTS};
+    let smoke = |name: u32| Effect { asset: 7, name, on: 0, bone: -1, at: [3.0, 0.0, 1.0], turn: [0.0, 0.0, 1.5], scale: 2.0, axes: 1 };
+    let mut w = World::new(Conditions::bad(0.10), 14);
+    let (a, b) = (w.add("Owner"), w.add("Watcher"));
+    let walk = |w: &mut World, all: &[usize]| all.iter().for_each(|&i| w.walk(i, at(i as f32)));
+    w.run(2_000, |w| walk(w, &[a, b]));
+    let ida = w.id(a);
+    let once = |w: &mut World, data: Vec<u8>| {
+        let l = w.local(a);
+        w.cl[a].event(ida, EVENT_EFFECT, data, l);
+    };
+    let got = |w: &World| w.cl[b].events.iter().filter(|e| e.2 == EVENT_EFFECT).filter_map(|e| Effect::read(&e.3)).collect::<Vec<_>>();
+    once(&mut w, smoke(1).write());
+    once(&mut w, Effect { scale: f32::NAN, ..smoke(2) }.write());
+    once(&mut w, smoke(3).write()[..40].to_vec());
+    w.run(1_500, |w| walk(w, &[a, b]));
+    assert_eq!(got(&w), vec![smoke(1)]);
+    (0..200).for_each(|i| once(&mut w, smoke(100 + i).write()));
+    w.run(4_000, |w| walk(w, &[a, b]));
+    assert!((40..=130).contains(&got(&w).len()), "200 at once: {} passed", got(&w).len());
+
+    let going = vec![(1, smoke(8)), (2, Effect { on: ida, bone: 12, ..smoke(9) })];
+    w.cl[a].set_node(ida, NODE_EFFECTS, effects(&going));
+    w.run(1_500, |w| walk(w, &[a, b]));
+    let late = w.add("Late");
+    w.run(3_000, |w| walk(w, &[a, b, late]));
+    let says = |w: &World, who: usize| w.cl[who].remotes[&ida].nodes.get(&NODE_EFFECTS).map(|n| read_effects(&n.1));
+    assert_eq!((says(&w, b), says(&w, late)), (Some(going.clone()), Some(going)));
+    w.cl[a].set_node(ida, NODE_EFFECTS, effects(&[]));
+    w.run(1_500, |w| walk(w, &[a, b, late]));
+    assert_eq!((says(&w, b), says(&w, late)), (Some(vec![]), Some(vec![])));
+}

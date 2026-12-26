@@ -3175,6 +3175,31 @@ int h_play_ped_anim(lua_State* L) {
     lua_pushstring(L, why);
     return 2;
 }
+// StartParticleFx...(asset, name, entity or nil, bone or nil, x3 where, x3 the turn in degrees as FiveM's, scale, x3 axes,
+// looped, for everyone): the handle (1: it plays once), or false and why.
+int h_start_effect(lua_State* L) {
+    scripts::Env::EffectAsk a;
+    a.asset = argInt(L, 1), a.name = argInt(L, 2);
+    a.attached = !lua_isnoneornil(L, 3);
+    if (a.attached) a.on = entityOf(luaL_checkinteger(L, 3));
+    a.bone = static_cast<int>(luaL_optinteger(L, 4, -1));
+    for (int i = 0; i < 3; ++i) {
+        a.at[i] = static_cast<float>(luaL_checknumber(L, 5 + i));
+        a.turn[i] = static_cast<float>(luaL_checknumber(L, 8 + i) * 3.14159265358979 / 180.0);
+        if (lua_toboolean(L, 12 + i)) a.axes |= static_cast<uint8_t>(1 << i);
+    }
+    a.scale = static_cast<float>(luaL_checknumber(L, 11));
+    a.looped = lua_toboolean(L, 15) != 0, a.shared = lua_toboolean(L, 16) != 0;
+    const char* why = "not available";
+    const int h = g_env.startEffect ? g_env.startEffect(vmOf(L)->name, a, &why) : 0;
+    if (h) {
+        lua_pushinteger(L, h);
+        return 1;
+    }
+    lua_pushboolean(L, 0);
+    lua_pushstring(L, why);
+    return 2;
+}
 // CreateObject: as CreateVehicle, for a prop.
 int h_spawn_object(lua_State* L) {
     if (!g_env.askObject) { lua_pushnil(L); return 1; }
@@ -4178,7 +4203,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         {"reset_ped_body", h_reset_ped_body},
         {"vehicle_plate", h_vehicle_plate}, {"set_vehicle_plate", h_set_vehicle_plate},
         {"vehicle_sign", h_vehicle_sign},
-        {"nui_has_page", h_nui_has_page}, {"screenshot", h_screenshot}, {"spawn_ped", h_spawn_ped}, {"play_ped_anim", h_play_ped_anim}, {"spawn_vehicle", h_spawn_vehicle}, {"give_weapon", h_give_weapon}, {"remove_weapon", h_remove_weapon}, {"draw_weapon", h_draw_weapon}, {"remove_all_weapons", h_remove_all_weapons}, {"create_world_marker", h_create_world_marker}, {"delete_world_marker", h_delete_world_marker}, {"set_player_outfit", h_set_player_outfit}, {"get_player_outfit", h_get_player_outfit},
+        {"nui_has_page", h_nui_has_page}, {"screenshot", h_screenshot}, {"spawn_ped", h_spawn_ped}, {"play_ped_anim", h_play_ped_anim}, {"start_effect", h_start_effect}, {"spawn_vehicle", h_spawn_vehicle}, {"give_weapon", h_give_weapon}, {"remove_weapon", h_remove_weapon}, {"draw_weapon", h_draw_weapon}, {"remove_all_weapons", h_remove_all_weapons}, {"create_world_marker", h_create_world_marker}, {"delete_world_marker", h_delete_world_marker}, {"set_player_outfit", h_set_player_outfit}, {"get_player_outfit", h_get_player_outfit},
         {"get_player_outfit_now", readOutfit<false>}, {"get_player_outfit_components", readOutfit<true>}, {"spawn_result", h_spawn_result}, {"spawn_object", h_spawn_object}, {"object_result", h_object_result}, {"model_key", h_model_key},
         {"delete_entity", h_delete_entity}, {"entity_screen", h_entity_screen}, {"pause_menu", h_pause_menu}, {"press_phone", h_press_phone}, {"phone_pose", h_phone_pose}, {"press_game_key", h_press_game_key}, {"page_texture", h_page_texture}, {"dui_create", h_dui_create}, {"dui_destroy", h_dui_destroy}, {"dui_available", h_dui_available}, {"dui_url", h_dui_url}, {"dui_message", h_dui_message}, {"dui_mouse", h_dui_mouse}, {"dui_texture", h_dui_texture}, {"dui_texture_clear", h_dui_texture_clear}, {"page_texture_copies", h_page_texture_copies}, {"page_texture_info", h_page_texture_info}, {"page_texture_pause", h_page_texture_pause}, {"page_texture_clear", h_page_texture_clear}, {"block_pause", h_block_pause}, {"open_frontend", h_open_frontend}, {"ground_z", h_ground_z}, {"entity_model", h_entity_model}, {"entity_model_name_hash", h_entity_model_name_hash},
         {"loaded_vehicle_models", h_loaded_vehicle_models},
@@ -4456,6 +4481,7 @@ void stopResource(const std::string& nameIn) {
     native_interactions::resourceStopped(name.c_str());
     if (g_env.bodyResourceStopped) g_env.bodyResourceStopped(name);
     if (g_env.vehicleJobsResourceStopped) g_env.vehicleJobsResourceStopped(name);
+    if (g_env.effectsResourceStopped) g_env.effectsResourceStopped(name);
     if (g_env.pedsResourceStopped) g_env.pedsResourceStopped(name);  // last: nothing of it holds them any more
     g_colshapes.resourceStopped(name);
     if (name == g_voiceOwner) {  // its voice goes with it: no resource drives voice, the microphone closes

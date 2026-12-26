@@ -34,6 +34,9 @@ pub const EXPLOSION_SAME_MS: u64 = 1_500;
 /// The farthest from its reporter an explosion is taken (its game cannot see farther anyway; a jet's missile goes off
 /// farther than that: `Config::aircraft_range` for a player who flies).
 pub const EXPLOSION_REACH_M: f32 = 400.0;
+/// The particle effects that play once a player's scripts show the others, a second, and the burst (client/effects.h kRate).
+pub const EFFECT_RATE: f64 = 20.0;
+pub const EFFECT_BURST: f64 = 40.0;
 /// A player's explosions a second, and the burst (a car bomb chain, a minigun of grenades).
 pub const EXPLOSION_RATE: f64 = 8.0;
 pub const EXPLOSION_BURST: f64 = 16.0;

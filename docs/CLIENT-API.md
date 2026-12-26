@@ -478,6 +478,45 @@ RegisterCommand('stopemote', function() ClearPedTasks(PlayerPedId()) end, false)
   upper body) the player can walk and the copy walks too. In a vehicle it returns `false`.
 - For two players together (a handshake) have the server tell both clients to start: each one plays its own half.
 
+### Particle effects
+
+FiveM's functions, for smoke, sparks, flares and the like. The asset and the effect are GTA VI's own (GTA V's names are not
+in this game): load the asset with `RequestNamedPtfxAsset`, wait for `HasNamedPtfxAssetLoaded`, and name it with
+`UseParticleFxAsset(asset)` (or `UseParticleFxAssetNextCall`) before **each** start.
+
+| Function | Returns |
+|---|---|
+| `StartParticleFxLoopedAtCoord(effect, x, y, z, rotX, rotY, rotZ, scale, flipX, flipY, flipZ)` | its handle, or `0, reason` |
+| `StartParticleFxLoopedOnEntity(effect, entity, offX, offY, offZ, rotX, rotY, rotZ, scale, flipX, flipY, flipZ)` | the same |
+| `StartParticleFxLoopedOnEntityBone(effect, entity, offX, offY, offZ, rotX, rotY, rotZ, boneIndex, scale, flipX, flipY, flipZ)` | the same |
+| `StartParticleFxNonLoopedAtCoord`, `...OnEntity`, `...OnEntityBone` | the same arguments; it plays once. `true`, or `false, reason` |
+| `StartNetworkedParticleFx...`, each of the six | the same, and the other players see it |
+
+- Places are meters or a `vector3`, turns are **degrees**, `scale` is above 0 and at most 100.
+- A looped one goes on until `StopParticleFxLooped(handle, false)` or `RemoveParticleFx(handle, false)`, or until the
+  resource stops. `SetParticleFxLoopedColour`, `...Alpha`, `...Scale` and `...Evolution` take its handle, and change it in
+  this game only.
+- The networked ones are seen by the players near **this player**. On an entity they need one the others have too: a player,
+  a shared car or person; otherwise only this game shows them. At most 8 looped ones a player at once and 20 a second of
+  the others (40 in a burst): what is past that is seen in this game only.
+
+```lua
+RegisterCommand('smoke', function(_, args)  -- /smoke <asset> <effect>
+    local asset, effect = args[1], args[2]
+    RequestNamedPtfxAsset(asset)
+    local giveUp = GetGameTimer() + 5000
+    while not HasNamedPtfxAssetLoaded(asset) do
+        if GetGameTimer() > giveUp then return print('no such asset') end
+        Wait(0)
+    end
+    UseParticleFxAsset(asset)
+    local fx, why = StartNetworkedParticleFxLoopedOnEntity(effect, PlayerPedId(), 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    if fx == 0 then return print(why) end
+    Wait(10000)
+    StopParticleFxLooped(fx, false)
+end, false)
+```
+
 ### Zones (colshapes)
 
 `CreateColshapeSphere` and the other `...Colshape...` functions, `GetEntitiesInRadius`, and the events

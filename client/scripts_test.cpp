@@ -1219,7 +1219,8 @@ int vehicleJobsTest() {
 
 int g_pedAsks = 0, g_pedAnims = 0, g_pedDeletes = 0, g_pedTicks = 0;
 bool g_pedFar = false;
-std::string g_pedStops;
+std::string g_pedStops, g_effectStops;
+std::vector<scripts::Env::EffectAsk> g_effects;
 
 // CreatePed and what a shop's clerk needs, the game answered by stubs: ticket n is made as ped 0x5000 + n on the third
 // look, and ticket 3 is refused.
@@ -1259,6 +1260,12 @@ int pedTest() {
         ++g_pedAnims;
         return nullptr;
     };
+    env.startEffect = [](const std::string&, const scripts::Env::EffectAsk& a, const char** why) -> int {
+        g_effects.push_back(a);
+        *why = a.attached && a.on.b != 7 ? "the entity is gone" : nullptr;
+        return *why ? 0 : a.looped ? 4321 : 1;
+    };
+    env.effectsResourceStopped = [](const std::string& res) { g_effectStops += res + ";"; };
     scripts::init(env, ".");
     startTestResource("no_thread", R"lua(
         local function isVehicle(key) return Citizen.InvokeNative(0xD21824F5CAB09D98, key) end
@@ -1313,6 +1320,16 @@ int pedTest() {
             local ok, why = TaskPlayAnim(PlayerPedId(), 'dict', 'clip', 8.0, -8.0, -1, 1)
             assert(ok == false and why == 'not a ped CreatePed made')
             assert(TaskPlayAnim(clerk, nil, 'clip') == false)
+            local none, no = StartParticleFxLoopedAtCoord('smoke', 1.0, 2.0, 3.0, 0.0, 0.0, 180.0, 2.0, false, true, false, false)
+            assert(none == 0 and no:find('UseParticleFxAsset'))
+            UseParticleFxAsset('core')
+            assert(StartParticleFxLoopedAtCoord('smoke', 1.0, 2.0, 3.0, 0.0, 0.0, 180.0, 2.0, false, true, false, false) == 4321)
+            assert(StartParticleFxNonLoopedAtCoord('smoke', vector3(1.0, 2.0, 3.0), vector3(0.0, 0.0, 0.0), 1.0) == false)
+            UseParticleFxAsset('core')
+            assert(StartNetworkedParticleFxNonLoopedOnEntityBone('smoke', clerk, vector3(1.0, 2.0, 3.0), 0.0, 90.0, 0.0, 12, 1.5, true) == true)
+            UseParticleFxAssetNextCall('core')
+            ok, why = StartNetworkedParticleFxLoopedOnEntity('smoke', PlayerPedId(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, false, false, false)
+            assert(ok == 0 and why == 'the entity is gone')
             ClearPedTasks(clerk)
             DeletePed(other)
             DeletePed(other)  -- gone already: nothing
@@ -1332,6 +1349,15 @@ int pedTest() {
     expect(g_pedAsks == 3, "three peds asked for");
     expect(g_tasks == 1 && g_taskPed[0] == 0x5001 && g_taskPed[1] == 7, "hands up went to the clerk");
     expect(g_pedAnims == 2, "two animations played");
+    expect(g_effects.size() == 3, "an effect needs its asset named, each time");
+    if (g_effects.size() == 3) {
+        const auto &world = g_effects[0], &bone = g_effects[1], &own = g_effects[2];
+        expect(world.asset && world.name && world.asset != world.name && own.name == world.name && world.looped && !world.shared && !world.attached, "a looped effect of this game only");
+        expect(world.at[2] == 3 && std::fabs(world.turn[2] - 3.14159265f) < 1e-5f && world.scale == 2 && world.axes == 2, "where, its turn in radians, its scale and axes");
+        expect(bone.shared && !bone.looped && bone.attached && bone.on.b == 7 && bone.bone == 12, "one that plays once on a bone, for everyone");
+        expect(bone.at[0] == 1 && std::fabs(bone.turn[1] - 1.5707963f) < 1e-5f && bone.scale == 1.5f && bone.axes == 1, "its offset and turn");
+        expect(own.shared && own.looped && own.attached && own.bone == -1, "a looped one on an entity, for everyone");
+    }
     expect(g_pedDeletes == 1 && g_deletes == 0, "a ped is deleted once, as a ped");
     g_pedFar = true;
     scripts::command("far");
@@ -1345,6 +1371,7 @@ int pedTest() {
     expect(g_tasks == 2, "and again once it can");
     scripts::onBlob(5, std::vector<uint8_t>{'s', 'h', 'o', 'p'});
     expect(g_pedStops == "shop;", "its peds go when the resource stops");
+    expect(g_effectStops == g_pedStops, "and its effects");
     scripts::reset();
     expect(g_pedStops == "shop;no_thread;", "and when the player leaves");
     std::printf(g_errors ? "ped test failed: %d\n" : "ped test passed\n", g_errors);
