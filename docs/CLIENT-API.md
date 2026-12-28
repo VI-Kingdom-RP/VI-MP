@@ -153,7 +153,7 @@ The default timeout is 5,000 ms unless the server replicates `vimp_callback_time
 | `SetVimpEntityScreen(entity, nameHash, height, width)` | the object; its screen target (`_GET_RENDERTARGET_HASH_OF_ENTITY(entity, 0)`); pixels, height first | `boolean` | **VI:MP extension:** gives one object a screen texture of its own (`_SET_ENTITY_RENDER_TARGETS`, read in the game's code), rendered every frame. Script render targets are one texture for every object of a script; with `SetVimpPageTexture` slots of these sizes, each television shows its own page. Clear the slot before deleting the object: the game frees the texture with it. |
 | `PauseVimpPageTexture(paused, slot)` | `paused: boolean`, `slot` optional (all when not given) | — | **VI:MP extension:** pauses `SetVimpPageTexture` without forgetting the texture: the rectangle is drawn over the screen again and the texture keeps its last picture. For a screen that is always on (a television) while another page of the resource is in front. |
 | `GetVimpPageTextureCopies()` / `GetVimpPageTextureInfo()` | — | `integer` / `string` | **VI:MP extension:** pictures copied into game textures, and a line of counters for debugging. |
-| `DisableControlAction(pad, control, disable)` | `control: 199 \| 200` | — | **VI:MP wrapper:** keeps Escape (and the pad's pause) from the game for this frame, so a resource's own pause menu opens instead. Other controls: nothing. |
+| `DisableControlAction(pad, control, disable)` | `control`: a GTA VI action (`'INPUT_...'` name or its joaat hash), or `199` / `200` | — | **VI:MP wrapper:** an action is off for this frame, and so is the game's prompt for it (`INPUT_TALK`, `INPUT_PICKUP`): call it every frame. `199` and `200` keep Escape (and the pad's pause) from the game, so a resource's own pause menu opens instead. FiveM's other numbers: nothing. |
 | `ActivateFrontendMenu(menu, pause, component)` | `menu: hash` | — | **VI:MP wrapper:** opens GTA's settings screen for `FE_MENU_VERSION_LANDING_MENU` / `FE_MENU_VERSION_LANDING_KEYMAPPING_MENU`, and GTA's pause menu for any other menu. Game build 1.0.2.1 only. |
 
 ### VI:MP game helpers (GTA VI wrappers & extensions)
@@ -169,7 +169,7 @@ The default timeout is 5,000 ms unless the server replicates `vimp_callback_time
 | `TaskPlayAnim(ped, dict, name, blendIn, blendOut, duration, flag, ...)` | `ped`: `PlayerPedId()` or one `CreatePed` made, `dict`, `name: string\|hash`, `blendIn`, `blendOut`: FiveM's speeds (`8.0`: an eighth of a second), `duration` (**ms**, `-1`: until stopped), `flag`: `1` repeat, `2` keep the last frame, `16` upper body only, added together; `0` once; default `1` | `ok: bool, reason?: string` | With the game's `PLAY_ENTITY_SCRIPTED_ANIM`. Load the dictionary first (`RequestAnimDict`, `HasAnimDictLoaded`). On `PlayerPedId()`, on foot, the other players see it too. Other flags, rate and locks are not used. See [Emotes](#emotes) and [Peds](#peds). |
 | `GetEntityPlayerIsFreeAimingAt(player)` | `player: PlayerId()` | `aiming: bool, entity` | Who or what the player aims at, as FiveM gives it: the same handle `CreatePed` returned. The pointer (`Citizen.PointerValueEntity()`) may still be passed as the second argument. |
 | `CreateObject(model, x, y, z [, isNetwork, netMissionEntity, dynamic])`, `CreateObjectNoOffset` | `model: int\|string` (**64-bit model key**, or a name such as `'prop_bench_01a'`), coords (**meters**, or `vector3`), `dynamic` (default `false`: frozen) | `entity` (`0` on fail) | **Must be called inside a thread**, as `CreateVehicle`. With `isNetwork` `true` the other players see it too, solid and where it is as it moves, until it is deleted or this player leaves; without it, it is in this game only. Attached to a player, a person or a vehicle (`AttachEntityToEntity`), it is attached there in the other games too. At most 64 shared a player. `GetModelKey(name)` gives a name's key. Map files: docs/MAPS.md. |
-| `GiveWeaponToPed(ped, weapon [, ammo])` | `ped` (must be `PlayerPedId()`), `weapon` (`'WEAPONSPEC_...'` name or joaat hash), `ammo` (default `120`) | `ok: bool, reason?: string` | Adds a GTA VI inventory weapon item. When the inventory refuses it with `ammo` rounds, it is asked again with no ammo, for an item that has none (a flashlight, binoculars, a fishing rod). Reasons: `unknown weapon`, `refused`, `not allowed`. |
+| `GiveWeaponToPed(ped, weapon [, ammo])` | `ped` (must be `PlayerPedId()`), `weapon` (`'WEAPONSPEC_...'` name or joaat hash), `ammo` (default `120`) | `ok: bool, reason?: string` | Adds a GTA VI inventory weapon item. When the inventory refuses it with `ammo` rounds, it is asked again with no ammo, for an item that has none (a flashlight, binoculars, a fishing rod). It also gives the game's car tools, one per call: `'tool_slim_jim'` (the game then offers to open a locked car door with it) and `'tool_key_cloner'` (it offers to copy the key of a keyless car), each with the game's own minigame; game build 1.0.2.1 only. Reasons: `unknown weapon`, `refused`, `not allowed`. |
 | `RemoveWeaponFromPed(ped, weapon)` | `ped` (must be `PlayerPedId()`), `weapon` (as `GiveWeaponToPed`) | `ok: bool, reason?: string` | Takes every item of that weapon out of the inventory: it leaves the weapon wheel and the hand, and can be given again later. Weapons a resource gave go; the game keeps the ones that came with the save, so check with `HasPedGotWeapon`. `true` means the game was asked. Reasons: `not carried`, `refused`, `not allowed`. |
 | `RemoveAllPedWeapons(ped)` | `ped` (must be `PlayerPedId()`); FiveM's second argument is not used | `ok: bool, reason?: string` | Takes every weapon item but the hands out of the inventory, as `RemoveWeaponFromPed` (the save's own weapons stay). `true` also when there was none. Reasons: `refused`, `not allowed`. |
 | `DrawPedWeapon(ped, weapon)` | `ped` (must be `PlayerPedId()`), `weapon` (as `GiveWeaponToPed`) | `ok: bool, reason?: string` | **VI:MP extension:** puts a weapon the player carries in the hand, by the inventory item itself, when `SetCurrentPedWeapon` does nothing for it. `true` means the game was asked. Reasons: `not carried`, `refused`, `not allowed`. See [Weapons in the inventory and on the body](#weapons-in-the-inventory-and-on-the-body). |
@@ -196,9 +196,14 @@ The default timeout is 5,000 ms unless the server replicates `vimp_callback_time
 | `GetEntityModelNameHash(e)` | `e: entity` | `integer` (joaat, 32 bits) or `nil` | The joaat of the model's **name**, which the game keeps beside the 64-bit key (e.g. `GetHashKey('dinghy')`). Lets a script match a 64-bit key with a model name list. Read-only. |
 | `GetLoadedVehicleModels()` | — | `{ { key, nameHash, count }, ... }` | Every vehicle model in the game's vehicle pool now, once each: 64-bit `key`, name joaat `nameHash`, `count` vehicles using it. Read-only. |
 | `GetGroundZFor_3dCoord(x, y, z)` / `GetGroundZFor3dCoord` | `x, y, z` (**meters**, or `vector3`; `z` default `1000.0`) | `found: bool, groundZ: number` (**meters**) | Probes ground elevation below `(x, y, z)`. |
+| `GetWorldCoordFromScreenCoord(x, y)` | `x, y: number`, `0` to `1` from the top left of the screen | `world: vector3, normal: vector3` | What lies under a point of the screen: its place on the camera's near plane, and the direction from the camera through it. Add the direction times a distance, or cast a ray along it. |
+| `GetLabelText(label)` | `label: string` (a label's name) or `integer` (its hash) | `string` | One of the game's own texts, in the game's language, such as the name behind `GetEntityLabelHash`. `'NULL'` when the game has none, as in FiveM. |
+| `GetStreetNameFromHashKey(code)` | `code: integer`, from `GetStreetNameAtCoord` | `string` | The street's name, or `''` for a code that is no street. |
+| `AddTextEntry(label, text)` / `AddTextEntryByHash(hash, text)` | `label: string` (hashed, as in FiveM) or `hash: integer`, `text: string` (UTF-8, up to 4,095 bytes) | `boolean` | Gives a label of the game a text: a label of your own, or one of the game's, whose text it replaces wherever the game asks for it from then on. Undone when the resource stops. The game keeps 2,048 such labels and 4 MB of different texts until it closes; `false` when there is no room, the text is not UTF-8 or the game build is not known. |
 | `GetVehiclePedIsIn(ped [, last])` | `ped: entity`, `last?: boolean` | `entity` (`0` if none) | Current vehicle or local player's last vehicle. |
 | `GetVehicleTuning(vehicle)` | Vehicle handle | Table or `nil, reason` | Read [the current kit, fitted items and available parts](#vehicle-tuning). |
 | `GetVehicleTuningSlot(vehicle, slot)` | Handle, nonzero slot hash | Item hash, `0` for empty or `nil, reason` | Read one slot without enumerating all its alternatives. |
+| `GetVehicleTuningKit(vehicle)` | Vehicle handle | `kit, preset` (hashes) or `nil, reason` | Only the kit and the preset, without reading any part: for a check over many vehicles, such as which ones are police cars. |
 | `SetVehicleTuningPart(vehicle, slot, item)` | Handle, slot hash, item hash or `0` to remove | `true` or `nil, reason` | Queue a local change. Read the slot back after the game has processed it. |
 | `GetTuningPartSlot(item)` | Item hash | Slot hash or `nil` | Find the slot an item fits in, without a vehicle. |
 | `CaptureVehicleTuning(vehicle)` | Vehicle handle | Integer token and snapshot, or `nil, reason` | Capture settled parts in this resource for a later refit. |
@@ -722,6 +727,14 @@ it to see edits. Register the layout once per resource, then assign blips as you
   (`0x9F9F2856EB95939E`), a UI image outside the stock filters.
   The game must have the image available. Unknown names, world sprites and incompatible images
   may leave the icon blank even when the call succeeds.
+- Both functions also accept a PNG of your resource, by its path: `CreateMapCategory("bank", "Bank", "icons/bank.png")`.
+  List the file in `files {}` of the manifest. Up to 1024 pixels a side and 1 MiB. It is fitted into the space of the
+  game's own icons, keeping its proportions. Draw it white on a clear background: the game tints it like its own
+  icons, also when the tab is selected. For a picture in colour, add `SetMapCategoryIconColor(id, 0xFFFFFF)`.
+  At most 64 different pictures fit in one session. Reasons: `picture_missing` (no such file in the resource),
+  `invalid_picture` (not a PNG, or too large), `picture_limit`, `picture_refused` (the game made no texture) and
+  `picture_unavailable` (this build of the game is not supported, or a call faulted earlier). An older client answers
+  `invalid_icon`.
 - `SetMapCategoryHighlighted(id, boolean)` requests the native highlighted or plain tab appearance.
   This is independent of focus and does not change the icon or the visibility of Story.
 - `SetMapCategoryIconColor(id, rgbOrNil)` sets the icon tint for a tab created by this resource.
@@ -734,7 +747,8 @@ it to see edits. Register the layout once per resource, then assign blips as you
   may share an icon and use different tints. The game still supplies opacity
   and the selection background.
 - `CreateMapGroup(tabId, id, label)` adds a selectable group to a custom tab. The tab includes its visible
-  groups' blips. Focusing a group previews its blips. Groups cannot contain other groups.
+  groups' blips. Focusing a group previews its blips, and opening it lists them under the group's name. Groups cannot
+  contain other groups.
 - `AddMapHeading(parentId, label)` inserts a section heading in a custom tab or group. Rows follow insertion
   order. Empty tabs, groups and sections are skipped.
 - `SetBlipMapGroup(handle, parentId)` moves a blip to one custom tab or group. Pass `nil` explicitly to
@@ -744,6 +758,11 @@ it to see edits. Register the layout once per resource, then assign blips as you
   only your resource's hide request. Keep at least one populated tab visible.
 - `RemoveMapCategory(id)` removes a custom tab or group and its contents. The blips themselves remain.
   Stopping the resource releases its categories and hide requests.
+
+- `SetMapElementVisible(element, boolean)` hides or shows a part of the map's own screen that a server may not use:
+  `"brief"` (the Brief page), `"progress"` (the Progress page) or `"cash"` (the money at the top right). With both
+  pages hidden, the buttons that switch pages go too. `true` clears only your resource's request, and so does stopping
+  it. It applies from the next time the map opens.
 
 Custom IDs are case-sensitive and unique within the resource. Use 1–48 ASCII letters, digits, dots,
 underscores or hyphens. Built-in IDs are reserved. Labels follow the blip text rules above. Across all
@@ -757,6 +776,7 @@ up to 128 rows, including headings. The client reserves up to 1,024 distinct cat
 | `invalid_parent` | The assignment needs a nonempty ID or an explicit nil. |
 | `invalid_label` | The label is invalid or the client could not allocate a text key. |
 | `group_depth` | Only a tab can contain a group. |
+| `unknown_element` | `SetMapElementVisible` has no element by that name. |
 | `category_limit`, `tab_limit`, `row_limit` | The category, tab or row budget is full. |
 | `map_storage` | The client could not store the change. |
 
@@ -1024,6 +1044,21 @@ VI:MP carries 48 kHz Opus voice over UDP; the voice chat itself is a resource th
 - **`local lx, ly, rx, ry = GetGamepadAxes()`** (client Lua) reads the left and right sticks from the same merged controller as `GetGamepadButtons()`. Each axis ranges from -1 to 1 with positive X to the right and positive Y up. Apply a dead zone in your resource. A focused page can read the sticks even when game actions are disabled. An unfocused game or a disconnected controller returns `nil`. Check for the function on older clients.
 - **`GetGamepadButtons()`** (VI:MP): the controller's buttons as XInput's `wButtons` bits (`XINPUT_GAMEPAD_*`: d-pad up `0x1`, down `0x2`, left `0x4`, right `0x8`, Start `0x10`, Back `0x20`, LB `0x100`, RB `0x200`, A `0x1000`, B `0x2000`, X `0x4000`, Y `0x8000`), or `nil` when no controller is connected or the game is not in front. Every pad the client reads, merged (XInput pads, and under larp the SDL ones, PlayStation pads included), never blocked: it works while a page holds the keyboard, when the game's d-pad, A and B are blocked and `IsControlPressed` sees nothing. Poll it each frame to drive a menu with the pad. `pad=` in `vimp.ini` does not apply to it.
 - **`SetGameMouseBlocked(on)`** (VI:MP): while `true` the game reads no mouse: the camera does not turn, and clicks and the wheel do not reach it, from the next frame until `false` or the resource stops. The page's own cursor keeps moving. A page that holds the cursor *without* `SetNuiFocusKeepInput` gets this without asking; call it for a page that keeps the game's input (`SetNuiFocusKeepInput(true)` + `SetNuiFocus(false, true)`, with `SetGameKeyboardBlocked(true)` for the keys) or for a resource that drags or aims with the mouse itself. VI:MP filters what the game reads: its raw mouse (`GetRawInputData`, `GetRawInputBuffer`) and its button polls (`GetAsyncKeyState`), in the game's and the layer's modules; `vimp.log` says which of these the game used and what was held back ([NUI.md](NUI.md#in-game-mode-always-on), point 4). Guard the call (`if SetGameMouseBlocked then ... end`) for older clients.
+- **`SetGameInterfaceOption(option, value)`** (VI:MP): holds one option of the player's own Interface settings (Settings > UI) while the resource runs. The player cannot change it meanwhile, and their own choice comes back with `nil`, when the resource stops or when they leave. Returns `true`, or `false` and `unknown option`, `invalid value` or `not available` (an older client). `true` means it was asked: only game build 1.0.2.1 is changed. When two resources hold the same option, the latest to ask wins; both come before the server's `vimp_game_*` packs.
+
+  ```lua
+  -- the game's compass only for who carries one
+  SetGameInterfaceOption('compass', hasCompass and 'on' or 'off')
+  ```
+
+  | Values | Options |
+  |---|---|
+  | `'on'`, `'off'` (or `true`, `false`) | `vitals`, `wanted_stars`, `alerts`, `money`, `vehicle_info`, `weapon_preview`, `ammo`, `threats`, `damage_zones`, `interaction_markers`, `gps_route`, `altimeter`, `center_dot`, `hit_markers`, `aim_messages`, `area_discovery`, `area_name`, `street_names`, `news_feed`, `criminal_profile`, `relationship`, `help_messages`, `tips`, `objective`, `mission_updates`, `phone_notifications`, `progress`, `activity_scoreboard`, `activity_messages`, `activity_timer`, `controls`, `minigame_interface`, `corner_interactions`, `persistent_controls` |
+  | the same, or `0` to `2` as the game numbers them (`0` is always on; for the compass `1` is dynamic, `2` off) | `minimap`, `compass`, `gps_next_turn`, `world_markers`, `door_markers` |
+  | `0` default, `1` large | `minimap_size`, `reticle_size` |
+  | `0` to `3` (the place in the menu's list, from 0) | `reticle_shape`, `trajectory` (`'off'` is its last one, always off) |
+
+  The options that help to read the screen (language, text size, colours, subtitles) are left out on purpose.
 
 ### Keys reserved by VI:MP / game layers (avoid binding these in resources)
 
