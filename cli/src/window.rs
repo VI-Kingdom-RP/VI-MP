@@ -4132,8 +4132,8 @@ mod tests {
         assert!(j.starts_with(r#"{"seq":7,"layer":{"ok":false"#), "{j}");
         assert!(j.contains(r#""name":{"ok":false"#), "{j}");
 
-        // larp's folder: found, its mods folder; no game-dir.txt, so the game is not known yet.
-        let j = ask("larp", &larp, "", "Lu[c]ia");
+        // Pick a missing file explicitly: AmericasLauncher can supply a real game even without game-dir.txt.
+        let j = ask("larp", &larp, &dir.join("missing.exe").display().to_string(), "Lu[c]ia");
         assert!(j.contains(r#""layer":{"ok":true"#) && j.contains(r#""family":"larp""#), "{j}");
         assert!(j.contains(&jstr(&dir.join("mods").display().to_string())), "{j}");
         assert!(j.contains(r#""game":{"ok":false"#), "{j}");
@@ -4150,6 +4150,7 @@ mod tests {
         std::fs::write(dir.join("game-dir.txt"), game_dir.display().to_string()).unwrap();
         let j = ask("", &larp, "", "Lucia");
         assert!(j.contains(r#""game":{"ok":true"#) && j.contains(r#""auto":true"#), "{j}");
+        assert!(j.contains(&jstr(&game_dir.join("game_scarlett_master.exe").display().to_string())), "{j}");
         assert!(ask("", &larp, &dir.join("nope.exe").display().to_string(), "Lucia").contains(r#""game":{"ok":false"#));
         let _ = std::fs::remove_dir_all(&dir);
     }
