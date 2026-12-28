@@ -174,17 +174,6 @@ function GetPlayerWantedLevel(player) end
 ---@return table #Array of connected player server IDs as strings (e.g. {'1', '2'}).
 function GetPlayers() end
 
---- Returns all commands registered by server resources.
---- Server-only.
----@return table #Array of { name = string, resource = string, arity = -1 }.
-function GetRegisteredCommands() end
-
---- Returns all commands registered by a specific server resource.
---- Server-only.
----@param resourceName string #Resource name to filter by.
----@return table #Array of { name, resource, arity } registered by that resource.
-function GetResourceCommands(resourceName) end
-
 --- Returns data_file entries declared in a resource's fxmanifest.lua, optionally filtered by file type.
 --- Server-only.
 ---@param resourceName string #Resource name.
@@ -199,12 +188,6 @@ function GetResourceDataFiles(resourceName, fileType) end
 ---@param index integer #Zero-based index.
 ---@return string|nil #Metadata string value, or nil if absent.
 function GetResourceMetadata(resourceName, metadataKey, index) end
-
---- Lists all keys currently present in a server state bag.
---- Server-only.
----@param bagName string #Bag identifier.
----@return table #Array of key strings stored in the bag.
-function GetStateBagKeys(bagName) end
 
 --- Lists streamed files indexed by the server, optionally filtered to one resource.
 --- Server-only.
